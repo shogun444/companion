@@ -1,0 +1,391 @@
+:root {
+  --oui-rail-bg: #f0f0ee;
+  --oui-sidebar-bg: #f7f7f6;
+  --oui-canvas-bg: #f4f4f3;
+  --oui-card-bg: #ffffff;
+  --oui-divider: #eaeae7;
+  --oui-text: #111111;
+  --oui-muted: #6b6b70;
+  --oui-subtle: #98989e;
+  --oui-user-bubble: #dff0ff;
+  --oui-user-text: #0b2545;
+
+  /* Global OpenUI Intelligent UI overrides: borderless elevated cards & generous rounding */
+  --openui-intelligent-font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", system-ui, sans-serif;
+  --openui-intelligent-canvas: #ffffff;
+  --openui-intelligent-surface: #f7f7f5;
+  --openui-intelligent-surface-strong: #efefec;
+  --openui-intelligent-border: transparent;
+  --openui-intelligent-border-strong: rgba(17, 17, 17, 0.06);
+  --openui-intelligent-ink: #111111;
+  --openui-intelligent-muted: #6b6b70;
+  --openui-intelligent-radius-xl: 22px;
+  --openui-intelligent-radius-lg: 18px;
+  --openui-intelligent-radius-md: 14px;
+  --openui-intelligent-radius-sm: 10px;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  height: 100%;
+  background: var(--oui-canvas-bg);
+  color: var(--oui-text);
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+button,
+input,
+textarea,
+select {
+  font: inherit;
+}
+
+.oui-serif {
+  font-family: "Iowan Old Style", "Georgia", "Times New Roman", serif;
+  letter-spacing: -0.025em;
+}
+
+/* Hover pill toolbar on assistant bubbles */
+.oui-msg-row .oui-hover-pill {
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(2px);
+  transition: opacity 150ms ease, transform 150ms ease;
+}
+
+.oui-msg-row:hover .oui-hover-pill,
+.oui-msg-row:focus-within .oui-hover-pill,
+.oui-msg-row[data-toolbar-open="true"] .oui-hover-pill {
+  opacity: 1;
+  pointer-events: auto;
+  transform: translateY(0);
+}
+
+/* Entry card hover lift */
+.oui-entry-card {
+  transition: transform 180ms ease, box-shadow 180ms ease;
+}
+
+.oui-entry-card:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 14px 30px rgba(0, 0, 0, 0.06) !important;
+}
+
+.oui-next-step-card {
+  transition: background-color 150ms ease, border-color 150ms ease, box-shadow 150ms ease;
+}
+
+.oui-next-step-card:hover {
+  background: #fafafa !important;
+  border-color: #dedee2 !important;
+  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.07) !important;
+}
+
+/* Apple iOS-grade typography & borderless rounded surfaces inside OpenUI <Renderer> */
+.oui-renderer-host {
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "Inter", system-ui, sans-serif;
+  letter-spacing: -0.014em;
+  font-size: 15.5px;
+  font-weight: 480;
+  line-height: 1.58;
+  color: #111111;
+}
+
+.oui-renderer-host h1,
+.oui-renderer-host h2,
+.oui-renderer-host h3,
+.oui-renderer-host [class*="openui-intelligent-title"] {
+  letter-spacing: -0.022em;
+  font-weight: 700;
+  color: #111111;
+}
+
+.oui-renderer-host p,
+.oui-renderer-host li,
+.oui-renderer-host [class*="openui-intelligent-text"] {
+  font-size: 15.5px;
+  font-weight: 480;
+  line-height: 1.58;
+  letter-spacing: -0.014em;
+  color: #18181b;
+}
+
+.oui-renderer-host label,
+.oui-renderer-host [class*="openui-intelligent-label"] {
+  font-size: 13px;
+  font-weight: 600;
+  color: #27272a;
+  letter-spacing: -0.01em;
+}
+
+.oui-renderer-host input:not([type="checkbox"]):not([type="radio"]),
+.oui-renderer-host textarea,
+.oui-renderer-host select {
+  font-family: inherit;
+  font-size: 14.5px;
+  font-weight: 500;
+  border-radius: 14px;
+  letter-spacing: -0.012em;
+}
+
+.oui-renderer-host .openui-intelligent-card,
+.oui-renderer-host .openui-intelligent-card--variant-outline,
+.oui-renderer-host .openui-intelligent-card--variant-soft {
+  border-radius: 20px !important;
+  border: none !important;
+  background: #f7f7f5 !important;
+  box-shadow: none !important;
+}
+
+/* Original OpenUI "Working" shimmer sweep */
+@keyframes oui-shimmer-sweep {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+
+.oui-working-shimmer {
+  background: linear-gradient(
+    90deg,
+    #8e8e93 0%,
+    #111111 45%,
+    #8e8e93 90%
+  );
+  background-size: 220% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: oui-shimmer-sweep 1.8s linear infinite;
+  font-size: 14px;
+  font-weight: 500;
+}
+
+/* Fixed-box placeholder shimmer while place/item images are loading */
+@keyframes oui-box-shimmer {
+  0% {
+    background-position: 100% 0;
+  }
+  100% {
+    background-position: -100% 0;
+  }
+}
+
+.oui-image-shimmer {
+  background: linear-gradient(
+    110deg,
+    #ecece9 20%,
+    #f8f8f6 42%,
+    #e2e2df 62%,
+    #ecece9 82%
+  );
+  background-size: 240% 100%;
+  animation: oui-box-shimmer 1.45s ease-in-out infinite;
+}
+
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(17, 17, 17, 0.14);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(17, 17, 17, 0.24);
+}
+
+/* Subtle Apple-style UI motion primitives */
+@keyframes oui-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes oui-modal-pop {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.975);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes oui-slide-stage {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes oui-slide-right {
+  from {
+    opacity: 0;
+    transform: translateX(18px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+.oui-fade-in {
+  animation: oui-fade-in 200ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.oui-modal-pop {
+  animation: oui-modal-pop 220ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.slide-stage-enter {
+  animation: oui-slide-stage 220ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.slide-panel-right,
+.oui-slide-map {
+  animation: oui-slide-right 240ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+/* Muse royal-blue-to-obsidian gradient surface & inset metric tiles */
+.muse-gradient-card {
+  background: linear-gradient(180deg, #1e4fd8 0%, #102a71 42%, #090c14 100%);
+  border-radius: 20px;
+  color: #ffffff;
+  padding: 18px;
+}
+
+.muse-metric-tile {
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 14px;
+  padding: 12px 14px;
+}
+
+/* Interactive HtmlView inline sizing and Fullscreen edge-to-edge iframe stretch */
+.oui-renderer-host iframe {
+  width: 100%;
+  min-height: 540px;
+  border: 0;
+  display: block;
+}
+
+.oui-fullscreen-body {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.oui-fullscreen-body > *,
+.oui-fullscreen-body iframe {
+  flex: 1 !important;
+  min-height: 0 !important;
+  width: 100% !important;
+  height: 100% !important;
+  border: 0 !important;
+  display: block;
+}
+
+/* iMessage authentic curved tails using dynamic CSS custom properties */
+.imsg-tail-out,
+.imsg-tail-in {
+  position: relative;
+}
+
+.imsg-tail-out::before {
+  content: "";
+  position: absolute;
+  z-index: 0;
+  bottom: 0;
+  right: -6px;
+  height: 16px;
+  width: 16px;
+  background: var(--imsg-out, #007aff);
+  border-bottom-left-radius: 14px;
+}
+
+.imsg-tail-out::after {
+  content: "";
+  position: absolute;
+  z-index: 1;
+  bottom: 0;
+  right: -9px;
+  width: 9px;
+  height: 18px;
+  background: var(--imsg-bg, #ffffff);
+  border-bottom-left-radius: 9px;
+}
+
+.imsg-tail-in::before {
+  content: "";
+  position: absolute;
+  z-index: 0;
+  bottom: 0;
+  left: -6px;
+  height: 16px;
+  width: 16px;
+  background: var(--imsg-in, #e9e9eb);
+  border-bottom-right-radius: 14px;
+}
+
+.imsg-tail-in::after {
+  content: "";
+  position: absolute;
+  z-index: 1;
+  bottom: 0;
+  left: -9px;
+  width: 9px;
+  height: 18px;
+  background: var(--imsg-bg, #ffffff);
+  border-bottom-right-radius: 9px;
+}
+
+@keyframes imsg-dot-bounce {
+  0%, 60%, 100% {
+    transform: translateY(0);
+    opacity: 0.45;
+  }
+  30% {
+    transform: translateY(-2.5px);
+    opacity: 1;
+  }
+}
+
+.imsg-dot-1 {
+  animation: imsg-dot-bounce 1.25s infinite ease-in-out 0s;
+}
+.imsg-dot-2 {
+  animation: imsg-dot-bounce 1.25s infinite ease-in-out 0.18s;
+}
+.imsg-dot-3 {
+  animation: imsg-dot-bounce 1.25s infinite ease-in-out 0.36s;
+}
