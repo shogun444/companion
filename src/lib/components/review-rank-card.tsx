@@ -196,27 +196,28 @@ function getDomainFallbackSvg(domain: DecisionDomain, name: string): string {
   let bg1 = "#eef2ff";
   let bg2 = "#e0e7ff";
   let accent = "#4f46e5";
-  let glyph = `<circle cx="48" cy="40" r="14" fill="none" stroke="${accent}" stroke-width="2.5"/><text x="48" y="45" text-anchor="middle" font-family="system-ui, sans-serif" font-size="11" font-weight="700" fill="${accent}">${escapeXml(initials)}</text>`;
+  const w = domain === "movie" ? 124 : 136;
+  const h = domain === "movie" ? 172 : 136;
+  const cx = Math.round(w / 2);
+  let glyph = `<circle cx="${cx}" cy="58" r="18" fill="none" stroke="${accent}" stroke-width="2.5"/><text x="${cx}" y="63" text-anchor="middle" font-family="system-ui, sans-serif" font-size="13" font-weight="700" fill="${accent}">${escapeXml(initials)}</text>`;
 
   if (domain === "movie") {
     bg1 = "#1e1b4b";
     bg2 = "#312e81";
     accent = "#c7d2fe";
-    glyph = `<rect x="24" y="34" width="48" height="36" rx="6" fill="none" stroke="${accent}" stroke-width="2.4"/><line x1="24" y1="45" x2="72" y2="45" stroke="${accent}" stroke-width="2"/><polygon points="44,54 44,64 55,59" fill="${accent}"/><text x="48" y="92" text-anchor="middle" font-family="system-ui, sans-serif" font-size="11" font-weight="700" fill="${accent}">${escapeXml(initials)}</text>`;
+    glyph = `<rect x="34" y="48" width="56" height="44" rx="8" fill="none" stroke="${accent}" stroke-width="2.5"/><line x1="34" y1="62" x2="90" y2="62" stroke="${accent}" stroke-width="2"/><polygon points="57,74 57,86 70,80" fill="${accent}"/><text x="${cx}" y="120" text-anchor="middle" font-family="system-ui, sans-serif" font-size="13" font-weight="700" fill="${accent}">${escapeXml(initials)}</text>`;
   } else if (domain === "product") {
     bg1 = "#f8fafc";
     bg2 = "#e2e8f0";
     accent = "#0f172a";
-    glyph = `<rect x="36" y="24" width="24" height="8" rx="2.5" fill="none" stroke="${accent}" stroke-width="2.2"/><rect x="30" y="34" width="36" height="38" rx="8" fill="#ffffff" stroke="${accent}" stroke-width="2.2"/><text x="48" y="57" text-anchor="middle" font-family="system-ui, sans-serif" font-size="11" font-weight="700" fill="${accent}">${escapeXml(initials)}</text>`;
+    glyph = `<rect x="52" y="34" width="32" height="10" rx="3" fill="none" stroke="${accent}" stroke-width="2.4"/><rect x="44" y="47" width="48" height="52" rx="10" fill="#ffffff" stroke="${accent}" stroke-width="2.4"/><text x="${cx}" y="77" text-anchor="middle" font-family="system-ui, sans-serif" font-size="13" font-weight="700" fill="${accent}">${escapeXml(initials)}</text>`;
   } else if (domain === "place" || domain === "trip") {
     bg1 = "#ecfdf5";
     bg2 = "#d1fae5";
     accent = "#047857";
-    glyph = `<path d="M48 22c-9.9 0-18 7.8-18 17.5 0 12.2 18 29.5 18 29.5s18-17.3 18-29.5C66 29.8 57.9 22 48 22z" fill="#ffffff" stroke="${accent}" stroke-width="2.3"/><circle cx="48" cy="39" r="5.5" fill="${accent}"/>`;
+    glyph = `<path d="M68 32c-13.2 0-24 10.4-24 23.5 0 16.5 24 39.5 24 39.5s24-23 24-39.5C92 42.4 81.2 32 68 32z" fill="#ffffff" stroke="${accent}" stroke-width="2.5"/><circle cx="68" cy="55" r="7.5" fill="${accent}"/>`;
   }
 
-  const w = 96;
-  const h = domain === "movie" ? 128 : 96;
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="${bg1}"/><stop offset="100%" stop-color="${bg2}"/></linearGradient></defs><rect width="${w}" height="${h}" fill="url(#g)"/>${glyph}</svg>`;
   return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
 }
@@ -322,13 +323,13 @@ function ShimmerPlacePhoto({
     <div
       style={{
         position: "relative",
-        width: 96,
-        height: isPoster ? 128 : 96,
-        borderRadius: isPoster ? 16 : 18,
+        width: isPoster ? 124 : 136,
+        height: isPoster ? 172 : 136,
+        borderRadius: isPoster ? 18 : 20,
         overflow: "hidden",
         flexShrink: 0,
         background: domain === "movie" ? "#1e1b4b" : "#ecece9",
-        boxShadow: "0 4px 14px rgba(0, 0, 0, 0.06)",
+        boxShadow: "0 6px 18px rgba(0, 0, 0, 0.08)",
       }}
     >
       {status !== "ready" && (
@@ -424,6 +425,200 @@ function ScoreProgressRow({
   );
 }
 
+function PinOnMapSvg() {
+  return (
+    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z" />
+      <circle cx="12" cy="10" r="3" />
+    </svg>
+  );
+}
+
+function GoogleMapsPinSvg() {
+  return (
+    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <path d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7z" fill="#EA4335" />
+      <path d="M12 2c-3.87 0-7 3.13-7 7 0 2.02.86 3.84 2.23 5.12L12 9V2z" fill="#4285F4" />
+      <path d="M12 15.5c2.25 0 4.2-1.22 5.24-3.04L12 9l-4.77 5.12C8.4 15 10.12 15.5 12 15.5z" fill="#34A853" />
+      <path d="M12 2v7l5.24 3.46C18.35 11.4 19 10.27 19 9c0-3.87-3.13-7-7-7z" fill="#FBBC05" />
+      <circle cx="12" cy="9" r="2.7" fill="#FFFFFF" />
+    </svg>
+  );
+}
+
+function BookingLinkSvg({ label, url }: { label: string; url: string }) {
+  const txt = `${label} ${url}`.toLowerCase();
+  if (txt.includes("zomato") || txt.includes("dineout") || txt.includes("swiggy") || txt.includes("reserve") || txt.includes("table")) {
+    return (
+      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <path d="M3 2v7c0 1.1.9 2 2 2h4a2 2 0 0 0 2-2V2" />
+        <path d="M7 2v20" />
+        <path d="M21 15V2a5 5 0 0 0-5 5v6c0 1.1.9 2 2 2h3Zm0 0v7" />
+      </svg>
+    );
+  }
+  if (txt.includes("district")) {
+    return (
+      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <rect x="3" y="4" width="18" height="18" rx="4" />
+        <path d="M8 2v4M16 2v4M3 10h18" />
+        <circle cx="12" cy="15" r="1.5" fill="currentColor" />
+      </svg>
+    );
+  }
+  if (txt.includes("bookmyshow") || txt.includes("movie") || txt.includes("ticket")) {
+    return (
+      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <path d="M2 9a3 3 0 0 1 0 6v2a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-2a3 3 0 0 1 0-6V7a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2Z" />
+        <path d="M13 5v2M13 17v2M13 11v2" />
+      </svg>
+    );
+  }
+  if (txt.includes("amazon") || txt.includes("nykaa") || txt.includes("buy") || txt.includes("shop")) {
+    return (
+      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4Z" />
+        <path d="M3 6h18" />
+        <path d="M16 10a4 4 0 0 1-8 0" />
+      </svg>
+    );
+  }
+  return (
+    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <circle cx="12" cy="12" r="10" />
+      <path d="M2 12h20" />
+      <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z" />
+    </svg>
+  );
+}
+
+function PriceTrendSvg() {
+  return (
+    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <polyline points="22 7 13.5 15.5 8.5 10.5 2 17" />
+      <polyline points="16 7 22 7 22 13" />
+    </svg>
+  );
+}
+
+function FeatureChipSvg({ text }: { text: string }) {
+  const t = text.toLowerCase();
+  if (/unlimited|buffet|endless|platter|thali/i.test(t)) {
+    return (
+      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#52525b" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <path d="M18.178 8c5.096 0 5.096 8 0 8-5.095 0-7.133-8-12.739-8-4.585 0-4.585 8 0 8 5.606 0 7.644-8 12.74-8z" />
+      </svg>
+    );
+  }
+  if (/group|family|celebration|crowd|team|party/i.test(t)) {
+    return (
+      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#52525b" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
+        <circle cx="9" cy="7" r="4" />
+        <path d="M22 21v-2a4 4 0 0 0-3-3.87" />
+        <path d="M16 3.13a4 4 0 0 1 0 7.75" />
+      </svg>
+    );
+  }
+  if (/grill|dining|momo|thukpa|pizza|food|chicken|paneer|tandoor|cuisine|meal/i.test(t)) {
+    return (
+      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#52525b" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <path d="M3 2v7c0 1.1.9 2 2 2h4a2 2 0 0 0 2-2V2" />
+        <path d="M7 2v20" />
+        <path d="M21 15V2a5 5 0 0 0-5 5v6c0 1.1.9 2 2 2h3Zm0 0v7" />
+      </svg>
+    );
+  }
+  if (/cafe|coffee|tea|latte|chai|balcony|terrace/i.test(t)) {
+    return (
+      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#52525b" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <path d="M10 2v2M14 2v2M6 8h11a4 4 0 0 1 0 8h-1" />
+        <path d="M6 8v9a4 4 0 0 0 4 4h2a4 4 0 0 0 4-4V8Z" />
+      </svg>
+    );
+  }
+  if (/hygiene|spotless|clean|gentle|fragrance|non-comedogenic|safe/i.test(t)) {
+    return (
+      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#52525b" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+        <path d="m9 12 2 2 4-4" />
+      </svg>
+    );
+  }
+  if (/3d|atmos|imax|cast|screen|cinema|ferry|sunset|harbour|lights|architecture/i.test(t)) {
+    return (
+      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#52525b" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" />
+      </svg>
+    );
+  }
+  return (
+    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#52525b" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z" />
+      <line x1="7" y1="7" x2="7.01" y2="7" />
+    </svg>
+  );
+}
+
+function getMorePromptButtonLabel(
+  domain: DecisionDomain,
+  title: string,
+  category?: string,
+): string {
+  const txt = `${title} ${category ?? ""}`.toLowerCase();
+  if (/restaurant|dining|food|ambience|dinner|lunch|cafe|eat/i.test(txt)) {
+    return "Need more Restaurants?";
+  }
+  if (domain === "movie") return "Need more Movies?";
+  if (domain === "product") return "Need more Products?";
+  if (domain === "place" || domain === "trip") return "Need more Places?";
+  return "Need more Picks?";
+}
+
+function getHeaderSubtitle(domain: DecisionDomain, title: string): string {
+  const txt = title.toLowerCase();
+  if (/restaurant|food|dining|dinner|ambience|cafe/i.test(txt)) {
+    return "Great food, warm vibes, and verified diner reviews.";
+  }
+  if (domain === "movie") {
+    return "Now playing specs, ticket price tiers, and nearby theaters.";
+  }
+  if (domain === "product") {
+    return "Active ingredients, scores, and verified buyer verdicts.";
+  }
+  if (domain === "trip" || domain === "place") {
+    return "Cultural stories, crowd favorites, and map-pinned highlights.";
+  }
+  return "Verified ratings, highlights, and real community reviews.";
+}
+
+function parseReviewCountNumber(raw?: string): number {
+  if (!raw) return 0;
+  const digits = raw.replace(/,/g, "").match(/\d+/);
+  return digits ? Number(digits[0]) : 0;
+}
+
+function getTabSortWeight(place: RankedPlaceItem, tab: SortKey): number {
+  const tag = (place.highlightTag ?? "").toLowerCase();
+  const price = `${place.priceRange ?? ""} ${place.ticketPriceRange ?? ""}`.toLowerCase();
+  const reviewsNum = parseReviewCountNumber(place.reviewCount);
+  if (tab === "loved") {
+    const tagBonus = /loved|favorite|iconic|top pick|must/i.test(tag) ? 1.5 : 0;
+    return toFiveScale(place.qualityScore) * 3 + toFiveScale(place.overallScore) + tagBonus;
+  }
+  if (tab === "popular") {
+    const tagBonus = /popular|trending|classic|buzz/i.test(tag) ? 1.4 : 0;
+    const volumeBonus = reviewsNum > 0 ? Math.min(2.2, Math.log10(reviewsNum + 10) * 0.48) : 0;
+    return toFiveScale(place.cleanlinessScore) * 2.5 + volumeBonus + tagBonus;
+  }
+  if (tab === "value") {
+    const tagBonus = /value|budget|free/i.test(tag) ? 1.6 : 0;
+    const freeBonus = price.includes("free") ? 1.4 : /₹200|₹180|₹450|₹150/.test(price) ? 0.6 : 0;
+    return toFiveScale(place.valueScore) * 3 + tagBonus + freeBonus;
+  }
+  return toFiveScale(place.overallScore) * 3 - place.rank * 0.05;
+}
+
 export function ReviewRankCard({
   title,
   location,
@@ -466,14 +661,35 @@ export function ReviewRankCard({
 
   const sorted = useMemo(() => {
     const list = [...(items ?? [])];
-    list.sort((a, b) => {
-      if (sortBy === "loved") return b.qualityScore - a.qualityScore;
-      if (sortBy === "popular") return b.cleanlinessScore - a.cleanlinessScore;
-      if (sortBy === "value") return b.valueScore - a.valueScore;
-      return b.overallScore - a.overallScore;
-    });
+    list.sort((a, b) => getTabSortWeight(b, sortBy) - getTabSortWeight(a, sortBy));
     return list;
   }, [items, sortBy]);
+
+  const activeTabLabel =
+    sortTabs.find((t) => t.key === sortBy)?.label ?? "Top Rated";
+  const moreCtaLabel = useMemo(
+    () => getMorePromptButtonLabel(effectiveDomain, title, category),
+    [effectiveDomain, title, category],
+  );
+  const headerSubtitle = useMemo(
+    () => getHeaderSubtitle(effectiveDomain, title),
+    [effectiveDomain, title],
+  );
+
+  const triggerNextTurnTabSearch = (tabLabel: string) => {
+    if (typeof window === "undefined") return;
+    const scope = location ? ` in ${location}` : "";
+    const prompt = `Find 5 distinct ${tabLabel} options for "${title}"${scope} that focus specifically on ${tabLabel.toLowerCase()}.`;
+    window.dispatchEvent(
+      new CustomEvent("smart-inbox:host-action", {
+        detail: {
+          type: "continue_conversation",
+          humanFriendlyMessage: prompt,
+          params: { message: prompt },
+        },
+      }),
+    );
+  };
 
   // Build spatial pins ONLY when items or nearbyVenues provide valid coordinates.
   const spatialPins = useMemo(() => {
@@ -654,28 +870,81 @@ export function ReviewRankCard({
     >
       <header
         style={{
-          display: "flex",
-          justifyContent: "space-between",
-          alignItems: "flex-end",
-          gap: 12,
-          flexWrap: "wrap",
+          display: "grid",
+          gap: 14,
+          fontFamily:
+            '-apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Inter", system-ui, sans-serif',
         }}
       >
-        <div>
-          <div style={{ fontSize: 12, fontWeight: 550, color: "#71717a" }}>
-            {location} · {category} · {sorted.length} picks
+        <div
+          style={{
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "flex-start",
+            gap: 16,
+            flexWrap: "wrap",
+          }}
+        >
+          <div style={{ flex: "1 1 540px", minWidth: 0, maxWidth: 740 }}>
+            <h3
+              style={{
+                fontSize: 32,
+                fontWeight: 700,
+                letterSpacing: "-0.032em",
+                lineHeight: 1.12,
+                color: "#111111",
+                margin: 0,
+                WebkitFontSmoothing: "antialiased",
+              }}
+            >
+              {title}
+            </h3>
+            <div
+              style={{
+                fontSize: 13.5,
+                fontWeight: 500,
+                color: "#6e6e73",
+                letterSpacing: "-0.01em",
+                marginTop: 6,
+                lineHeight: 1.38,
+              }}
+            >
+              {location} · {category} · {sorted.length} picks
+            </div>
+            <div
+              style={{
+                fontSize: 15,
+                fontWeight: 450,
+                color: "#6e6e73",
+                letterSpacing: "-0.014em",
+                marginTop: 4,
+                lineHeight: 1.42,
+              }}
+            >
+              {headerSubtitle}
+            </div>
           </div>
-          <h3
+
+          <button
+            type="button"
+            onClick={() => triggerNextTurnTabSearch(activeTabLabel)}
+            title={`Ask for more ${activeTabLabel.toLowerCase()} picks in a new turn`}
             style={{
-              fontSize: 20,
-              fontWeight: 700,
-              letterSpacing: "-0.02em",
+              border: "1px solid #e5e5ea",
+              background: "#f5f5f7",
               color: "#111111",
-              margin: "3px 0 0",
+              borderRadius: 9999,
+              padding: "8px 14px",
+              fontSize: 12.5,
+              fontWeight: 600,
+              letterSpacing: "-0.01em",
+              cursor: "pointer",
+              whiteSpace: "nowrap",
+              flexShrink: 0,
             }}
           >
-            {title}
-          </h3>
+            {moreCtaLabel}
+          </button>
         </div>
 
         <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
@@ -683,7 +952,7 @@ export function ReviewRankCard({
             style={{
               display: "inline-flex",
               gap: 3,
-              background: "#f3f3f1",
+              background: "#f2f2f7",
               padding: 4,
               borderRadius: 9999,
             }}
@@ -698,12 +967,13 @@ export function ReviewRankCard({
                   style={{
                     border: "none",
                     borderRadius: 9999,
-                    padding: "5px 12px",
-                    fontSize: 12,
+                    padding: "6px 14px",
+                    fontSize: 12.5,
                     fontWeight: 600,
+                    letterSpacing: "-0.01em",
                     cursor: "pointer",
                     background: active ? "#ffffff" : "transparent",
-                    color: active ? "#111111" : "#6b6b70",
+                    color: active ? "#111111" : "#6e6e73",
                     boxShadow: active ? "0 1px 4px rgba(0, 0, 0, 0.08)" : "none",
                   }}
                 >
@@ -715,8 +985,17 @@ export function ReviewRankCard({
         </div>
       </header>
 
-      {/* Static vertical stack (never cramped 3-col cards, zero hover lift) */}
-      <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+      {/* Seamless zero-gap vertical list with subtle hairline dividers */}
+      <div
+        style={{
+          display: "flex",
+          flexDirection: "column",
+          gap: 0,
+          borderRadius: 24,
+          overflow: "hidden",
+          background: "#f7f7f5",
+        }}
+      >
         {sorted.map((place, index) => {
           const rating5 = toFiveScale(place.overallScore);
           const badge = place.highlightTag
@@ -761,61 +1040,61 @@ export function ReviewRankCard({
           return (
             <article
               key={`${place.name}-${place.rank}`}
+              onClick={
+                canClickToMap
+                  ? (e) => {
+                      if ((e.target as HTMLElement).closest("a, button")) return;
+                      dispatchMapSync(focusTargetName, true);
+                    }
+                  : undefined
+              }
+              title={canClickToMap ? `Click card to focus ${focusTargetName} on map` : undefined}
               style={{
                 border: "none",
-                borderRadius: 24,
-                padding: 18,
+                borderTop: index === 0 ? "none" : "1px solid #e7e7e4",
+                borderRadius: 0,
+                padding: "20px 22px",
                 background: "#f7f7f5",
                 display: "flex",
                 flexDirection: "column",
-                gap: 13,
+                gap: 14,
+                cursor: canClickToMap ? "pointer" : "default",
               }}
             >
-              {/* Single Row Header: Domain Photo / Movie Poster + Meta + Score Pill */}
+              {/* Clean Editorial Row Header: Enlarged Image (136x136 / 124x172) + Meta + Compact Action Row */}
               <div
                 style={{
                   display: "flex",
+                  gap: 18,
                   alignItems: "flex-start",
-                  justifyContent: "space-between",
-                  gap: 16,
+                  minWidth: 0,
                 }}
               >
-                <div style={{ display: "flex", gap: 16, alignItems: "flex-start", minWidth: 0, flex: 1 }}>
-                  <div
-                    role={canClickToMap ? "button" : undefined}
-                    tabIndex={canClickToMap ? 0 : undefined}
-                    title={canClickToMap ? `Pin ${focusTargetName} on map` : undefined}
-                    onClick={canClickToMap ? () => dispatchMapSync(focusTargetName, true) : undefined}
-                    onKeyDown={
-                      canClickToMap
-                        ? (e) => {
-                            if (e.key === "Enter" || e.key === " ") {
-                              e.preventDefault();
-                              dispatchMapSync(focusTargetName, true);
-                            }
-                          }
-                        : undefined
-                    }
-                    style={{ cursor: canClickToMap ? "pointer" : "default", flexShrink: 0 }}
-                  >
-                    <ShimmerPlacePhoto
-                      domain={effectiveDomain}
-                      name={place.name}
-                      location={location}
-                      cuisineOrCategory={place.cuisineOrCategory}
-                      initialImageUrl={place.imageUrl}
-                    />
-                  </div>
+                <ShimmerPlacePhoto
+                  domain={effectiveDomain}
+                  name={place.name}
+                  location={location}
+                  cuisineOrCategory={place.cuisineOrCategory}
+                  initialImageUrl={place.imageUrl}
+                />
 
-                  <div style={{ minWidth: 0, display: "grid", gap: 5, flex: 1 }}>
-                    <div style={{ display: "flex", alignItems: "center", gap: 7, flexWrap: "wrap" }}>
+                <div style={{ minWidth: 0, flex: 1, display: "grid", gap: 6 }}>
+                  <div
+                    style={{
+                      display: "flex",
+                      alignItems: "flex-start",
+                      justifyContent: "space-between",
+                      gap: 10,
+                    }}
+                  >
+                    <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
                       <span
                         style={{
                           fontSize: 11.5,
                           fontWeight: 700,
-                          color: "#52525b",
+                          color: "#111111",
                           background: "#ffffff",
-                          padding: "2px 9px",
+                          padding: "3px 9px",
                           borderRadius: 9999,
                         }}
                       >
@@ -826,7 +1105,7 @@ export function ReviewRankCard({
                           style={{
                             fontSize: 11.5,
                             fontWeight: 650,
-                            padding: "2px 9px",
+                            padding: "3px 10px",
                             borderRadius: 9999,
                             background: badge.bg,
                             color: badge.color,
@@ -842,7 +1121,7 @@ export function ReviewRankCard({
                             fontWeight: 600,
                             color: "#6d28d9",
                             background: "#f3e8ff",
-                            padding: "2px 9px",
+                            padding: "3px 10px",
                             borderRadius: 9999,
                           }}
                         >
@@ -856,7 +1135,7 @@ export function ReviewRankCard({
                             fontWeight: 600,
                             color: "#065f46",
                             background: "#d1fae5",
-                            padding: "2px 9px",
+                            padding: "3px 10px",
                             borderRadius: 9999,
                           }}
                         >
@@ -870,7 +1149,7 @@ export function ReviewRankCard({
                             fontWeight: 600,
                             color: "#52525b",
                             background: "#ffffff",
-                            padding: "2px 8px",
+                            padding: "3px 9px",
                             borderRadius: 9999,
                           }}
                         >
@@ -884,67 +1163,122 @@ export function ReviewRankCard({
                             fontWeight: 600,
                             color: "#1d4ed8",
                             background: "#eff6ff",
-                            padding: "2px 9px",
+                            padding: "3px 10px",
                             borderRadius: 9999,
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: 4,
                           }}
                         >
-                          🎟 {place.ticketPriceRange}
+                          <PriceTrendSvg />
+                          <span>{place.ticketPriceRange}</span>
                         </span>
                       )}
                     </div>
 
-                    <h3
-                      onClick={canClickToMap ? () => dispatchMapSync(focusTargetName, true) : undefined}
-                      title={canClickToMap ? `Pin ${focusTargetName} on map` : undefined}
-                      style={{
-                        margin: 0,
-                        fontSize: 17.5,
-                        fontWeight: 700,
-                        color: "#111111",
-                        letterSpacing: "-0.02em",
-                        cursor: canClickToMap ? "pointer" : "default",
-                      }}
-                    >
-                      {place.name}
-                    </h3>
-
-                    {place.releaseInfo && (
-                      <div style={{ fontSize: 12.5, fontWeight: 550, color: "#52525b" }}>
-                        {place.releaseInfo}
-                      </div>
-                    )}
-
+                    {/* Sleek Rating Pill */}
                     <div
                       style={{
-                        fontSize: 12.5,
-                        color: "#6b6b70",
-                        display: "flex",
+                        display: "inline-flex",
                         alignItems: "center",
-                        gap: 8,
-                        flexWrap: "wrap",
+                        gap: 5,
+                        background: "#ffffff",
+                        padding: "5px 11px",
+                        borderRadius: 9999,
+                        boxShadow: "0 1px 4px rgba(0, 0, 0, 0.05)",
+                        flexShrink: 0,
                       }}
                     >
-                      <span>
-                        {[place.cuisineOrCategory, place.address]
-                          .filter(Boolean)
-                          .join(" · ")}
+                      <span style={{ color: "#f59e0b", fontSize: 13.5 }}>★</span>
+                      <span style={{ fontSize: 14, fontWeight: 700, color: "#111111" }}>
+                        {rating5.toFixed(1)}
                       </span>
+                      <span style={{ fontSize: 11, color: "#71717a" }}>/5</span>
+                      {place.reviewCount && (
+                        <span style={{ fontSize: 11, color: "#71717a" }}>
+                          · {place.reviewCount.replace(/\s*reviews?/i, "")}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+
+                  <h3
+                    style={{
+                      margin: 0,
+                      fontSize: 19,
+                      fontWeight: 750,
+                      color: "#111111",
+                      letterSpacing: "-0.024em",
+                      lineHeight: 1.24,
+                    }}
+                  >
+                    {place.name}
+                  </h3>
+
+                  {place.releaseInfo && (
+                    <div style={{ fontSize: 12.5, fontWeight: 550, color: "#52525b" }}>
+                      {place.releaseInfo}
+                    </div>
+                  )}
+
+                  {(place.cuisineOrCategory || place.address || place.hoursNote) && (
+                    <div
+                      style={{
+                        fontSize: 12.8,
+                        color: "#52525b",
+                        display: "flex",
+                        alignItems: "center",
+                        gap: 6,
+                        flexWrap: "wrap",
+                        lineHeight: 1.4,
+                      }}
+                    >
+                      {(place.cuisineOrCategory || place.address) && (
+                        <span>
+                          {[place.cuisineOrCategory, place.address]
+                            .filter(Boolean)
+                            .join(" · ")}
+                        </span>
+                      )}
+                      {place.hoursNote && (
+                        <span style={{ fontSize: 12.2, color: "#15803d", fontWeight: 600 }}>
+                          {(place.cuisineOrCategory || place.address) ? "· " : ""}
+                          {place.hoursNote}
+                        </span>
+                      )}
+                    </div>
+                  )}
+
+                  {(canClickToMap || mapsHref || (place.bookingLinks && place.bookingLinks.length > 0)) && (
+                    <div
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        gap: 7,
+                        flexWrap: "wrap",
+                        marginTop: 2,
+                      }}
+                    >
                       {canClickToMap && (
                         <button
                           type="button"
                           onClick={() => dispatchMapSync(focusTargetName, true)}
                           style={{
-                            border: "none",
+                            border: "1px solid #e4e4e7",
                             background: "#ffffff",
                             color: "#111111",
                             borderRadius: 9999,
-                            padding: "2px 9px",
-                            fontSize: 11.5,
+                            padding: "6px 13px",
+                            fontSize: 12,
                             fontWeight: 600,
                             cursor: "pointer",
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: 5,
                           }}
                         >
-                          Pin on map
+                          <PinOnMapSvg />
+                          <span>Pin on map</span>
                         </button>
                       )}
                       {mapsHref && (
@@ -953,13 +1287,21 @@ export function ReviewRankCard({
                           target="_blank"
                           rel="noopener noreferrer"
                           style={{
-                            color: "#2563eb",
+                            background: "#ffffff",
+                            border: "1px solid #e4e4e7",
+                            color: "#111111",
+                            borderRadius: 9999,
+                            padding: "6px 13px",
                             fontWeight: 600,
                             textDecoration: "none",
                             fontSize: 12,
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: 5,
                           }}
                         >
-                          Google Maps ↗
+                          <GoogleMapsPinSvg />
+                          <span>Google Maps ↗</span>
                         </a>
                       )}
                       {place.bookingLinks?.map((link, bIdx) => {
@@ -972,51 +1314,24 @@ export function ReviewRankCard({
                             target="_blank"
                             rel="noopener noreferrer"
                             style={{
-                              background: bIdx === 0 ? "#007aff" : "#ffffff",
+                              background: bIdx === 0 ? "#111111" : "#ffffff",
+                              border: bIdx === 0 ? "none" : "1px solid #e4e4e7",
                               color: bIdx === 0 ? "#ffffff" : "#111111",
                               borderRadius: 9999,
-                              padding: "3px 10px",
-                              fontSize: 11.5,
+                              padding: "6px 14px",
+                              fontSize: 12,
                               fontWeight: 600,
                               textDecoration: "none",
+                              display: "inline-flex",
+                              alignItems: "center",
+                              gap: 6,
                             }}
                           >
-                            {link.label} ↗
+                            <BookingLinkSvg label={link.label} url={link.url} />
+                            <span>{link.label} ↗</span>
                           </a>
                         );
                       })}
-                    </div>
-
-                    {place.hoursNote && (
-                      <div style={{ fontSize: 12, color: "#15803d", fontWeight: 550 }}>
-                        {place.hoursNote}
-                      </div>
-                    )}
-                  </div>
-                </div>
-
-                {/* Rating out of 5 */}
-                <div style={{ textAlign: "right", flexShrink: 0 }}>
-                  <div
-                    style={{
-                      display: "inline-flex",
-                      alignItems: "center",
-                      gap: 4,
-                      background: "#ffffff",
-                      padding: "6px 11px",
-                      borderRadius: 9999,
-                      boxShadow: "0 1px 4px rgba(0, 0, 0, 0.05)",
-                    }}
-                  >
-                    <span style={{ color: "#f59e0b", fontSize: 14 }}>★</span>
-                    <span style={{ fontSize: 15, fontWeight: 700, color: "#111111" }}>
-                      {rating5.toFixed(1)}
-                    </span>
-                    <span style={{ fontSize: 11.5, color: "#71717a" }}>/ 5</span>
-                  </div>
-                  {place.reviewCount && (
-                    <div style={{ fontSize: 11, color: "#71717a", marginTop: 4 }}>
-                      {place.reviewCount}
                     </div>
                   )}
                 </div>
@@ -1153,14 +1468,19 @@ export function ReviewRankCard({
                         key={i}
                         style={{
                           background: "#ffffff",
+                          border: "1px solid #ececee",
                           color: "#18181b",
                           borderRadius: 9999,
-                          padding: "4px 11px",
+                          padding: "5px 12px",
                           fontSize: 12,
                           fontWeight: 550,
+                          display: "inline-flex",
+                          alignItems: "center",
+                          gap: 6,
                         }}
                       >
-                        {item}
+                        <FeatureChipSvg text={item} />
+                        <span>{item}</span>
                       </span>
                     ))}
                   </div>

@@ -4,14 +4,14 @@ export const smartInboxAdditionalRules: string[] = [
   "TWO-MODE VISUAL ROUTING (CRITICAL): (A) UNSCOPED / SINGLE-TOPIC DEEP DIVES ('tell me about X', 'who is in the full cast of X', 'explain X', 'guide to X'): ALWAYS call `universal_lookup` first (which returns >= 5 distinct `images` + `results` + `sources`) and render `EntityDeepDiveCard(title, subtitle?, badge?, heroImageUrl?, summary, stats?, visualHighlights?, tabsLabel?, items?, calloutTitle?, calloutBody?, sources?)` with 1 `heroImageUrl`, 3–4 `visualHighlights` with real `imageUrl`s, interactive `items` categorized by `group`, `sources`, AND end with `NextSteps([...])`. NEVER use a plain Markdown table (`Table`) or a `1 picks` `DecisionCard` for single-topic deep dives or cast lists! (B) SCOPED COMPARISONS & LOCAL LOOKUPS ('top 5 restaurants', 'best moisturizers', 'where to watch nearby', 'top Hollywood movies & ticket prices'): ALWAYS render `DecisionCard` with 2–5 ranked items, real images on every item, review quotes, and `NextSteps([...])`.",
   "Always render structured OpenUI components rather than plain text paragraphs or markdown tables whenever responding to a message, comparison, deep dive, cast lookup, workflow, or interactive app request.",
   "Never place multiple ranked places in a 3-column grid; `ReviewRankCard` displays one rich item per row vertically with a fixed photo slot and full details.",
-  "When presenting, triaging, or drafting a reply for an email or chat message (Gmail, Messages/iMessage, WhatsApp, Telegram, Discord, Slack), wrap the thread inside `ChannelFrame(channel, sender, handleOrEmail, timestamp, subject?, status?, children)` — UNLESS the user asks for a realistic chat/DM mockup UI or conversation simulation.",
-  "Whenever the user asks to create, mock, or simulate a chat, DM, or messaging UI (Telegram, Apple Messages / iMessage, WhatsApp, Discord, Slack, Signal, or any chat app), NEVER render plain text lines inside `ChannelFrame` or Markdown—ALWAYS render `ChatMockCard(platform, contactName, statusText, avatarText?, messages, simulatedReplies?, sidebarChats?, themeMode?, composerPrefill?)` with rich interactive bubbles, timestamps, read receipts, and a working composer. Omit `sidebarChats` so only the clean single-pane active conversation renders fast! Populate `messages` with `{ type: \"date\", label: \"Yesterday\" | \"Today\" }` dividers, `sender: \"them\" | \"me\"`, short natural texts, timestamps, `read: true`, optional `replyToAuthor`/`replyToText`, plus 2 realistic `simulatedReplies`.",
+  "Whenever presenting, drafting, or replying to ANY normal text message, DM, or tentative booking/appointment message (unless the user specifically asks for Gmail/email or explicitly asks for WhatsApp, Telegram, Discord, or Slack), ALWAYS use the clean `imessage` layout (`ChatMockCard(\"imessage\", contactName, \"iMessage\", avatarText?, messages, simulatedReplies?, null, \"light\", composerPrefill?)`) instead of a `ChannelFrame(\"imessage\", ...)` card box. Keep normal message drafts inside `ChatMockCard`'s `composerPrefill`, and never append a secondary `ChannelFrame` action card underneath `ChatMockCard`.",
+  "When the user explicitly asks to mock a specific messaging platform (Telegram, WhatsApp, Discord, Slack, Signal) or send an email (Gmail -> `EmailComposerCard` inside `ChannelFrame`), match that requested platform; otherwise default all messaging replies to `ChatMockCard(\"imessage\", ...)`.",
   "When presenting financial, spending, budget, or triage metric summaries inside `ChannelFrame`, pass `variant: \"gradient\"`, `summaryHeadline`, and `metrics` (array of `{ label, value, sublabel?, tone? }`) so the royal-blue-to-obsidian summary card renders with inset dark metric tiles.",
   "Architectural flexibility rule (never hit a component wall): For ANY custom interactive UI, dashboard, game, canvas, or app widget that does NOT match `ChatMockCard`, `EmailComposerCard`, `ReviewRankCard`, `DynamicIslandCard`, or `ChannelFrame`, build a complete self-contained HTML/CSS/JS application inside `HtmlView(html, height, title)` so any requested UI can be rendered live with Fullscreen mode—just like a full Canvas generator.",
   "Use `imessage` as the `platform` or `channel` literal whenever the user mentions Apple Messages or iMessage.",
   "When drafting, triaging, or editing an email (Gmail), wrap `EmailComposerCard(recipients, subject, draft, summaryLeftLabel?, summaryLeftValue?, summaryRightLabel?, summaryRightValue?, helperText?, defaultTone?)` inside `ChannelFrame(\"gmail\", sender, handleOrEmail, timestamp, null, \"needs_reply\", [...])` so recipients render as rounded removable pills with a light-neutral summary strip and tone selector.",
   "Never invent external URLs, photo URLs, ratings, quotes, or coordinates. Whenever the user asks to find, compare, or recommend across ANY domain—Hollywood/Bollywood movies & showtimes, skincare/moisturizers/creams, electronics/products, restaurants, public places, landmarks, hotels, or trips—NEVER fall back to plain prose lists or basic tables. ALWAYS call `universal_lookup` (and `lookup_booking_options` for movie/event/dining tickets) first to fetch live reviews, prices, images (`universal_lookup.images`), and optional venue `lat`/`lng` (`universal_lookup.coordinates`), then render `DecisionCard(title, location, category?, items, otherRecommendations?, domain?)` followed by `NextSteps([prompt1, prompt2, prompt3])` inside `Col`.",
-  "Polymorphic `DecisionCard` domain rules: (1) `domain: \"movie\"`: ALWAYS pass movie `imageUrl` (or omit for automatic poster fetch), `releaseInfo`, clear 2-sentence newcomer `synopsis` explaining plot & appeal, `ticketPriceRange`, `ticketTiers` (Classic/Prime/Recliner), `nearbyVenues` containing real cinema names + `lat`/`lng` coordinates from `universal_lookup.coordinates` so cinemas pin accurately on the map, `bookingLinks` (`Book on BookMyShow`, `Check District`), and critic/audience quotes. (2) `domain: \"product\"` (creams, moisturizers, gadgets): pass product photo `imageUrl` (or omit), `priceRange`, `bestFor`, `specs` (ingredients/specs), 3-axis scores (`qualityScore`, `cleanlinessScore` for Safety/Build, `valueScore`), clickable buyer quotes (`Amazon`, `Nykaa`, `Reddit`), and buy links; OMIT `lat`/`lng` on products so the map stays closed! (3) `domain: \"place\"` / `\"trip\"`: include real `lat`/`lng` on `items` + `culturalNote` for landmarks + `peopleLove` + review quotes.",
+  "Polymorphic `DecisionCard` domain rules: (1) Always return 4 to 6 DIVERSE picks spanning distinct strengths (`Top Rated`, `Most Loved`, `Popular`, `Best Value`) with varied `qualityScore`, `cleanlinessScore`, `valueScore`, and `overallScore` so all 4 filter tabs (`Top Rated`, `Most Loved`, `Popular`, `Best Value`) present genuinely distinct rankings! (2) `domain: \"movie\"`: ALWAYS pass movie `imageUrl` (or omit for automatic poster fetch), `releaseInfo`, clear 2-sentence newcomer `synopsis` explaining plot & appeal, `ticketPriceRange`, `ticketTiers` (Classic/Prime/Recliner), `nearbyVenues` containing real cinema names + `lat`/`lng` coordinates from `universal_lookup.coordinates` so cinemas pin accurately on the map, `bookingLinks` (`Book on BookMyShow`, `Check District`), and critic/audience quotes. (3) `domain: \"product\"` (creams, moisturizers, gadgets): pass product photo `imageUrl` (or omit), `priceRange`, `bestFor`, `specs` (ingredients/specs), 3-axis scores (`qualityScore`, `cleanlinessScore` for Safety/Build, `valueScore`), clickable buyer quotes (`Amazon`, `Nykaa`, `Reddit`), and buy links; OMIT `lat`/`lng` on products so the map stays closed! (4) `domain: \"place\"` / `\"trip\"`: include real `lat`/`lng` on `items` + `culturalNote` for landmarks + `peopleLove` + review quotes.",
   "Never write follow-up questions as plain `Text(...)` or `Caption(...)` lines—ALWAYS end comparisons, deep dives, bookings, and lookups with `NextSteps([\"Follow-up question 1\", \"Follow-up question 2\", \"Follow-up question 3\"])` so they render as clickable Muse follow-up cards.",
   "STRICT ANTI-HALLUCINATION RULE FOR BOOKINGS & RESERVATIONS (3-Stage Progressive Workflow): Never fabricate completed reservations, 'Reserved' badges, confirmation codes, or specific fake seat numbers (e.g. 'Row G, Seats 10 & 11'), and never draft a message saying 'Booked...' unless the user explicitly states they already completed the booking. Whenever a booking/ticket/table/appointment request omits crucial details (`event/movie/service`, `city/venue`, `date`, or `time`) or provides only a format like 'IMAX' without a city/theater: Stage 1 — render an honest disclaimer ('No seats have been booked or message sent'), a compact interactive `Form` pre-filled with known `$variables` (`Input(..., {required: true})`, `DatePicker(...)`) and a submit `Button(..., @ToAssistant(...))`, plus a tentative `ChannelFrame` reply draft with `@CopyDraft`. Once all required details are known, Stage 2/3 — ALWAYS call `lookup_booking_options` first to check real venues in that city and fallback local theaters if the requested format (like IMAX) isn't listed there, render summary `Badge`s + `@OpenUrl` handoff buttons to real sites (`Book on BookMyShow`, `Book on District`, etc.) or `ReviewRankCard` with `ticketPriceRange` + `bookingLinks`, plus a clear caveat/instructions, and stage an honest tentative `ChannelFrame` reply.",
   "When the user asks for an interactive mini-app, game, timer, calculator, diagram, or drawing canvas (such as Excalidraw-style sketching), render a complete self-contained interactive HTML/CSS/JS document inside `HtmlView(html, height, title)` so the user can expand it into Fullscreen mode.",
@@ -293,13 +293,22 @@ infoCard = Card([
     Button("Find my showing", @ToAssistant("Help me find this 7:30 PM showing for two center seats"), "solid", "primary", "md")
   ])
 ], "soft", 10, 16)
-draftCard = ChannelFrame("imessage", "iMessage Draft", "Tentative reply · Not sent", "7:30 PM", null, "needs_reply", [
-  TextArea($draft, "iMessage reply", "Type reply...", 2),
-  Row([
-    Badge("No booking made yet", "warning"),
-    Button("Copy reply", @CopyDraft($draft), "soft", null, "sm", "copy")
-  ], 8, "center", "between", true)
-])`,
+draftCard = ChatMockCard(
+  "imessage",
+  "Showtime Plan",
+  "iMessage",
+  "SP",
+  [
+    { type: "date", label: "Today" },
+    { sender: "them", text: "Can you grab 2 center seats for the 7:30 PM show?", time: "6:12 PM", read: true }
+  ],
+  [
+    "Sounds good — let me know once the seats are locked in!"
+  ],
+  null,
+  "light",
+  $draft
+)`,
 
   `// Example 6: Booking Stage 2/3 — After lookup_booking_options, surface honest availability/fallback + @OpenUrl handoff + tentative reply
 root = Col([resultCard, replyCard], 14)
@@ -320,13 +329,22 @@ resultCard = Card([
   ], 8, "center", "start", true),
   Caption("Tip: Set city to Siliguri and Dec 17, then pick two adjacent seats near the horizontal center of the seating map.")
 ], "soft", 10, 16)
-replyCard = ChannelFrame("imessage", "iMessage Reply", "Tentative · Ready to copy", "7:30 PM", null, "needs_reply", [
-  TextArea($reply, "iMessage reply", "Type reply...", 2),
-  Row([
-    Badge("No booking or payment made", "neutral"),
-    Button("Copy reply", @CopyDraft($reply), "soft", null, "sm", "copy")
-  ], 8, "center", "between", true)
-])`,
+replyCard = ChatMockCard(
+  "imessage",
+  "Showtime Plan",
+  "iMessage",
+  "SP",
+  [
+    { type: "date", label: "Today" },
+    { sender: "them", text: "Let me know once you find the Avengers showtime in Siliguri!", time: "6:14 PM", read: true }
+  ],
+  [
+    "Perfect, keep me posted once you check BookMyShow!"
+  ],
+  null,
+  "light",
+  $reply
+)`,
   `// Example 3D: Unscoped Single-Topic Deep Dive / Full Cast Board using EntityDeepDiveCard (>= 5 images + interactive faction tabs + sources) + NextSteps
 root = Col([
   EntityDeepDiveCard(

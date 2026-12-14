@@ -27,7 +27,7 @@ export interface InboxItem {
   messages: ThreadTurn[];
 }
 
-const STORAGE_KEY = "smart-inbox:threads:v10";
+const STORAGE_KEY = "smart-inbox:threads:v12";
 
 const SKETCH_HTML = `<!doctype html>
 <html>
@@ -648,36 +648,27 @@ frame = ChannelFrame("gmail", "Shadow", "shadow@main.com", "Today 4:00 PM · Mee
         id: "im-a1",
         role: "assistant",
         timestamp: "9:02 AM",
-        leadIn: "Two center seats (Row C · C6 & C7) just opened. Confirm your showtime and send via Messages below.",
-        content: `root = Col([chat, booking], 14)
-$showtime = "7:30 PM"
-$reply = "Yeah, book for 2 — let's do " + $showtime + "!"
-chat = ChatMockCard(
-  "imessage",
-  "Showtime Alert",
-  "iMessage",
-  "SA",
-  [
-    { type: "date", label: "Today 9:02 AM" },
-    { sender: "them", text: "Tickets just opened for the movie you're tracking. 4:30 PM or 7:30 PM. Interested?", time: "9:02 AM", read: true },
-    { sender: "me", text: "Yeah, book for 2", time: "9:03 AM", read: true },
-    { sender: "me", text: "Let's do 7:30 PM", time: "9:03 AM", read: true }
-  ],
-  [
-    "Locked in Row C (C6 & C7) for 7:30 PM — e-tickets sent to your wallet!"
-  ],
-  null,
-  "light"
-)
-booking = ChannelFrame("imessage", "Row C · C6 & C7", "Center Theater", "9:03 AM", null, "needs_reply", [
-  Row([
-    Col([Caption("Showtime"), SegmentedControl($showtime, ["4:30 PM", "7:30 PM"])], 6),
-    Col([Caption("Seats"), Row([Badge("Row C · C6", "info"), Badge("Row C · C7", "info")], 6)], 6)
-  ], 16, "center", "between", true),
-  Row([
-    Button("Switch to 4:30 PM", @Set($showtime, "4:30 PM"), "soft", null, "md"),
-    Button("Send on Messages", @SendDmReply("imessage", "Showtime Alert", $reply), "solid", "primary", "md", "send")
-  ], 10, "center", "between", true)
+        leadIn: "Two center seats (Row C · C6 & C7) just opened for 7:30 PM — reply right in iMessage below.",
+        content: `root = Col([
+  ChatMockCard(
+    "imessage",
+    "Showtime Alert",
+    "iMessage",
+    "SA",
+    [
+      { type: "date", label: "Today 9:02 AM" },
+      { sender: "them", text: "Tickets just opened for the movie you're tracking. 4:30 PM or 7:30 PM. Two center seats in Row C (C6 & C7) are open — want them?", time: "9:02 AM", read: true },
+      { sender: "me", text: "Yeah, book for 2", time: "9:03 AM", read: true },
+      { sender: "me", text: "Let's do 7:30 PM", time: "9:03 AM", read: true }
+    ],
+    [
+      "Locked in Row C (C6 & C7) for 7:30 PM — e-tickets sent to your wallet!",
+      "4:30 PM also has center Row D seats open if you change your mind."
+    ],
+    null,
+    "light",
+    "Yeah, book Row C (C6 & C7) for 7:30 PM!"
+  )
 ])`,
       },
     ],
@@ -702,32 +693,27 @@ booking = ChannelFrame("imessage", "Row C · C6 & C7", "Center Theater", "9:03 A
         id: "wa-a1",
         role: "assistant",
         timestamp: "10:42 AM",
-        leadIn: "Checkout p95 jumped to 840ms after v2.4.1. Send a rollback update or monitor for 10m directly below.",
-        content: `root = Col([wa, actions], 12)
-$action = "Rolling back v2.4.1 now — checking p95 in 2 min."
-wa = ChatMockCard(
-  "whatsapp",
-  "Elena Rostova",
-  "online",
-  "ER",
-  [
-    { type: "date", label: "Today" },
-    { sender: "them", text: "Checkout p95 latency jumped to 840ms right after the 10:35 deploy.", time: "10:41 AM", read: true },
-    { sender: "them", text: "Should we roll back canary v2.4.1 before lunch traffic hits?", time: "10:42 AM", read: true },
-    { sender: "me", text: "Rolling back v2.4.1 now — will verify checkout p95 drops below 250ms.", time: "10:43 AM", read: true, replyToAuthor: "Elena Rostova", replyToText: "Should we roll back canary v2.4.1 before lunch traffic hits?" }
-  ],
-  [
-    "On it — Grafana shows error rate dropping already, p95 is back to 215ms!",
-    "Thanks for jumping on that quickly."
-  ],
-  null,
-  "dark"
-)
-actions = ChannelFrame("whatsapp", "Canary v2.4.1", "p95 · 840ms spike", "10:42 AM", null, "needs_reply", [
-  Row([
-    Button("Hold & monitor 10m", @Set($action, "Holding v2.4.1 for 10m while inspecting distributed traces."), "soft", null, "md"),
-    Button("Confirm Rollback on WhatsApp", @SendDmReply("whatsapp", "Elena Rostova", $action), "solid", "primary", "md", "send")
-  ], 10, "center", "between", true)
+        leadIn: "Checkout p95 jumped to 840ms after v2.4.1 — review and send your update on WhatsApp below.",
+        content: `root = Col([
+  ChatMockCard(
+    "whatsapp",
+    "Elena Rostova",
+    "online",
+    "ER",
+    [
+      { type: "date", label: "Today" },
+      { sender: "them", text: "Checkout p95 latency jumped to 840ms right after the 10:35 deploy.", time: "10:41 AM", read: true },
+      { sender: "them", text: "Should we roll back canary v2.4.1 before lunch traffic hits?", time: "10:42 AM", read: true },
+      { sender: "me", text: "Rolling back v2.4.1 now — will verify checkout p95 drops below 250ms.", time: "10:43 AM", read: true, replyToAuthor: "Elena Rostova", replyToText: "Should we roll back canary v2.4.1 before lunch traffic hits?" }
+    ],
+    [
+      "On it — Grafana shows error rate dropping already, p95 is back to 215ms!",
+      "Thanks for jumping on that quickly."
+    ],
+    null,
+    "dark",
+    "Rolling back v2.4.1 now — checking p95 in 2 min."
+  )
 ])`,
       },
     ],
