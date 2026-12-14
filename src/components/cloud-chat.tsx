@@ -29,13 +29,6 @@ import {
 } from "@/lib/inbox-store";
 import { library } from "@/lib/library";
 import { MODEL_OPTIONS } from "@/lib/models";
-import {
-  copyPngDataUrlToClipboard,
-  deleteSnap,
-  downloadPngDataUrl,
-  loadSavedSnaps,
-  type SavedSnap,
-} from "@/lib/saved-snaps";
 import { OPENUI_LOGO } from "@/lib/starters";
 import { parseMessage } from "@openuidev/lang-core";
 import { ThemeProvider as IntelligentThemeProvider } from "@openuidev/intelligent-ui-library";
@@ -52,7 +45,6 @@ import {
   vercelAIMessageFormat,
 } from "@openuidev/react-ui";
 
-type MainView = "channel" | "snaps";
 type SidebarFilter = "all" | "starred";
 
 const SIDEBAR_FILTERS: { id: SidebarFilter; label: string }[] = [
@@ -179,6 +171,177 @@ function OpenUIMascot({ size = 28 }: { size?: number }) {
         flexShrink: 0,
       }}
     />
+  );
+}
+
+function OpenUISantaMascot({ size = 84 }: { size?: number }) {
+  return (
+    <div
+      style={{
+        position: "relative",
+        width: size,
+        height: size,
+        display: "inline-flex",
+        alignItems: "center",
+        justifyContent: "center",
+      }}
+    >
+      <img
+        src={OPENUI_LOGO}
+        alt="OpenUI Santa Mascot"
+        style={{
+          width: size,
+          height: size,
+          objectFit: "contain",
+          display: "block",
+        }}
+      />
+      <svg
+        width={Math.round(size * 0.62)}
+        height={Math.round(size * 0.5)}
+        viewBox="0 0 64 52"
+        aria-hidden="true"
+        style={{
+          position: "absolute",
+          top: -Math.round(size * 0.2),
+          right: Math.round(size * 0.04),
+          transform: "rotate(14deg)",
+          filter: "drop-shadow(0 3px 6px rgba(15, 23, 42, 0.16))",
+          pointerEvents: "none",
+        }}
+      >
+        <path
+          d="M12 36 C16 14, 34 6, 52 16 C48 20, 44 26, 46 36 Z"
+          fill="#dc2626"
+          stroke="#111111"
+          strokeWidth="2.4"
+          strokeLinejoin="round"
+        />
+        <rect
+          x="8"
+          y="33"
+          width="42"
+          height="10"
+          rx="5"
+          fill="#ffffff"
+          stroke="#111111"
+          strokeWidth="2.4"
+        />
+        <circle
+          cx="54"
+          cy="17"
+          r="6.2"
+          fill="#ffffff"
+          stroke="#111111"
+          strokeWidth="2.3"
+        />
+      </svg>
+    </div>
+  );
+}
+
+const SNOWFLAKES = Array.from({ length: 28 }, (_, i) => ({
+  left: `${(i * 3.7 + (i % 3) * 2.1) % 98}%`,
+  size: 4 + (i % 5) * 1.4,
+  duration: `${8 + (i % 7) * 1.6}s`,
+  delay: `-${(i * 1.15) % 12}s`,
+  opacity: 0.45 + (i % 4) * 0.14,
+}));
+
+function WinterSnowOverlay() {
+  return (
+    <div
+      aria-hidden="true"
+      style={{
+        position: "absolute",
+        inset: 0,
+        overflow: "hidden",
+        pointerEvents: "none",
+        zIndex: 0,
+      }}
+    >
+      {SNOWFLAKES.map((flake, i) => (
+        <span
+          key={i}
+          className="oui-snowflake"
+          style={{
+            left: flake.left,
+            width: flake.size,
+            height: flake.size,
+            opacity: flake.opacity,
+            animationDuration: flake.duration,
+            animationDelay: flake.delay,
+          }}
+        />
+      ))}
+
+      {/* Soft snowy hills along bottom */}
+      <svg
+        viewBox="0 0 1440 200"
+        preserveAspectRatio="none"
+        style={{
+          position: "absolute",
+          left: 0,
+          right: 0,
+          bottom: 0,
+          width: "100%",
+          height: 150,
+          display: "block",
+        }}
+      >
+        <path
+          d="M0,120 C240,60 480,150 760,105 C1040,60 1240,125 1440,95 L1440,200 L0,200 Z"
+          fill="rgba(255, 255, 255, 0.72)"
+        />
+        <path
+          d="M0,150 C320,105 620,175 940,130 C1180,98 1340,145 1440,132 L1440,200 L0,200 Z"
+          fill="rgba(255, 255, 255, 0.94)"
+        />
+      </svg>
+
+      {/* Cozy Vector Snowman */}
+      <svg
+        width="138"
+        height="168"
+        viewBox="0 0 140 170"
+        style={{
+          position: "absolute",
+          right: "5%",
+          bottom: 18,
+          filter: "drop-shadow(0 12px 24px rgba(15, 23, 42, 0.08))",
+        }}
+      >
+        <ellipse cx="70" cy="158" rx="44" ry="8" fill="rgba(148, 163, 184, 0.28)" />
+        {/* Twig arms */}
+        <path d="M36 96 L10 82 M18 86 L14 75 M104 96 L130 80 M121 86 L126 74" stroke="#78350f" strokeWidth="3.5" strokeLinecap="round" />
+        {/* Bottom & middle body */}
+        <circle cx="70" cy="124" r="34" fill="#ffffff" stroke="#e2e8f0" strokeWidth="2" />
+        <circle cx="70" cy="82" r="24" fill="#ffffff" stroke="#e2e8f0" strokeWidth="2" />
+        {/* Coal buttons */}
+        <circle cx="70" cy="79" r="2.6" fill="#334155" />
+        <circle cx="70" cy="91" r="2.6" fill="#334155" />
+        <circle cx="70" cy="116" r="2.8" fill="#334155" />
+        {/* Scarf */}
+        <rect x="49" y="61" width="42" height="10" rx="5" fill="#ef4444" />
+        <path d="M77 67 L87 95 L76 97 L69 68 Z" fill="#dc2626" />
+        <rect x="49" y="61" width="42" height="3.5" rx="1.7" fill="#fca5a5" opacity="0.45" />
+        {/* Head */}
+        <circle cx="70" cy="46" r="18" fill="#ffffff" stroke="#e2e8f0" strokeWidth="2" />
+        <circle cx="64" cy="43" r="2.3" fill="#1e293b" />
+        <circle cx="76" cy="43" r="2.3" fill="#1e293b" />
+        {/* Carrot nose */}
+        <polygon points="70,45 84,48 70,51" fill="#f97316" />
+        {/* Dotted smile */}
+        <circle cx="64" cy="53" r="1.4" fill="#334155" />
+        <circle cx="68" cy="55" r="1.4" fill="#334155" />
+        <circle cx="72" cy="55" r="1.4" fill="#334155" />
+        <circle cx="76" cy="53" r="1.4" fill="#334155" />
+        {/* Top hat */}
+        <rect x="50" y="29" width="40" height="5" rx="2.5" fill="#1e293b" />
+        <rect x="56" y="10" width="28" height="20" rx="4" fill="#1e293b" />
+        <rect x="56" y="24" width="28" height="4" fill="#ef4444" />
+      </svg>
+    </div>
   );
 }
 
@@ -598,8 +761,6 @@ function OpenUIWorkspace({
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [searchActiveIdx, setSearchActiveIdx] = useState(0);
-  const [mainView, setMainView] = useState<MainView>("channel");
-  const [snaps, setSnaps] = useState<SavedSnap[]>([]);
   const [commandInput, setCommandInput] = useState("");
   const [toast, setToast] = useState<string | null>(null);
   const [liveTargetId, setLiveTargetId] = useState<string | null>(null);
@@ -640,11 +801,6 @@ function OpenUIWorkspace({
 
   useEffect(() => {
     setItems(loadInboxItems());
-    const syncSnaps = () => setSnaps(loadSavedSnaps());
-    syncSnaps();
-    window.addEventListener("smart-inbox:snaps-updated", syncSnaps);
-    return () =>
-      window.removeEventListener("smart-inbox:snaps-updated", syncSnaps);
   }, []);
 
   useEffect(() => {
@@ -852,7 +1008,6 @@ function OpenUIWorkspace({
           : (idx + direction + filteredItems.length) % filteredItems.length;
       resetThreadContext();
       setSelectedId(filteredItems[nextIdx].id);
-      setMainView("channel");
     },
     [filteredItems, activeItem, resetThreadContext],
   );
@@ -960,7 +1115,6 @@ function OpenUIWorkspace({
         };
         setItems((prev) => addInboxItem(prev, created));
         setSelectedId(created.id);
-        setMainView("channel");
         targetId = created.id;
       } else {
         targetId = activeItem.id;
@@ -1119,7 +1273,7 @@ function OpenUIWorkspace({
   );
 
   const isMapSplitOpen = Boolean(
-    mapState.open && mainView === "channel" && activeItem && mapState.places.length > 0,
+    mapState.open && activeItem && mapState.places.length > 0,
   );
 
   const activeCount = useMemo(
@@ -1206,14 +1360,16 @@ function OpenUIWorkspace({
           <button
             type="button"
             title="Channels"
-            onClick={() => setMainView("channel")}
+            onClick={() => {
+              if (!activeItem && items.length > 0) setSelectedId(items[0].id);
+            }}
             style={{
               position: "relative",
               width: 34,
               height: 34,
               borderRadius: 10,
               border: "none",
-              background: mainView === "channel" ? "#e5e5e2" : "transparent",
+              background: activeItem ? "#e5e5e2" : "transparent",
               color: "#111111",
               cursor: "pointer",
               display: "flex",
@@ -1244,53 +1400,6 @@ function OpenUIWorkspace({
                 }}
               >
                 {activeCount}
-              </span>
-            )}
-          </button>
-
-          <button
-            type="button"
-            title="Saved PNG Snaps"
-            onClick={() => setMainView("snaps")}
-            style={{
-              position: "relative",
-              width: 34,
-              height: 34,
-              borderRadius: 10,
-              border: "none",
-              background: mainView === "snaps" ? "#e5e5e2" : "transparent",
-              color: "#111111",
-              cursor: "pointer",
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-            }}
-          >
-            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
-              <rect x="3" y="3" width="18" height="18" rx="4" />
-              <circle cx="8.5" cy="8.5" r="1.5" />
-              <path d="m21 15-5-5L5 21" />
-            </svg>
-            {snaps.length > 0 && (
-              <span
-                style={{
-                  position: "absolute",
-                  top: -2,
-                  right: -3,
-                  minWidth: 15,
-                  height: 15,
-                  borderRadius: 9999,
-                  background: "#111111",
-                  color: "#ffffff",
-                  fontSize: 10,
-                  fontWeight: 700,
-                  display: "inline-flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  padding: "0 4px",
-                }}
-              >
-                {snaps.length}
               </span>
             )}
           </button>
@@ -1418,13 +1527,12 @@ function OpenUIWorkspace({
               onClick={() => {
                 resetThreadContext();
                 setSelectedId(null);
-                setMainView("channel");
               }}
               style={{
                 width: "100%",
                 textAlign: "left",
                 border: "none",
-                background: !selectedId && mainView === "channel" ? "#eaeae7" : "transparent",
+                background: !selectedId ? "#eaeae7" : "transparent",
                 color: "#111111",
                 padding: "7px 9px",
                 borderRadius: 10,
@@ -1471,49 +1579,15 @@ function OpenUIWorkspace({
 
             <button
               type="button"
-              onClick={() => setMainView("snaps")}
-              style={{
-                width: "100%",
-                textAlign: "left",
-                border: "none",
-                background: mainView === "snaps" ? "#eaeae7" : "transparent",
-                color: "#3f3f46",
-                padding: "7px 9px",
-                borderRadius: 10,
-                fontSize: 13,
-                fontWeight: 500,
-                cursor: "pointer",
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "space-between",
-                gap: 9,
-              }}
-            >
-              <span style={{ display: "inline-flex", alignItems: "center", gap: 9 }}>
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.85" strokeLinecap="round" strokeLinejoin="round">
-                  <rect x="3" y="3" width="18" height="18" rx="4" />
-                  <circle cx="8.5" cy="8.5" r="1.5" />
-                  <path d="m21 15-5-5L5 21" />
-                </svg>
-                <span>Saved snaps</span>
-              </span>
-              {snaps.length > 0 && (
-                <span style={{ fontSize: 11, color: "#8e8e93", fontWeight: 600 }}>{snaps.length}</span>
-              )}
-            </button>
-
-            <button
-              type="button"
               onClick={() => {
                 resetThreadContext();
                 setSelectedId("ios-dynamic-island");
-                setMainView("channel");
               }}
               style={{
                 width: "100%",
                 textAlign: "left",
                 border: "none",
-                background: activeItem?.id === "ios-dynamic-island" && mainView === "channel" ? "#eaeae7" : "transparent",
+                background: activeItem?.id === "ios-dynamic-island" ? "#eaeae7" : "transparent",
                 color: "#3f3f46",
                 padding: "7px 9px",
                 borderRadius: 10,
@@ -1571,7 +1645,7 @@ function OpenUIWorkspace({
 
           <div style={{ flex: 1, overflowY: "auto", padding: "2px 8px 12px" }}>
             {filteredItems.map((item) => {
-              const selected = mainView === "channel" && activeItem?.id === item.id;
+              const selected = activeItem?.id === item.id;
               return (
                 <button
                   key={item.id}
@@ -1581,7 +1655,6 @@ function OpenUIWorkspace({
                       resetThreadContext();
                     }
                     setSelectedId(item.id);
-                    setMainView("channel");
                   }}
                   style={{
                     width: "100%",
@@ -1737,13 +1810,9 @@ function OpenUIWorkspace({
                 whiteSpace: "nowrap",
               }}
             >
-              {mainView === "snaps"
-                ? "saved-snaps"
-                : activeItem
-                  ? activeItem.slug
-                  : "new-channel"}
+              {activeItem ? activeItem.slug : "companion"}
             </span>
-            {activeItem && mainView === "channel" && (
+            {activeItem && (
               <span style={{ fontSize: 12, color: "#98989e", whiteSpace: "nowrap" }}>
                 · {channelDisplayName(activeItem.channel)}
               </span>
@@ -1772,7 +1841,7 @@ function OpenUIWorkspace({
               onValueChange={onModelChange}
             />
 
-            {mapState.places.length > 0 && mainView === "channel" && activeItem && (
+            {mapState.places.length > 0 && activeItem && (
               <button
                 type="button"
                 onClick={() =>
@@ -1793,57 +1862,6 @@ function OpenUIWorkspace({
                 {mapState.open ? "Hide Map" : "Show Map"}
               </button>
             )}
-
-            <div
-              style={{
-                display: "inline-flex",
-                background: "#eaeae7",
-                padding: 3,
-                borderRadius: 9999,
-                gap: 2,
-              }}
-            >
-              <button
-                type="button"
-                onClick={() => setMainView("channel")}
-                style={{
-                  border: "none",
-                  borderRadius: 9999,
-                  padding: "4px 12px",
-                  fontSize: 12,
-                  fontWeight: 600,
-                  cursor: "pointer",
-                  background: mainView === "channel" ? "#ffffff" : "transparent",
-                  color: mainView === "channel" ? "#111111" : "#6b6b70",
-                  boxShadow:
-                    mainView === "channel"
-                      ? "0 1px 3px rgba(0,0,0,0.06)"
-                      : "none",
-                }}
-              >
-                Channel
-              </button>
-              <button
-                type="button"
-                onClick={() => setMainView("snaps")}
-                style={{
-                  border: "none",
-                  borderRadius: 9999,
-                  padding: "4px 12px",
-                  fontSize: 12,
-                  fontWeight: 600,
-                  cursor: "pointer",
-                  background: mainView === "snaps" ? "#ffffff" : "transparent",
-                  color: mainView === "snaps" ? "#111111" : "#6b6b70",
-                  boxShadow:
-                    mainView === "snaps"
-                      ? "0 1px 3px rgba(0,0,0,0.06)"
-                      : "none",
-                }}
-              >
-                Snaps ({snaps.length})
-              </button>
-            </div>
           </div>
         </header>
 
@@ -1857,6 +1875,8 @@ function OpenUIWorkspace({
             padding: isMapSplitOpen ? "16px 20px" : 0,
             position: "relative",
             overflow: "hidden",
+            transition:
+              "gap 280ms cubic-bezier(0.22, 1, 0.36, 1), padding 280ms cubic-bezier(0.22, 1, 0.36, 1)",
           }}
         >
           <div
@@ -1866,6 +1886,7 @@ function OpenUIWorkspace({
               display: "flex",
               flexDirection: "column",
               position: "relative",
+              transition: "flex-basis 280ms cubic-bezier(0.22, 1, 0.36, 1)",
             }}
           >
             {/* Scrollable Content */}
@@ -1875,220 +1896,220 @@ function OpenUIWorkspace({
               style={{
                 flex: 1,
                 overflowY: "auto",
-                padding: isMapSplitOpen ? "0 0 114px" : "24px 28px 114px",
+                padding: !activeItem
+                  ? 0
+                  : isMapSplitOpen
+                    ? "0 0 114px"
+                    : "24px 28px 114px",
+                transition: "padding 280ms cubic-bezier(0.22, 1, 0.36, 1)",
               }}
             >
-          {mainView === "snaps" ? (
-            <div className="slide-panel-right" style={{ maxWidth: 860, margin: "0 auto", display: "grid", gap: 16 }}>
-              <h2
-                className="oui-serif"
-                style={{ margin: 0, fontSize: 32, fontWeight: 400, color: "#111111" }}
-              >
-                Saved Card Snapshots
-              </h2>
-              {snaps.length === 0 ? (
-                <div
-                  style={{
-                    background: "#ffffff",
-                    borderRadius: 24,
-                    padding: 28,
-                    color: "#6b6b70",
-                    fontSize: 14,
-                  }}
-                >
-                  Click <strong>Save PNG</strong> on any ChannelFrame card to
-                  save a reusable 2x image here.
-                </div>
-              ) : (
-                <div
-                  style={{
-                    display: "grid",
-                    gridTemplateColumns: "repeat(auto-fill, minmax(250px, 1fr))",
-                    gap: 14,
-                  }}
-                >
-                  {snaps.map((snap) => (
-                    <div
-                      key={snap.id}
-                      style={{
-                        background: "#ffffff",
-                        borderRadius: 22,
-                        padding: 12,
-                        display: "grid",
-                        gap: 10,
-                        boxShadow: "0 2px 12px rgba(0, 0, 0, 0.03)",
-                      }}
-                    >
-                      <img
-                        src={snap.dataUrl}
-                        alt={`${snap.channel} card from ${snap.sender}`}
-                        style={{
-                          width: "100%",
-                          height: 150,
-                          objectFit: "cover",
-                          borderRadius: 14,
-                        }}
-                      />
-                      <div>
-                        <div style={{ fontSize: 13.5, fontWeight: 600 }}>
-                          {snap.sender}
-                        </div>
-                        <div style={{ fontSize: 12, color: "#98989e" }}>
-                          {channelDisplayName(snap.channel)}
-                        </div>
-                      </div>
-                      <div style={{ display: "flex", gap: 6 }}>
-                        <button
-                          type="button"
-                          onClick={async () => {
-                            const ok = await copyPngDataUrlToClipboard(snap.dataUrl);
-                            showToast(ok ? "Copied PNG" : "Use Save");
-                          }}
-                          style={{
-                            flex: 1,
-                            border: "none",
-                            background: "#f2f2f0",
-                            color: "#111111",
-                            borderRadius: 9999,
-                            padding: "6px 10px",
-                            fontSize: 12,
-                            fontWeight: 600,
-                            cursor: "pointer",
-                          }}
-                        >
-                          Copy
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            downloadPngDataUrl(
-                              snap.dataUrl,
-                              `${snap.channel}-${snap.id.slice(0, 6)}.png`,
-                            )
-                          }
-                          style={{
-                            border: "none",
-                            background: "#f7f7f5",
-                            color: "#111111",
-                            borderRadius: 9999,
-                            padding: "6px 10px",
-                            fontSize: 12,
-                            fontWeight: 600,
-                            cursor: "pointer",
-                          }}
-                        >
-                          Save
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setSnaps(deleteSnap(snap.id));
-                            showToast("Deleted PNG");
-                          }}
-                          style={{
-                            border: "none",
-                            background: "#fff1f2",
-                            color: "#b91c1c",
-                            borderRadius: 9999,
-                            padding: "6px 10px",
-                            fontSize: 12,
-                            fontWeight: 600,
-                            cursor: "pointer",
-                          }}
-                        >
-                          Del
-                        </button>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          ) : !activeItem ? (
-            /* Polished Entry Screen ("Start OpenUI from here") */
+          {!activeItem ? (
+            /* Holiday Winter Snow Welcome Stage with Santa Mascot, Skewed Gradient Tagline & Centered Text Box */
             <div
               key="welcome-stage"
               className="slide-stage-enter"
               style={{
-                maxWidth: 740,
-                margin: "60px auto 0",
-                display: "grid",
-                gap: 28,
-                textAlign: "center",
+                position: "relative",
+                minHeight: "100%",
+                width: "100%",
+                padding: "40px 24px 56px",
+                background:
+                  "linear-gradient(180deg, #e7f0fa 0%, #f3f7fc 55%, #eaf2fb 100%)",
+                display: "flex",
+                flexDirection: "column",
+                alignItems: "center",
+                justifyContent: "center",
+                overflow: "hidden",
               }}
             >
-              <h2
-                className="oui-serif"
-                style={{
-                  margin: 0,
-                  fontSize: 44,
-                  fontWeight: 400,
-                  color: "#c5c5c0",
-                }}
-              >
-                Start OpenUI from here
-              </h2>
+              <WinterSnowOverlay />
 
               <div
                 style={{
-                  display: "grid",
-                  gridTemplateColumns: "repeat(auto-fit, minmax(210px, 1fr))",
-                  gap: 16,
+                  position: "relative",
+                  zIndex: 2,
+                  width: "100%",
+                  maxWidth: 740,
+                  display: "flex",
+                  flexDirection: "column",
+                  alignItems: "center",
+                  textAlign: "center",
+                  gap: 14,
                 }}
               >
-                {STARTER_CARDS.map((card) => (
-                  <button
-                    key={card.title}
-                    type="button"
-                    className="oui-entry-card"
-                    disabled={isRunning}
-                    onClick={() => void sendCommand(card.prompt, true)}
+                <OpenUISantaMascot size={86} />
+
+                <div
+                  style={{
+                    fontSize: 21,
+                    fontWeight: 700,
+                    letterSpacing: "-0.026em",
+                    transform: "skewX(-10deg) rotate(-1.2deg)",
+                    background:
+                      "linear-gradient(135deg, rgba(100, 116, 139, 0.54) 0%, rgba(59, 130, 246, 0.44) 52%, rgba(148, 163, 184, 0.56) 100%)",
+                    WebkitBackgroundClip: "text",
+                    WebkitTextFillColor: "transparent",
+                    userSelect: "none",
+                    lineHeight: 1.15,
+                  }}
+                >
+                  F*ck Plain Text Responses
+                </div>
+
+                <h2
+                  style={{
+                    margin: "2px 0 4px",
+                    fontSize: 25,
+                    fontWeight: 600,
+                    letterSpacing: "-0.024em",
+                    color: "#111111",
+                    fontFamily:
+                      '-apple-system, BlinkMacSystemFont, "SF Pro Display", "Inter", sans-serif',
+                  }}
+                >
+                  What can I help with?
+                </h2>
+
+                {/* Centered Prompt Box */}
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    void sendCommand(commandInput, true);
+                  }}
+                  style={{
+                    width: "100%",
+                    maxWidth: 660,
+                    background: "rgba(255, 255, 255, 0.94)",
+                    backdropFilter: "blur(14px)",
+                    border: "1px solid rgba(255, 255, 255, 0.9)",
+                    borderRadius: 9999,
+                    padding: "8px 9px 8px 18px",
+                    boxShadow: "0 14px 36px rgba(15, 23, 42, 0.08)",
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 10,
+                    marginTop: 4,
+                  }}
+                >
+                  <input
+                    ref={commandInputRef}
+                    type="text"
+                    value={commandInput}
+                    onChange={(e) => setCommandInput(e.target.value)}
+                    placeholder="Ask anything..."
                     style={{
+                      flex: 1,
                       border: "none",
-                      background: "#ffffff",
-                      borderRadius: 26,
-                      padding: "24px 20px 22px",
-                      display: "flex",
-                      flexDirection: "column",
-                      alignItems: "flex-start",
-                      gap: 14,
-                      cursor: isRunning ? "not-allowed" : "pointer",
-                      boxShadow: "0 2px 14px rgba(0, 0, 0, 0.03)",
-                      textAlign: "left",
+                      outline: "none",
+                      background: "transparent",
+                      fontSize: 15,
+                      fontWeight: 480,
+                      color: "#111111",
+                      minWidth: 0,
+                    }}
+                  />
+                  <span
+                    style={{
+                      fontSize: 11,
+                      fontWeight: 600,
+                      color: "#8e8e93",
+                      background: "#f2f2f7",
+                      borderRadius: 8,
+                      padding: "3px 8px",
+                      flexShrink: 0,
                     }}
                   >
-                    <div
+                    ⌘K
+                  </span>
+                  <button
+                    type="submit"
+                    disabled={!commandInput.trim() || isRunning}
+                    style={{
+                      width: 34,
+                      height: 34,
+                      borderRadius: 9999,
+                      border: "none",
+                      background:
+                        commandInput.trim() && !isRunning ? "#111111" : "#e5e5ea",
+                      color: "#ffffff",
+                      fontSize: 15,
+                      fontWeight: 700,
+                      cursor:
+                        commandInput.trim() && !isRunning ? "pointer" : "default",
+                      flexShrink: 0,
+                    }}
+                    title="Send"
+                  >
+                    ↑
+                  </button>
+                </form>
+
+                {/* Starter Cards */}
+                <div
+                  style={{
+                    width: "100%",
+                    display: "grid",
+                    gridTemplateColumns: "repeat(auto-fit, minmax(210px, 1fr))",
+                    gap: 14,
+                    marginTop: 14,
+                  }}
+                >
+                  {STARTER_CARDS.map((card) => (
+                    <button
+                      key={card.title}
+                      type="button"
+                      className="oui-entry-card"
+                      disabled={isRunning}
+                      onClick={() => void sendCommand(card.prompt, true)}
                       style={{
-                        width: "100%",
+                        border: "1px solid rgba(255, 255, 255, 0.85)",
+                        background: "rgba(255, 255, 255, 0.88)",
+                        backdropFilter: "blur(10px)",
+                        borderRadius: 24,
+                        padding: "20px 18px 18px",
                         display: "flex",
-                        justifyContent: "center",
-                        paddingTop: 2,
+                        flexDirection: "column",
+                        alignItems: "flex-start",
+                        gap: 12,
+                        cursor: isRunning ? "not-allowed" : "pointer",
+                        boxShadow: "0 4px 18px rgba(15, 23, 42, 0.05)",
+                        textAlign: "left",
                       }}
                     >
-                      <EntryCardIllustration kind={card.kind} />
-                    </div>
-                    <div style={{ display: "grid", gap: 4 }}>
                       <div
                         style={{
-                          fontSize: 15.5,
-                          fontWeight: 650,
-                          color: "#111111",
+                          width: "100%",
+                          display: "flex",
+                          justifyContent: "center",
+                          paddingTop: 2,
                         }}
                       >
-                        {card.title}
+                        <EntryCardIllustration kind={card.kind} />
                       </div>
-                      <div
-                        style={{
-                          fontSize: 12.5,
-                          lineHeight: 1.45,
-                          color: "#8e8e93",
-                        }}
-                      >
-                        {card.subtitle}
+                      <div style={{ display: "grid", gap: 4 }}>
+                        <div
+                          style={{
+                            fontSize: 15,
+                            fontWeight: 650,
+                            color: "#111111",
+                          }}
+                        >
+                          {card.title}
+                        </div>
+                        <div
+                          style={{
+                            fontSize: 12.5,
+                            lineHeight: 1.42,
+                            color: "#6e6e73",
+                          }}
+                        >
+                          {card.subtitle}
+                        </div>
                       </div>
-                    </div>
-                  </button>
-                ))}
+                    </button>
+                  ))}
+                </div>
               </div>
             </div>
           ) : (
@@ -2098,10 +2119,11 @@ function OpenUIWorkspace({
               className="slide-stage-enter"
               style={{
                 width: "100%",
-                maxWidth: isMapSplitOpen ? "none" : 1020,
-                margin: isMapSplitOpen ? 0 : "0 auto",
+                maxWidth: isMapSplitOpen ? 1400 : 1020,
+                margin: "0 auto",
                 display: "grid",
                 gap: 20,
+                transition: "max-width 300ms cubic-bezier(0.22, 1, 0.36, 1)",
               }}
             >
               {activeItem.messages.map((turn) => {
@@ -2239,11 +2261,12 @@ function OpenUIWorkspace({
                         style={{
                           position: "relative",
                           maxWidth: isMapSplitOpen
-                            ? "none"
+                            ? 1400
                             : isWideStageTurn
-                              ? "min(100%, 960px)"
-                              : "min(100%, 46rem)",
+                              ? 960
+                              : 736,
                           width: "100%",
+                          transition: "max-width 300ms cubic-bezier(0.22, 1, 0.36, 1)",
                         }}
                       >
                         <div
@@ -2629,11 +2652,12 @@ function OpenUIWorkspace({
                           className="oui-renderer-host"
                           style={{
                             maxWidth: isMapSplitOpen
-                              ? "none"
+                              ? 1400
                               : /\b(?:HtmlView|ChannelFrame|ChatMockCard|DynamicIslandCard|DecisionCard|ReviewRankCard|EntityDeepDiveCard|NextSteps)\s*\(/.test(streamingAssistantText)
-                                ? "min(100%, 960px)"
-                                : "min(100%, 46rem)",
+                                ? 960
+                                : 736,
                             width: "100%",
+                            transition: "max-width 300ms cubic-bezier(0.22, 1, 0.36, 1)",
                             background: /\b(?:HtmlView|ChannelFrame|ChatMockCard|DynamicIslandCard|EntityDeepDiveCard)\s*\(/.test(streamingAssistantText)
                               ? "transparent"
                               : "#FFFFFF",
@@ -2723,148 +2747,157 @@ function OpenUIWorkspace({
           </button>
         )}
 
-        {/* Bottom Floating Pill Composer */}
-        <div
-          style={{
-            position: "absolute",
-            left: 0,
-            right: 0,
-            bottom: 18,
-            padding: "0 24px",
-            display: "flex",
-            justifyContent: "center",
-            pointerEvents: "none",
-          }}
-        >
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              void sendCommand(commandInput, false);
-            }}
+        {/* Bottom Floating Pill Composer (active thread view only; empty welcome centers its own composer) */}
+        {activeItem && (
+          <div
             style={{
-              width: "100%",
-              maxWidth: 720,
-              background: "#ffffff",
-              border: "none",
-              borderRadius: 9999,
-              padding: "7px 8px 7px 14px",
-              boxShadow: "0 8px 26px rgba(0, 0, 0, 0.07)",
+              position: "absolute",
+              left: 0,
+              right: 0,
+              bottom: 18,
+              padding: "0 24px",
               display: "flex",
-              alignItems: "center",
-              gap: 10,
-              pointerEvents: "auto",
+              justifyContent: "center",
+              pointerEvents: "none",
             }}
           >
-            <button
-              type="button"
-              title="Start a new channel from this prompt"
-              disabled={!commandInput.trim() || isRunning}
-              onClick={() => void sendCommand(commandInput, true)}
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                void sendCommand(commandInput, false);
+              }}
               style={{
-                width: 30,
-                height: 30,
+                width: "100%",
+                maxWidth: 720,
+                background: "#ffffff",
+                border: "none",
                 borderRadius: 9999,
-                border: "none",
-                background: "#f2f2f0",
-                color: "#111111",
-                fontSize: 17,
-                cursor:
-                  !commandInput.trim() || isRunning
-                    ? "not-allowed"
-                    : "pointer",
-                display: "inline-flex",
+                padding: "7px 8px 7px 14px",
+                boxShadow: "0 8px 26px rgba(0, 0, 0, 0.07)",
+                display: "flex",
                 alignItems: "center",
-                justifyContent: "center",
-                flexShrink: 0,
+                gap: 10,
+                pointerEvents: "auto",
               }}
             >
-              +
-            </button>
-
-            <input
-              ref={commandInputRef}
-              type="text"
-              value={commandInput}
-              onChange={(e) => setCommandInput(e.target.value)}
-              placeholder="What would you like to accomplish today?"
-              style={{
-                flex: 1,
-                border: "none",
-                outline: "none",
-                background: "transparent",
-                fontSize: 14,
-                color: "#111111",
-                minWidth: 0,
-              }}
-            />
-
-            <span
-              style={{
-                fontSize: 11,
-                fontWeight: 600,
-                color: "#98989e",
-                background: "#f4f4f2",
-                borderRadius: 8,
-                padding: "3px 7px",
-                flexShrink: 0,
-              }}
-            >
-              ⌘K
-            </span>
-
-            {isRunning ? (
               <button
                 type="button"
-                onClick={() => cancelMessage()}
+                title="Start a new channel from this prompt"
+                disabled={!commandInput.trim() || isRunning}
+                onClick={() => void sendCommand(commandInput, true)}
                 style={{
-                  width: 32,
-                  height: 32,
+                  width: 30,
+                  height: 30,
                   borderRadius: 9999,
                   border: "none",
-                  background: "#111111",
-                  color: "#ffffff",
-                  fontSize: 11,
-                  fontWeight: 700,
-                  cursor: "pointer",
+                  background: "#f2f2f0",
+                  color: "#111111",
+                  fontSize: 17,
+                  cursor:
+                    !commandInput.trim() || isRunning
+                      ? "not-allowed"
+                      : "pointer",
+                  display: "inline-flex",
+                  alignItems: "center",
+                  justifyContent: "center",
                   flexShrink: 0,
                 }}
-                title="Stop"
               >
-                ■
+                +
               </button>
-            ) : (
-              <button
-                type="submit"
-                disabled={!commandInput.trim()}
+
+              <input
+                ref={commandInputRef}
+                type="text"
+                value={commandInput}
+                onChange={(e) => setCommandInput(e.target.value)}
+                placeholder="What would you like to accomplish today?"
                 style={{
-                  width: 32,
-                  height: 32,
-                  borderRadius: 9999,
+                  flex: 1,
                   border: "none",
-                  background: commandInput.trim() ? "#111111" : "#e5e5e3",
-                  color: "#ffffff",
+                  outline: "none",
+                  background: "transparent",
                   fontSize: 14,
-                  fontWeight: 700,
-                  cursor: commandInput.trim() ? "pointer" : "default",
+                  color: "#111111",
+                  minWidth: 0,
+                }}
+              />
+
+              <span
+                style={{
+                  fontSize: 11,
+                  fontWeight: 600,
+                  color: "#98989e",
+                  background: "#f4f4f2",
+                  borderRadius: 8,
+                  padding: "3px 7px",
                   flexShrink: 0,
                 }}
-                title="Send"
               >
-                ↑
-              </button>
-            )}
-          </form>
-        </div>
+                ⌘K
+              </span>
+
+              {isRunning ? (
+                <button
+                  type="button"
+                  onClick={() => cancelMessage()}
+                  style={{
+                    width: 32,
+                    height: 32,
+                    borderRadius: 9999,
+                    border: "none",
+                    background: "#111111",
+                    color: "#ffffff",
+                    fontSize: 11,
+                    fontWeight: 700,
+                    cursor: "pointer",
+                    flexShrink: 0,
+                  }}
+                  title="Stop"
+                >
+                  ■
+                </button>
+              ) : (
+                <button
+                  type="submit"
+                  disabled={!commandInput.trim()}
+                  style={{
+                    width: 32,
+                    height: 32,
+                    borderRadius: 9999,
+                    border: "none",
+                    background: commandInput.trim() ? "#111111" : "#e5e5e3",
+                    color: "#ffffff",
+                    fontSize: 14,
+                    fontWeight: 700,
+                    cursor: commandInput.trim() ? "pointer" : "default",
+                    flexShrink: 0,
+                  }}
+                  title="Send"
+                >
+                  ↑
+                </button>
+              )}
+            </form>
+          </div>
+        )}
           </div>
 
-          {isMapSplitOpen && (
+          {activeItem && mapState.places.length > 0 && (
             <div
-              className="slide-panel-right"
+              aria-hidden={!isMapSplitOpen}
               style={{
-                flex: "0 0 44%",
-                minWidth: 460,
-                maxWidth: 640,
+                width: isMapSplitOpen ? "44%" : 0,
+                minWidth: isMapSplitOpen ? 460 : 0,
+                maxWidth: isMapSplitOpen ? 640 : 0,
                 height: "100%",
+                flexShrink: 0,
+                overflow: "hidden",
+                opacity: isMapSplitOpen ? 1 : 0,
+                transform: isMapSplitOpen ? "translateX(0)" : "translateX(18px)",
+                pointerEvents: isMapSplitOpen ? "auto" : "none",
+                transition:
+                  "width 280ms cubic-bezier(0.22, 1, 0.36, 1), min-width 280ms cubic-bezier(0.22, 1, 0.36, 1), max-width 280ms cubic-bezier(0.22, 1, 0.36, 1), opacity 220ms ease, transform 280ms cubic-bezier(0.22, 1, 0.36, 1)",
               }}
             >
               <PlaceMapPanel
@@ -2964,7 +2997,6 @@ function OpenUIWorkspace({
                     const picked = searchFilteredItems[searchActiveIdx];
                     if (picked.id !== selectedId) resetThreadContext();
                     setSelectedId(picked.id);
-                    setMainView("channel");
                     setSearchOpen(false);
                   } else if (e.key === "Escape") {
                     e.preventDefault();
@@ -3033,7 +3065,6 @@ function OpenUIWorkspace({
                         onClick={() => {
                           if (item.id !== selectedId) resetThreadContext();
                           setSelectedId(item.id);
-                          setMainView("channel");
                           setSearchOpen(false);
                         }}
                         style={{
