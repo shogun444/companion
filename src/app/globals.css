@@ -389,3 +389,36 @@ select {
 .imsg-dot-3 {
   animation: imsg-dot-bounce 1.25s infinite ease-in-out 0.36s;
 }
+
+@keyframes oui-snowfall {
+  0% {
+    transform: translate3d(0, -18px, 0);
+    opacity: 0;
+  }
+  12% {
+    opacity: 0.9;
+  }
+  50% {
+    transform: translate3d(16px, 46vh, 0);
+    opacity: 0.95;
+  }
+  88% {
+    opacity: 0.8;
+  }
+  100% {
+    transform: translate3d(-10px, 102vh, 0);
+    opacity: 0;
+  }
+}
+
+.oui-snowflake {
+  position: absolute;
+  top: -20px;
+  border-radius: 9999px;
+  background: radial-gradient(circle at 35% 35%, #ffffff 0%, rgba(255, 255, 255, 0.72) 60%, rgba(219, 234, 254, 0) 100%);
+  box-shadow: 0 0 8px rgba(255, 255, 255, 0.75);
+  pointer-events: none;
+  animation-name: oui-snowfall;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+}
