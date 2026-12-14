@@ -329,7 +329,7 @@ export function ChatMockCard({
   const messagesScrollRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
 
-  const defaultDark = platform === "imessage" ? true : true;
+  const defaultDark = platform === "imessage" ? false : true;
   const [isDark, setIsDark] = useState<boolean>(
     themeMode ? themeMode === "dark" : defaultDark,
   );
@@ -1347,49 +1347,77 @@ export function ChatMockCard({
                   onClick={() => setSidebarOpen((v) => !v)}
                   style={{
                     border: "none",
-                    background: "transparent",
+                    background: isDark ? "rgba(255,255,255,0.12)" : "#f2f2f7",
                     color: colors.accent,
                     cursor: "pointer",
                     display: "inline-flex",
                     alignItems: "center",
-                    gap: 2,
-                    padding: "4px 6px",
-                    borderRadius: 8,
+                    gap: 4,
+                    padding: "5px 10px",
+                    borderRadius: 9999,
                     fontSize: 13,
-                    fontWeight: 500,
+                    fontWeight: 600,
                   }}
                 >
-                  <svg width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2.4" viewBox="0 0 24 24">
+                  <svg width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2.5" viewBox="0 0 24 24">
                     <path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7" />
                   </svg>
+                  <span
+                    style={{
+                      minWidth: 16,
+                      height: 16,
+                      borderRadius: 9999,
+                      background: colors.accent,
+                      color: "#ffffff",
+                      fontSize: 10.5,
+                      fontWeight: 700,
+                      display: "inline-flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      padding: "0 4px",
+                    }}
+                  >
+                    {convoList.length}
+                  </span>
                 </button>
               </div>
 
               <div style={{ display: "flex", flexDirection: "column", alignItems: "center", minWidth: 0 }}>
                 <div
                   style={{
-                    width: 30,
-                    height: 30,
+                    width: 34,
+                    height: 34,
                     borderRadius: 9999,
                     background: activeConvo.avatarGradient,
                     color: "#ffffff",
-                    fontSize: 12,
+                    fontSize: 13,
                     fontWeight: 700,
                     display: "flex",
                     alignItems: "center",
                     justifyContent: "center",
+                    boxShadow: "0 2px 8px rgba(0, 0, 0, 0.12)",
                   }}
                 >
                   {activeConvo.avatarText}
                 </div>
-                <div style={{ display: "flex", alignItems: "center", gap: 3, marginTop: 2 }}>
-                  <span style={{ fontSize: 12.5, fontWeight: 600, color: colors.inText }}>
+                <div
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: 3,
+                    marginTop: 3,
+                    background: isDark ? "rgba(255,255,255,0.08)" : "#f2f2f7",
+                    padding: "2px 8px",
+                    borderRadius: 9999,
+                  }}
+                >
+                  <span style={{ fontSize: 12, fontWeight: 600, color: colors.inText }}>
                     {activeConvo.name}
                   </span>
                   <span style={{ fontSize: 11, color: colors.muted }}>›</span>
                 </div>
                 {isTyping && (
-                  <span style={{ fontSize: 10.5, color: colors.accent, fontWeight: 500 }}>typing...</span>
+                  <span style={{ fontSize: 10.5, color: colors.accent, fontWeight: 500, marginTop: 1 }}>typing...</span>
                 )}
               </div>
 
@@ -1403,13 +1431,35 @@ export function ChatMockCard({
                     background: isDark ? "#2c2c2e" : "#ffffff",
                     color: colors.subtext,
                     borderRadius: 9999,
-                    padding: "4px 8px",
+                    padding: "4px 9px",
                     fontSize: 11,
                     fontWeight: 600,
                     cursor: "pointer",
                   }}
                 >
                   Reply
+                </button>
+                <button
+                  type="button"
+                  title="FaceTime Video"
+                  onClick={handleSimulateReply}
+                  style={{
+                    width: 28,
+                    height: 28,
+                    borderRadius: 9999,
+                    border: "none",
+                    background: isDark ? "rgba(255,255,255,0.08)" : "#f2f2f7",
+                    color: colors.accent,
+                    cursor: "pointer",
+                    display: "inline-flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                  }}
+                >
+                  <svg width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
+                    <rect x="2" y="6" width="14" height="12" rx="3" />
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M16 10l6-3v10l-6-3v-4z" />
+                  </svg>
                 </button>
                 <button
                   type="button"

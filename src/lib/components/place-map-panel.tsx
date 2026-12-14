@@ -172,14 +172,63 @@ export function PlaceMapPanel({
   const isFocusedRef = useRef(false);
 
   const [size, setSize] = useState({ width: 520, height: 640 });
-  const [zoom, setZoom] = useState(13);
   const [sheetHiddenFor, setSheetHiddenFor] = useState<string | null>(null);
-  const [center, setCenter] = useState<{ lat: number; lng: number }>({
+  const [camera, setCamera] = useState<{ lat: number; lng: number; zoom: number }>({
     lat: 19.076,
     lng: 72.8777,
+    zoom: 13,
   });
+  const cameraRef = useRef(camera);
+  cameraRef.current = camera;
+  const animRafRef = useRef<number | null>(null);
   const [markers, setMarkers] = useState<GeocodedMarker[]>([]);
   const [loading, setLoading] = useState(false);
+
+  const zoom = camera.zoom;
+  const center = { lat: camera.lat, lng: camera.lng };
+
+  const stopAnimation = () => {
+    if (animRafRef.current !== null) {
+      window.cancelAnimationFrame(animRafRef.current);
+      animRafRef.current = null;
+    }
+  };
+
+  const animateCameraTo = (
+    target: { lat?: number; lng?: number; zoom?: number },
+    durationMs = 420,
+  ) => {
+    stopAnimation();
+    const start = { ...cameraRef.current };
+    const end = {
+      lat: target.lat ?? start.lat,
+      lng: target.lng ?? start.lng,
+      zoom: Math.min(20, Math.max(8, target.zoom ?? start.zoom)),
+    };
+    const startTime = performance.now();
+
+    const step = (now: number) => {
+      const elapsed = now - startTime;
+      const t = Math.min(1, elapsed / Math.max(1, durationMs));
+      const eased = 1 - Math.pow(1 - t, 3);
+      const next = {
+        lat: start.lat + (end.lat - start.lat) * eased,
+        lng: start.lng + (end.lng - start.lng) * eased,
+        zoom: start.zoom + (end.zoom - start.zoom) * eased,
+      };
+      cameraRef.current = next;
+      setCamera(next);
+      if (t < 1) {
+        animRafRef.current = window.requestAnimationFrame(step);
+      } else {
+        animRafRef.current = null;
+      }
+    };
+
+    animRafRef.current = window.requestAnimationFrame(step);
+  };
+
+  useEffect(() => () => stopAnimation(), []);
 
   const dragRef = useRef<{
     dragging: boolean;
@@ -187,6 +236,11 @@ export function PlaceMapPanel({
     startY: number;
     origCenterWorldX: number;
     origCenterWorldY: number;
+    lastX: number;
+    lastY: number;
+    lastTime: number;
+    vx: number;
+    vy: number;
   } | null>(null);
 
   useEffect(() => {
@@ -208,18 +262,15 @@ export function PlaceMapPanel({
     return () => window.removeEventListener("resize", update);
   }, []);
 
-  // Capture trackpad pinch / Ctrl+Wheel / wheel scrolling inside map so the browser page NEVER zooms.
+  // Capture trackpad pinch / Ctrl+Wheel / wheel scrolling inside map with smooth 60fps zoom glide.
   useEffect(() => {
     const el = containerRef.current;
     if (!el) return;
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
       e.stopPropagation();
-      if (e.deltaY < 0) {
-        setZoom((z) => Math.min(20, z + 1));
-      } else if (e.deltaY > 0) {
-        setZoom((z) => Math.max(8, z - 1));
-      }
+      const delta = e.deltaY < 0 ? 0.65 : -0.65;
+      animateCameraTo({ zoom: cameraRef.current.zoom + delta }, 220);
     };
     el.addEventListener("wheel", onWheel, { passive: false });
     return () => el.removeEventListener("wheel", onWheel);
@@ -232,11 +283,11 @@ export function PlaceMapPanel({
       if ((e.ctrlKey || e.metaKey) && (e.key === "Enter" || e.key === "=" || e.key === "+")) {
         e.preventDefault();
         e.stopPropagation();
-        setZoom((z) => Math.min(20, z + 1));
+        animateCameraTo({ zoom: cameraRef.current.zoom + 1 }, 280);
       } else if ((e.ctrlKey || e.metaKey) && (e.key === "-" || e.key === "_")) {
         e.preventDefault();
         e.stopPropagation();
-        setZoom((z) => Math.max(8, z - 1));
+        animateCameraTo({ zoom: cameraRef.current.zoom - 1 }, 280);
       }
     };
     window.addEventListener("keydown", onKeyDown, { capture: true });
@@ -278,7 +329,7 @@ export function PlaceMapPanel({
           preResolved.reduce((acc, m) => acc + m.lat, 0) / preResolved.length;
         const avgLng =
           preResolved.reduce((acc, m) => acc + m.lng, 0) / preResolved.length;
-        setCenter({ lat: avgLat, lng: avgLng });
+        animateCameraTo({ lat: avgLat, lng: avgLng, zoom: 13 }, 460);
         setMarkers(preResolved);
       }
 
@@ -301,7 +352,9 @@ export function PlaceMapPanel({
           markers?: GeocodedMarker[];
         };
         if (cancelled) return;
-        if (data.center && preResolved.length === 0) setCenter(data.center);
+        if (data.center && preResolved.length === 0) {
+          animateCameraTo({ lat: data.center.lat, lng: data.center.lng, zoom: 13 }, 460);
+        }
         if (Array.isArray(data.markers)) {
           const merged = data.markers.map((m) => {
             const direct = preResolved.find((d) => d.name === m.name);
@@ -330,10 +383,15 @@ export function PlaceMapPanel({
     setSheetHiddenFor(null);
     const found = markers.find((m) => m.name === activePlaceName);
     if (found) {
-      setCenter({ lat: found.lat, lng: found.lng });
-      setZoom(15);
+      // Slightly shift camera west so the selected pin stays cleanly visible beside the 57% left detail sheet.
+      const targetZoom = Math.max(cameraRef.current.zoom, 14.6);
+      const scale = TILE_SIZE * Math.pow(2, targetZoom);
+      const pinWorldX = lngToWorldX(found.lng, targetZoom);
+      const shiftedWorldX = pinWorldX - size.width * 0.22;
+      const shiftedLng = (shiftedWorldX / scale) * 360 - 180;
+      animateCameraTo({ lat: found.lat, lng: shiftedLng, zoom: targetZoom }, 520);
     }
-  }, [activePlaceName, markers]);
+  }, [activePlaceName, markers, size.width]);
 
   const activePlaceDetail = useMemo(
     () =>
@@ -343,8 +401,8 @@ export function PlaceMapPanel({
     [activePlaceName, places, sheetHiddenFor],
   );
 
-  const effectiveTileZoom = Math.min(zoom, 19);
-  const extraScale = zoom > 19 ? 2 : 1;
+  const effectiveTileZoom = Math.min(19, Math.max(8, Math.floor(zoom)));
+  const tileScale = Math.pow(2, zoom - effectiveTileZoom);
   const worldCenterX = lngToWorldX(center.lng, zoom);
   const worldCenterY = latToWorldY(center.lat, zoom);
   const topLeftWorldX = worldCenterX - size.width / 2;
@@ -352,7 +410,7 @@ export function PlaceMapPanel({
 
   const tiles = useMemo(() => {
     const n = Math.pow(2, effectiveTileZoom);
-    const renderTileSize = TILE_SIZE * extraScale;
+    const renderTileSize = TILE_SIZE * tileScale;
     const minTileX = Math.floor(topLeftWorldX / renderTileSize);
     const maxTileX = Math.floor((topLeftWorldX + size.width) / renderTileSize);
     const minTileY = Math.floor(topLeftWorldY / renderTileSize);
@@ -375,39 +433,75 @@ export function PlaceMapPanel({
       }
     }
     return list;
-  }, [effectiveTileZoom, extraScale, topLeftWorldX, topLeftWorldY, size.width, size.height]);
+  }, [effectiveTileZoom, tileScale, topLeftWorldX, topLeftWorldY, size.width, size.height]);
+
+  const worldToLatLng = (wx: number, wy: number, z: number): { lat: number; lng: number } | null => {
+    const scale = TILE_SIZE * Math.pow(2, z);
+    const lng = (wx / scale) * 360 - 180;
+    const n = Math.PI - (2 * Math.PI * wy) / scale;
+    const lat = (180 / Math.PI) * Math.atan(0.5 * (Math.exp(n) - Math.exp(-n)));
+    return Number.isFinite(lat) && Number.isFinite(lng) ? { lat, lng } : null;
+  };
 
   const onPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if ((e.target as HTMLElement).closest("button")) return;
+    stopAnimation();
     e.currentTarget.focus();
     e.currentTarget.setPointerCapture(e.pointerId);
+    const now = performance.now();
     dragRef.current = {
       dragging: true,
       startX: e.clientX,
       startY: e.clientY,
       origCenterWorldX: worldCenterX,
       origCenterWorldY: worldCenterY,
+      lastX: e.clientX,
+      lastY: e.clientY,
+      lastTime: now,
+      vx: 0,
+      vy: 0,
     };
   };
 
   const onPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
     const drag = dragRef.current;
     if (!drag?.dragging) return;
+    const now = performance.now();
+    const dt = Math.max(8, now - drag.lastTime);
+    drag.vx = (e.clientX - drag.lastX) / dt;
+    drag.vy = (e.clientY - drag.lastY) / dt;
+    drag.lastX = e.clientX;
+    drag.lastY = e.clientY;
+    drag.lastTime = now;
+
     const dx = e.clientX - drag.startX;
     const dy = e.clientY - drag.startY;
-    const nextWorldX = drag.origCenterWorldX - dx;
-    const nextWorldY = drag.origCenterWorldY - dy;
-    const scale = TILE_SIZE * Math.pow(2, zoom);
-    const lng = (nextWorldX / scale) * 360 - 180;
-    const n = Math.PI - (2 * Math.PI * nextWorldY) / scale;
-    const lat = (180 / Math.PI) * Math.atan(0.5 * (Math.exp(n) - Math.exp(-n)));
-    if (Number.isFinite(lat) && Number.isFinite(lng)) {
-      setCenter({ lat, lng });
+    const coords = worldToLatLng(
+      drag.origCenterWorldX - dx,
+      drag.origCenterWorldY - dy,
+      cameraRef.current.zoom,
+    );
+    if (coords) {
+      const next = { ...coords, zoom: cameraRef.current.zoom };
+      cameraRef.current = next;
+      setCamera(next);
     }
   };
 
   const onPointerUp = () => {
-    if (dragRef.current) dragRef.current.dragging = false;
+    const drag = dragRef.current;
+    if (!drag) return;
+    drag.dragging = false;
+    const speed = Math.hypot(drag.vx, drag.vy);
+    if (speed > 0.08) {
+      const z = cameraRef.current.zoom;
+      const curX = lngToWorldX(cameraRef.current.lng, z);
+      const curY = latToWorldY(cameraRef.current.lat, z);
+      const inertia = worldToLatLng(curX - drag.vx * 140, curY - drag.vy * 140, z);
+      if (inertia) {
+        animateCameraTo({ lat: inertia.lat, lng: inertia.lng, zoom: z }, 320);
+      }
+    }
   };
 
   return (
@@ -608,7 +702,7 @@ export function PlaceMapPanel({
           );
         })}
 
-        {/* Floating Left-Docked Place Detail Sheet (Image 2 style) */}
+        {/* Floating Left-Docked Place Detail Sheet (57% width, 60% height) */}
         {activePlaceDetail && (
           <div
             className="slide-panel-right"
@@ -617,8 +711,11 @@ export function PlaceMapPanel({
               position: "absolute",
               top: 12,
               left: 12,
-              bottom: 12,
-              width: "min(296px, calc(100% - 24px))",
+              width: "57%",
+              minWidth: 260,
+              maxWidth: "calc(100% - 24px)",
+              height: "60%",
+              maxHeight: "calc(100% - 24px)",
               zIndex: 35,
               borderRadius: 20,
               background: "rgba(21, 24, 31, 0.96)",
@@ -930,7 +1027,7 @@ export function PlaceMapPanel({
             type="button"
             aria-label="Zoom in (Ctrl+Enter)"
             title="Zoom in (Ctrl+Enter or scroll)"
-            onClick={() => setZoom((z) => Math.min(20, z + 1))}
+            onClick={() => animateCameraTo({ zoom: cameraRef.current.zoom + 1 }, 280)}
             style={{
               width: 36,
               height: 36,
@@ -949,7 +1046,7 @@ export function PlaceMapPanel({
             type="button"
             aria-label="Zoom out"
             title="Zoom out (Ctrl+- or scroll)"
-            onClick={() => setZoom((z) => Math.max(8, z - 1))}
+            onClick={() => animateCameraTo({ zoom: cameraRef.current.zoom - 1 }, 280)}
             style={{
               width: 36,
               height: 36,
