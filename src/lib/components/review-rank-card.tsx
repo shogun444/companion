@@ -1683,62 +1683,40 @@ export function ReviewRankCard({
         })}
       </div>
 
-      {/* Other Recommendations */}
+      {/* Other Recommendations (soft borderless Primary Purpose / Key Controls tiles) */}
       {otherRecommendations && otherRecommendations.length > 0 && (
         <div
           style={{
-            background: "#f7f7f5",
-            borderRadius: 22,
-            padding: "16px 18px",
             display: "grid",
             gap: 10,
           }}
         >
-          <div style={{ fontSize: 13.5, fontWeight: 700, color: "#111111" }}>
+          <div style={{ fontSize: 14, fontWeight: 650, letterSpacing: "-0.018em", color: "#111111", paddingLeft: 2 }}>
             Other Recommendations
           </div>
-          <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+          <div className="oui-next-steps-grid">
             {otherRecommendations.map((rec, i) => (
               <div
                 key={`${rec.name}-${i}`}
                 style={{
-                  background: "#ffffff",
-                  borderRadius: 16,
-                  padding: "11px 14px",
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "space-between",
-                  gap: 12,
-                  flexWrap: "wrap",
+                  background: "#f5f5f4",
+                  border: "none",
+                  borderRadius: 18,
+                  padding: "16px 20px",
+                  boxShadow: "none",
+                  display: "grid",
+                  gap: 6,
+                  alignContent: "start",
                 }}
               >
-                <div style={{ display: "grid", gap: 3 }}>
-                  <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                    <span style={{ fontSize: 13.5, fontWeight: 650, color: "#111111" }}>
-                      {rec.name}
-                    </span>
-                    <span
-                      style={{
-                        fontSize: 10.5,
-                        fontWeight: 600,
-                        background: "#f3f3f1",
-                        color: "#52525b",
-                        borderRadius: 9999,
-                        padding: "2px 8px",
-                      }}
-                    >
-                      {rec.tag}
-                    </span>
-                  </div>
-                  <span style={{ fontSize: 12.5, color: "#6b6b70" }}>
-                    {rec.note}
-                  </span>
+                <div style={{ fontSize: 13.5, fontWeight: 600, color: "#111111", letterSpacing: "-0.014em" }}>
+                  {rec.name}
                 </div>
-                {rec.rating !== undefined && (
-                  <span style={{ fontSize: 13, fontWeight: 700, color: "#111111" }}>
-                    ★ {toFiveScale(rec.rating).toFixed(1)} / 5
-                  </span>
-                )}
+                <div style={{ fontSize: 13, lineHeight: 1.5, color: "#6b6b70" }}>
+                  {rec.note}
+                  {rec.tag ? ` · ${rec.tag}` : ""}
+                  {rec.rating !== undefined ? ` · ★ ${toFiveScale(rec.rating).toFixed(1)}` : ""}
+                </div>
               </div>
             ))}
           </div>

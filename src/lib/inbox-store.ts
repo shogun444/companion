@@ -5,6 +5,13 @@ import type { ChannelType } from "@/lib/components/channel-frame";
 export type InboxChannel = ChannelType;
 export type InboxStatus = "needs_reply" | "sent" | "archived";
 
+export interface ThreadAttachment {
+  name: string;
+  kind: "pdf" | "excel" | "image" | "document";
+  summary: string;
+  previewUrl?: string | null;
+}
+
 export interface ThreadTurn {
   id: string;
   role: "user" | "assistant";
@@ -13,6 +20,7 @@ export interface ThreadTurn {
   timestamp: string;
   starred?: boolean;
   reactions?: Record<string, number>;
+  attachments?: ThreadAttachment[];
 }
 
 export interface InboxItem {

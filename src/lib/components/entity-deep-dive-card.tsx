@@ -265,12 +265,13 @@ function DeepDiveMemberCard({
   return (
     <div
       style={{
-        background: "#f8f8fa",
-        border: "1px solid #ececee",
-        borderRadius: 14,
-        padding: "10px 12px",
+        background: "#f5f5f4",
+        border: "none",
+        borderRadius: 16,
+        padding: "12px 14px",
         display: "flex",
         alignItems: "center",
+        justifyContent: "space-between",
         gap: 10,
         minWidth: 0,
       }}
@@ -451,76 +452,30 @@ export function EntityDeepDiveCard({
         </h2>
       </header>
 
-      {/* Blurred Backdrop + Centered Hero Banner */}
-      <div
-        style={{
-          position: "relative",
-          height: 220,
-          borderRadius: 18,
-          overflow: "hidden",
-          background: "linear-gradient(135deg, #0f172a 0%, #1e1b4b 55%, #312e81 100%)",
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "center",
-          padding: 16,
-        }}
-      >
-        {hero.imageUrl && (
-          <img
-            src={hero.imageUrl}
-            alt=""
-            aria-hidden="true"
-            onError={hero.markFailed}
-            style={{
-              position: "absolute",
-              inset: 0,
-              width: "100%",
-              height: "100%",
-              objectFit: "cover",
-              filter: "blur(24px) brightness(0.62)",
-              transform: "scale(1.18)",
-            }}
-          />
-        )}
-
-        {hero.imageUrl ? (
+      {/* Left-Aligned Image Only (no oversized dark/blurred filler wrapper) */}
+      {hero.imageUrl && (
+        <div
+          style={{
+            display: "flex",
+            justifyContent: "flex-start",
+          }}
+        >
           <img
             src={hero.imageUrl}
             alt={title}
             onError={hero.markFailed}
             style={{
-              position: "relative",
-              zIndex: 1,
-              maxHeight: 188,
-              maxWidth: "85%",
-              borderRadius: 12,
-              objectFit: "contain",
-              boxShadow: "0 16px 36px rgba(0, 0, 0, 0.45)",
               display: "block",
+              width: "auto",
+              maxWidth: "100%",
+              maxHeight: 360,
+              height: "auto",
+              borderRadius: 16,
+              objectFit: "cover",
             }}
           />
-        ) : (
-          <div
-            style={{
-              position: "relative",
-              zIndex: 1,
-              textAlign: "center",
-              color: "#ffffff",
-              display: "grid",
-              gap: 6,
-            }}
-          >
-            <span style={{ fontSize: 22, fontWeight: 750, letterSpacing: "-0.02em" }}>
-              {title}
-            </span>
-            {subtitle && (
-              <span style={{ fontSize: 13, color: "rgba(255,255,255,0.78)" }}>
-                {subtitle}
-              </span>
-            )}
-          </div>
-        )}
-      </div>
+        </div>
+      )}
 
       {/* Narrative Summary */}
       <div
@@ -548,10 +503,10 @@ export function EntityDeepDiveCard({
             <div
               key={`${tile.label}-${idx}`}
               style={{
-                background: "#f8f8fa",
-                border: "1px solid #ececee",
-                borderRadius: 14,
-                padding: "12px 14px",
+                background: "#f5f5f4",
+                border: "none",
+                borderRadius: 18,
+                padding: "16px 20px",
                 display: "flex",
                 alignItems: "center",
                 justifyContent: "space-between",
@@ -695,12 +650,12 @@ export function EntityDeepDiveCard({
       {(calloutTitle || calloutBody) && (
         <div
           style={{
-            background: "#f8f8fa",
-            border: "1px solid #ececee",
-            borderRadius: 16,
-            padding: "14px 16px",
+            background: "#f5f5f4",
+            border: "none",
+            borderRadius: 18,
+            padding: "18px 22px",
             display: "grid",
-            gap: 5,
+            gap: 6,
           }}
         >
           {calloutTitle && (
@@ -739,10 +694,10 @@ export function EntityDeepDiveCard({
                   target="_blank"
                   rel="noopener noreferrer"
                   style={{
-                    background: "#fafafa",
-                    border: "1px solid #ececee",
-                    borderRadius: 12,
-                    padding: "9px 12px",
+                    background: "#f5f5f4",
+                    border: "none",
+                    borderRadius: 16,
+                    padding: "11px 14px",
                     textDecoration: "none",
                     display: "grid",
                     gap: 3,
