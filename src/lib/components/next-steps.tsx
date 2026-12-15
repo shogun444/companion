@@ -53,8 +53,8 @@ export function NextSteps({
     >
       <div
         style={{
-          fontSize: 15,
-          fontWeight: 700,
+          fontSize: 14,
+          fontWeight: 650,
           letterSpacing: "-0.018em",
           color: "#111111",
           paddingLeft: 2,
@@ -63,14 +63,8 @@ export function NextSteps({
         {title}
       </div>
 
-      <div
-        style={{
-          display: "grid",
-          gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))",
-          gap: 10,
-        }}
-      >
-        {cleanSuggestions.map((prompt, idx) => (
+      <div className="oui-next-steps-grid">
+        {cleanSuggestions.slice(0, 4).map((prompt, idx) => (
           <button
             key={`${prompt}-${idx}`}
             type="button"
@@ -78,11 +72,12 @@ export function NextSteps({
             onClick={() => handleSelect(prompt)}
             style={{
               textAlign: "left",
-              background: "#FFFFFF",
-              border: "1px solid #ECECEE",
-              borderRadius: 16,
-              padding: "14px 16px",
-              boxShadow: "0 4px 14px rgba(15, 23, 42, 0.04)",
+              background: "#f5f5f4",
+              border: "none",
+              outline: "none",
+              borderRadius: 18,
+              padding: "16px 20px",
+              boxShadow: "none",
               cursor: "pointer",
               display: "flex",
               flexDirection: "column",
@@ -90,15 +85,15 @@ export function NextSteps({
               alignItems: "flex-start",
               gap: 10,
               color: "#111111",
-              minHeight: 74,
+              minHeight: 84,
             }}
           >
             <span
               style={{
                 fontSize: 13.5,
-                fontWeight: 550,
-                lineHeight: 1.42,
-                letterSpacing: "-0.012em",
+                fontWeight: 600,
+                lineHeight: 1.45,
+                letterSpacing: "-0.014em",
                 color: "#111111",
               }}
             >
@@ -106,11 +101,11 @@ export function NextSteps({
             </span>
 
             <svg
-              width="14"
-              height="14"
+              width="13.5"
+              height="13.5"
               viewBox="0 0 24 24"
               fill="none"
-              stroke="#6b6b70"
+              stroke="#71717a"
               strokeWidth="2.1"
               strokeLinecap="round"
               strokeLinejoin="round"
