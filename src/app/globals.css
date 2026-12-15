@@ -71,24 +71,276 @@ select {
   transform: translateY(0);
 }
 
-/* Entry card hover lift */
-.oui-entry-card {
-  transition: transform 180ms ease, box-shadow 180ms ease;
+/* Sidebar logo hover tooltip ("Open sidebar") */
+.oui-sidebar-logo-btn {
+  position: relative;
+  transition: background-color 150ms ease;
 }
 
-.oui-entry-card:hover {
-  transform: translateY(-2px);
-  box-shadow: 0 14px 30px rgba(0, 0, 0, 0.06) !important;
+.oui-sidebar-logo-btn:hover {
+  background: rgba(15, 23, 42, 0.05) !important;
+}
+
+.oui-logo-tooltip {
+  position: absolute;
+  left: 44px;
+  top: 50%;
+  transform: translateY(-50%) translateX(-4px);
+  padding: 4px 9px;
+  border-radius: 8px;
+  background: #18181b;
+  color: #ffffff;
+  font-size: 11.5px;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.16);
+  transition: opacity 140ms ease, transform 140ms ease;
+  z-index: 60;
+}
+
+.oui-sidebar-logo-btn:hover .oui-logo-tooltip {
+  opacity: 1;
+  transform: translateY(-50%) translateX(0);
+}
+
+/* Crisp seamless sidebar item hover (no focus/selection outline ring) */
+.oui-sidebar-btn {
+  outline: none;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+
+.oui-sidebar-btn:hover {
+  background: rgba(15, 23, 42, 0.05) !important;
+}
+
+.oui-sidebar-btn:focus,
+.oui-sidebar-btn:focus-visible {
+  outline: none !important;
+  box-shadow: none !important;
+}
+
+/* Composer uploaded image thumbnail + filename tooltip on hover */
+.oui-att-thumb {
+  position: relative;
+}
+
+.oui-att-tooltip {
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% + 7px);
+  transform: translateX(-50%) translateY(4px);
+  padding: 4px 10px;
+  border-radius: 9999px;
+  background: rgba(255, 255, 255, 0.96);
+  border: 1px solid rgba(228, 228, 231, 0.9);
+  box-shadow: 0 6px 16px rgba(15, 23, 42, 0.12);
+  color: #18181b;
+  font-size: 11px;
+  font-weight: 550;
+  white-space: nowrap;
+  max-width: 190px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 150ms ease, transform 150ms ease;
+  z-index: 65;
+}
+
+.oui-att-thumb:hover .oui-att-tooltip {
+  opacity: 1;
+  transform: translateX(-50%) translateY(0);
+}
+
+/* Perplexity-inspired Two-Tier Composer (clean, static hairline border — no focus outline/ring animation) */
+.oui-composer-card {
+  width: 100%;
+  max-width: 672px;
+  margin: 0 auto;
+  background: rgba(255, 255, 255, 0.95);
+  backdrop-filter: blur(24px);
+  -webkit-backdrop-filter: blur(24px);
+  border-radius: 16px;
+  border: 1px solid rgba(228, 228, 231, 0.85);
+  box-shadow:
+    0 4px 20px -4px rgba(15, 23, 42, 0.05),
+    0 1px 2px rgba(15, 23, 42, 0.03);
+}
+
+.oui-composer-card:focus-within {
+  outline: none;
+}
+
+.oui-composer-pill {
+  outline: none;
+}
+
+.oui-composer-pill[data-active="true"] {
+  background: #18181b !important;
+  color: #ffffff !important;
+  border-color: #18181b !important;
+}
+
+/* Model Picker Logo Sizing Fix (prevents oversized raw SVG paths inside dropdown) */
+.oui-model-logo {
+  width: 14px;
+  height: 14px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  overflow: hidden;
+}
+
+.oui-model-logo img,
+.oui-model-logo svg {
+  width: 14px !important;
+  height: 14px !important;
+  max-width: 14px !important;
+  max-height: 14px !important;
+  display: block;
+  object-fit: contain;
+}
+
+/* Frosted Glass Connector Popover with Liquid Blue Hover */
+.oui-connector-popover {
+  background: rgba(255, 255, 255, 0.86);
+  backdrop-filter: blur(22px) saturate(165%);
+  -webkit-backdrop-filter: blur(22px) saturate(165%);
+  border-radius: 16px;
+  border: 1px solid rgba(226, 232, 240, 0.92);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.9),
+    0 18px 42px -10px rgba(15, 23, 42, 0.14);
+}
+
+.oui-connector-item {
+  border: 1px solid rgba(228, 228, 231, 0.85);
+  background: rgba(255, 255, 255, 0.72);
+  border-radius: 12px;
+  padding: 8px 11px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  text-align: left;
+  transition:
+    background 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 180ms ease,
+    box-shadow 180ms ease,
+    transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.oui-connector-item:hover {
+  background: linear-gradient(
+    135deg,
+    rgba(224, 242, 254, 0.92) 0%,
+    rgba(191, 219, 254, 0.78) 52%,
+    rgba(219, 234, 254, 0.94) 100%
+  );
+  border-color: rgba(59, 130, 246, 0.42);
+  transform: translateY(-1px);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.9),
+    0 6px 18px -4px rgba(37, 99, 235, 0.2);
+}
+
+.oui-connector-item:hover .oui-connector-tag {
+  color: #1d4ed8 !important;
+}
+
+.oui-connector-item:hover .oui-connector-icon {
+  background: rgba(37, 99, 235, 0.14) !important;
+  color: #1d4ed8 !important;
+  border-color: rgba(59, 130, 246, 0.26) !important;
+}
+
+/* OpenUI Demos Minimalist Gallery (Image + Top-Right Arrow SVG + Title only) */
+.oui-demo-grid {
+  display: grid;
+  grid-template-columns: repeat(1, minmax(0, 1fr));
+  gap: 20px;
+}
+
+@media (min-width: 640px) {
+  .oui-demo-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 1024px) {
+  .oui-demo-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+.oui-demo-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 8px 8px 12px;
+  border-radius: 18px;
+  background: #f5f5f4;
+  border: none;
+  outline: none;
+  box-shadow: none;
+  text-decoration: none;
+  color: inherit;
+  transition: background-color 160ms ease;
+}
+
+.oui-demo-card:hover {
+  background: #efefec;
+}
+
+.oui-demo-card:focus,
+.oui-demo-card:focus-visible {
+  outline: none;
+}
+
+.oui-demo-thumb {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 10;
+  border-radius: 12px;
+  overflow: hidden;
+  background: #ffffff;
+}
+
+/* Pure black top-right SVG arrow on demo card: no background, no roundness, no shadow, no animation */
+.oui-demo-arrow {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  color: #111111;
+  pointer-events: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* Soft borderless feature/recommendation grid */
+.oui-next-steps-grid {
+  display: grid;
+  grid-template-columns: repeat(1, minmax(0, 1fr));
+  gap: 10px;
+}
+
+@media (min-width: 640px) {
+  .oui-next-steps-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 
 .oui-next-step-card {
-  transition: background-color 150ms ease, border-color 150ms ease, box-shadow 150ms ease;
+  transition: background-color 150ms ease;
 }
 
 .oui-next-step-card:hover {
-  background: #fafafa !important;
-  border-color: #dedee2 !important;
-  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.07) !important;
+  background: #efefec !important;
 }
 
 /* Apple iOS-grade typography & borderless rounded surfaces inside OpenUI <Renderer> */
@@ -141,10 +393,62 @@ select {
 .oui-renderer-host .openui-intelligent-card,
 .oui-renderer-host .openui-intelligent-card--variant-outline,
 .oui-renderer-host .openui-intelligent-card--variant-soft {
-  border-radius: 20px !important;
+  border-radius: 18px !important;
   border: none !important;
-  background: #f7f7f5 !important;
+  background: #f5f5f4 !important;
   box-shadow: none !important;
+  padding: 18px 22px !important;
+}
+
+.oui-renderer-host .openui-intelligent-list-row {
+  align-items: center !important;
+}
+
+.oui-renderer-host .openui-intelligent-list-marker {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  align-self: center !important;
+}
+
+.oui-renderer-host .openui-intelligent-row {
+  align-items: center !important;
+}
+
+/* Formatted inline prose blocks inside OpenUIResponseBody */
+.oui-prose-markdown p {
+  margin: 0 0 10px 0;
+}
+.oui-prose-markdown p:last-child {
+  margin-bottom: 0;
+}
+.oui-prose-markdown strong {
+  font-weight: 650;
+  color: #111111;
+}
+.oui-prose-markdown em {
+  font-style: italic;
+}
+.oui-prose-markdown code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.9em;
+  background: #f1f1ef;
+  padding: 2px 6px;
+  border-radius: 6px;
+  color: #111111;
+}
+.oui-prose-markdown ul,
+.oui-prose-markdown ol {
+  margin: 6px 0 10px 0;
+  padding-left: 20px;
+}
+.oui-prose-markdown li {
+  margin: 3px 0;
+}
+.oui-prose-markdown a {
+  color: #111111;
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 
 /* Original OpenUI "Working" shimmer sweep */
