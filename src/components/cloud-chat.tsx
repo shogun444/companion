@@ -31,7 +31,6 @@ import { DemoShowcaseGallery } from "@/components/demo-showcase-gallery";
 import { HalftoneWinterDither } from "@/components/halftone-winter-dither";
 import { InlineComposer } from "@/components/inline-composer";
 import { OpenUISantaLogo } from "@/components/openui-santa-logo";
-import { WinterScene } from "@/components/winter-scene";
 import { library } from "@/lib/library";
 import { parseMessage } from "@openuidev/lang-core";
 import { ThemeProvider as IntelligentThemeProvider } from "@openuidev/intelligent-ui-library";
@@ -1175,7 +1174,7 @@ function OpenUIWorkspace({
                   flexShrink: 0,
                 }}
               >
-                <OpenUISantaLogo size={25} />
+                <OpenUISantaLogo size={27} />
               </span>
 
               {!sidebarOpen && (
@@ -1184,10 +1183,12 @@ function OpenUIWorkspace({
 
               <span
                 style={{
-                  fontSize: 13.5,
-                  fontWeight: 600,
-                  color: "#18181b",
-                  letterSpacing: "-0.02em",
+                  fontSize: 17,
+                  fontWeight: 650,
+                  color: "#111111",
+                  letterSpacing: "-0.03em",
+                  fontFamily:
+                    'Inter, -apple-system, BlinkMacSystemFont, "SF Pro Display", sans-serif',
                   whiteSpace: "nowrap",
                   opacity: sidebarOpen ? 1 : 0,
                   width: sidebarOpen ? "auto" : 0,
@@ -1195,7 +1196,7 @@ function OpenUIWorkspace({
                   transition: "opacity 160ms ease",
                 }}
               >
-                companion
+                OpenUI
               </span>
             </button>
 
@@ -1580,12 +1581,9 @@ function OpenUIWorkspace({
           display: "flex",
           flexDirection: "column",
           position: "relative",
-          backgroundColor: "#FAFAFC",
+          backgroundColor: !activeItem ? "#FAF9F7" : "#FAFAFC",
           backgroundImage: !activeItem
-            ? [
-                "linear-gradient(180deg, #FAFAFC 0%, rgba(250, 250, 252, 0.94) 22%, rgba(250, 250, 252, 0) 48%)",
-                "radial-gradient(54% 40% at 54% 44%, rgba(226, 232, 240, 0.34) 0%, transparent 74%)",
-              ].join(", ")
+            ? "none"
             : "radial-gradient(120% 85% at 50% 0%, #E3EEF9 0%, #F3F5F8 46%, #ECEEF3 100%)",
         }}
       >
@@ -1618,7 +1616,7 @@ function OpenUIWorkspace({
                 whiteSpace: "nowrap",
               }}
             >
-              {activeItem ? activeItem.subject || activeItem.slug : "companion"}
+              {activeItem ? activeItem.subject || activeItem.slug : "OpenUI"}
             </span>
           </div>
 
@@ -1716,24 +1714,24 @@ function OpenUIWorkspace({
                 alignItems: "center",
               }}
             >
-              <WinterScene />
-
-              {/* Expansive Hero Halftone Ordered-Dithering Backdrop */}
+              {/* Atmospheric 8x8 Bayer Ordered-Dithered Winter Scenery Layer */}
               <div
                 aria-hidden="true"
+                className="oui-winter-dither-layer"
                 style={{
                   position: "absolute",
                   top: 0,
-                  left: 0,
-                  right: 0,
-                  height: "min(620px, 76vh)",
+                  left: "50%",
+                  transform: "translateX(-50%)",
+                  width: "min(100%, 1540px)",
+                  height: "clamp(600px, 82vh, 820px)",
                   overflow: "hidden",
                   pointerEvents: "none",
                   zIndex: 1,
                   maskImage:
-                    "linear-gradient(180deg, rgba(0,0,0,0) 0%, rgba(0,0,0,0.42) 18%, rgba(0,0,0,1) 42%, rgba(0,0,0,1) 70%, rgba(0,0,0,0) 100%)",
+                    "radial-gradient(94% 90% at 50% 44%, rgba(0,0,0,1) 52%, rgba(0,0,0,0) 100%)",
                   WebkitMaskImage:
-                    "linear-gradient(180deg, rgba(0,0,0,0) 0%, rgba(0,0,0,0.42) 18%, rgba(0,0,0,1) 42%, rgba(0,0,0,1) 70%, rgba(0,0,0,0) 100%)",
+                    "radial-gradient(94% 90% at 50% 44%, rgba(0,0,0,1) 52%, rgba(0,0,0,0) 100%)",
                 }}
               >
                 <HalftoneWinterDither />
@@ -1745,7 +1743,7 @@ function OpenUIWorkspace({
                   position: "relative",
                   zIndex: 2,
                   width: "100%",
-                  paddingTop: "clamp(110px, 21vh, 215px)",
+                  paddingTop: "clamp(150px, 24vh, 265px)",
                   paddingBottom: 72,
                   paddingLeft: 24,
                   paddingRight: 24,
@@ -1768,17 +1766,17 @@ function OpenUIWorkspace({
                     textAlign: "center",
                   }}
                 >
-                  <div style={{ marginBottom: 14 }}>
-                    <OpenUISantaLogo size={78} alt="OpenUI Santa Mascot" />
+                  <div style={{ marginBottom: 18 }}>
+                    <OpenUISantaLogo size={76} alt="OpenUI Santa Mascot" />
                   </div>
 
                   <h2
                     style={{
-                      margin: "0 0 22px",
-                      fontSize: 25,
+                      margin: "0 0 24px",
+                      fontSize: 27,
                       fontWeight: 600,
                       letterSpacing: "-0.025em",
-                      color: "#18181b",
+                      color: "#242424",
                       fontFamily:
                         'Inter, -apple-system, BlinkMacSystemFont, "SF Pro Display", sans-serif',
                     }}
