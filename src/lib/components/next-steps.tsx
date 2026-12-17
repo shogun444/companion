@@ -44,24 +44,16 @@ export function NextSteps({
   return (
     <section
       aria-label={title}
+      className="oui-next-steps"
       style={{
         width: "100%",
         display: "grid",
         gap: 10,
-        marginTop: 6,
       }}
     >
-      <div
-        style={{
-          fontSize: 14,
-          fontWeight: 650,
-          letterSpacing: "-0.018em",
-          color: "#111111",
-          paddingLeft: 2,
-        }}
-      >
+      <h3 className="oui-response-section-title">
         {title}
-      </div>
+      </h3>
 
       <div className="oui-next-steps-grid">
         {cleanSuggestions.slice(0, 4).map((prompt, idx) => (
@@ -70,36 +62,7 @@ export function NextSteps({
             type="button"
             className="oui-next-step-card"
             onClick={() => handleSelect(prompt)}
-            style={{
-              textAlign: "left",
-              background: "#f5f5f4",
-              border: "none",
-              outline: "none",
-              borderRadius: 18,
-              padding: "16px 20px",
-              boxShadow: "none",
-              cursor: "pointer",
-              display: "flex",
-              flexDirection: "column",
-              justifyContent: "space-between",
-              alignItems: "flex-start",
-              gap: 10,
-              color: "#111111",
-              minHeight: 84,
-            }}
           >
-            <span
-              style={{
-                fontSize: 13.5,
-                fontWeight: 600,
-                lineHeight: 1.45,
-                letterSpacing: "-0.014em",
-                color: "#111111",
-              }}
-            >
-              {prompt}
-            </span>
-
             <svg
               width="13.5"
               height="13.5"
@@ -114,6 +77,7 @@ export function NextSteps({
               <polyline points="15 10 20 15 15 20" />
               <path d="M4 4v7a4 4 0 0 0 4 4h12" />
             </svg>
+            <span className="oui-response-row-title">{prompt}</span>
           </button>
         ))}
       </div>

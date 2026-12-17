@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { FormattedProseMarkdown } from "@/components/formatted-prose-markdown";
 
 export interface DeepDiveStatTile {
   label: string;
@@ -56,40 +57,6 @@ function safeHttpUrl(url?: string): string | null {
 }
 
 const DEEP_DIVE_PHOTO_CACHE = new Map<string, string | null>();
-
-function groupAvatarColors(group: string): { bg: string; text: string } {
-  const g = group.toLowerCase();
-  if (g.includes("avengers") && !g.includes("new")) {
-    return { bg: "#dbeafe", text: "#1e40af" };
-  }
-  if (g.includes("fantastic")) {
-    return { bg: "#e0f2fe", text: "#0369a1" };
-  }
-  if (g.includes("x-men") || g.includes("mutant")) {
-    return { bg: "#fef3c7", text: "#92400e" };
-  }
-  if (g.includes("new") || g.includes("thunderbolt")) {
-    return { bg: "#ede9fe", text: "#5b21b6" };
-  }
-  if (g.includes("wakanda") || g.includes("talokan")) {
-    return { bg: "#dcfce7", text: "#166534" };
-  }
-  if (g.includes("villain") || g.includes("doom")) {
-    return { bg: "#fce7f3", text: "#9d174d" };
-  }
-  return { bg: "#f1f5f9", text: "#334155" };
-}
-
-function getInitials(name: string): string {
-  return (
-    name
-      .split(/\s+/)
-      .filter(Boolean)
-      .slice(0, 2)
-      .map((w) => w[0]?.toUpperCase() ?? "")
-      .join("") || "•"
-  );
-}
 
 const HIGHLIGHT_GRADIENTS = [
   "linear-gradient(135deg, #1e293b 0%, #0f172a 55%, #312e81 100%)",
@@ -253,106 +220,21 @@ function HighlightVisualTile({
   );
 }
 
-function DeepDiveMemberCard({
-  item,
-}: {
-  item: DeepDiveItem;
-}) {
+function DeepDiveMemberCard({ item }: { item: DeepDiveItem }) {
   const validPhoto = safeHttpUrl(item.imageUrl);
   const [imgFailed, setImgFailed] = useState(false);
-  const colors = groupAvatarColors(item.group || "");
+  const showPhoto = validPhoto && !imgFailed;
 
   return (
-    <div
-      style={{
-        background: "#f5f5f4",
-        border: "none",
-        borderRadius: 16,
-        padding: "12px 14px",
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "space-between",
-        gap: 10,
-        minWidth: 0,
-      }}
-    >
-      {validPhoto && !imgFailed ? (
-        <img
-          src={validPhoto}
-          alt={item.name}
-          onError={() => setImgFailed(true)}
-          style={{
-            width: 38,
-            height: 38,
-            borderRadius: 9999,
-            objectFit: "cover",
-            flexShrink: 0,
-            border: "1px solid rgba(15, 23, 42, 0.08)",
-          }}
-        />
-      ) : (
-        <div
-          style={{
-            width: 38,
-            height: 38,
-            borderRadius: 9999,
-            background: colors.bg,
-            color: colors.text,
-            fontSize: 12.5,
-            fontWeight: 700,
-            display: "inline-flex",
-            alignItems: "center",
-            justifyContent: "center",
-            flexShrink: 0,
-          }}
-        >
-          {getInitials(item.name)}
-        </div>
-      )}
-
-      <div style={{ minWidth: 0, flex: 1, display: "grid", gap: 2 }}>
-        <div
-          style={{
-            fontSize: 13.5,
-            fontWeight: 650,
-            color: "#111111",
-            letterSpacing: "-0.012em",
-            whiteSpace: "nowrap",
-            overflow: "hidden",
-            textOverflow: "ellipsis",
-          }}
-        >
-          {item.name}
-        </div>
-        <div
-          style={{
-            fontSize: 12,
-            color: "#6b6b70",
-            whiteSpace: "nowrap",
-            overflow: "hidden",
-            textOverflow: "ellipsis",
-          }}
-        >
-          {item.roleOrSubtitle}
-        </div>
+    <div className="oui-capability-row">
+      <div className="oui-capability-marker oui-response-row-note" data-photo={showPhoto ? true : undefined}>
+        {showPhoto ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={validPhoto} alt="" width={38} height={38} onError={() => setImgFailed(true)} />
+        ) : (item.badge || item.group)}
       </div>
-
-      {(item.badge || item.group) && (
-        <span
-          style={{
-            fontSize: 10.5,
-            fontWeight: 650,
-            background: colors.bg,
-            color: colors.text,
-            borderRadius: 9999,
-            padding: "3px 8px",
-            whiteSpace: "nowrap",
-            flexShrink: 0,
-          }}
-        >
-          {item.badge || item.group}
-        </span>
-      )}
+      <div className="oui-capability-title oui-response-row-title">{item.name}</div>
+      <div className="oui-capability-description oui-response-row-note">{item.roleOrSubtitle}</div>
     </div>
   );
 }
@@ -402,13 +284,10 @@ export function EntityDeepDiveCard({
 
   return (
     <section
+      className="oui-deep-dive"
       style={{
         width: "100%",
-        background: "#FFFFFF",
-        border: "1px solid #ECECEE",
-        borderRadius: 22,
-        padding: "22px 24px",
-        boxShadow: "0 10px 30px rgba(15, 23, 42, 0.05)",
+        minWidth: 0,
         display: "grid",
         gap: 20,
         color: "#111111",
@@ -416,7 +295,7 @@ export function EntityDeepDiveCard({
     >
       {/* Top Header */}
       <header style={{ display: "grid", gap: 6 }}>
-        <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+        <div className="oui-response-inline">
           {badge && (
             <span
               style={{
@@ -432,22 +311,13 @@ export function EntityDeepDiveCard({
             </span>
           )}
           {subtitle && (
-            <span style={{ fontSize: 12.5, fontWeight: 550, color: "#6b6b70" }}>
+            <span className="oui-response-meta">
               {subtitle}
             </span>
           )}
         </div>
 
-        <h2
-          style={{
-            margin: 0,
-            fontSize: 23,
-            fontWeight: 750,
-            letterSpacing: "-0.025em",
-            lineHeight: 1.2,
-            color: "#111111",
-          }}
-        >
+        <h2 className="oui-response-title">
           {title}
         </h2>
       </header>
@@ -478,59 +348,27 @@ export function EntityDeepDiveCard({
       )}
 
       {/* Narrative Summary */}
-      <div
-        style={{
-          fontSize: 14.8,
-          fontWeight: 480,
-          lineHeight: 1.62,
-          color: "#1f2937",
-          letterSpacing: "-0.012em",
-        }}
-      >
-        {summary}
-      </div>
+      <FormattedProseMarkdown text={summary} />
 
       {/* 4-Tile Metadata Grid */}
       {stats && stats.length > 0 && (
-        <div
-          style={{
-            display: "grid",
-            gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))",
-            gap: 10,
-          }}
-        >
+        <div className="oui-response-group oui-response-rows">
           {stats.slice(0, 4).map((tile, idx) => (
             <div
               key={`${tile.label}-${idx}`}
-              style={{
-                background: "#f5f5f4",
-                border: "none",
-                borderRadius: 18,
-                padding: "16px 20px",
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "space-between",
-                gap: 12,
-              }}
+              className="oui-stat-row"
             >
               <div style={{ display: "grid", gap: 2 }}>
-                <span style={{ fontSize: 13, fontWeight: 650, color: "#111111" }}>
+                <span className="oui-response-row-title">
                   {tile.label}
                 </span>
                 {tile.sublabel && (
-                  <span style={{ fontSize: 11.5, color: "#6b6b70" }}>
+                  <span className="oui-response-meta">
                     {tile.sublabel}
                   </span>
                 )}
               </div>
-              <span
-                style={{
-                  fontSize: 13.5,
-                  fontWeight: 700,
-                  color: "#111111",
-                  textAlign: "right",
-                }}
-              >
+              <span className="oui-response-meta">
                 {tile.value}
               </span>
             </div>
@@ -541,13 +379,13 @@ export function EntityDeepDiveCard({
       {/* Multi-Image Visual Highlights Gallery (3-4+ visual cards) */}
       {visualHighlights && visualHighlights.length > 0 && (
         <div style={{ display: "grid", gap: 10 }}>
-          <div style={{ fontSize: 15, fontWeight: 700, color: "#111111", letterSpacing: "-0.018em" }}>
+          <h3 className="oui-response-section-title">
             Premise &amp; Visual Highlights
-          </div>
+          </h3>
           <div
             style={{
               display: "grid",
-              gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))",
+              gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 260px), 1fr))",
               gap: 12,
             }}
           >
@@ -567,24 +405,18 @@ export function EntityDeepDiveCard({
       {items && items.length > 0 && (
         <div style={{ display: "grid", gap: 12 }}>
           <div
-            style={{
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "space-between",
-              gap: 10,
-              flexWrap: "wrap",
-            }}
+            className="oui-response-count-heading"
           >
-            <span style={{ fontSize: 15, fontWeight: 700, color: "#111111", letterSpacing: "-0.018em" }}>
+            <h3 className="oui-response-section-title">
               {tabsLabel}
-            </span>
-            <span style={{ fontSize: 12, fontWeight: 550, color: "#6b6b70" }}>
+            </h3>
+            <span className="oui-response-meta">
               Showing {filteredItems.length} of {items.length}
             </span>
           </div>
 
           {uniqueGroups.length > 0 && (
-            <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+            <div className="oui-response-inline">
               <button
                 type="button"
                 onClick={() => setActiveGroup("All")}
@@ -630,10 +462,11 @@ export function EntityDeepDiveCard({
           )}
 
           <div
+            className="oui-response-group"
             style={{
               display: "grid",
-              gridTemplateColumns: "repeat(auto-fit, minmax(235px, 1fr))",
-              gap: 10,
+              gridTemplateColumns: "minmax(0, 1fr)",
+              gap: 16,
             }}
           >
             {filteredItems.map((item, idx) => (
@@ -659,12 +492,12 @@ export function EntityDeepDiveCard({
           }}
         >
           {calloutTitle && (
-            <div style={{ fontSize: 14, fontWeight: 700, color: "#111111" }}>
+            <h3 className="oui-response-section-title">
               {calloutTitle}
-            </div>
+            </h3>
           )}
           {calloutBody && (
-            <div style={{ fontSize: 13.5, lineHeight: 1.55, color: "#3f3f46" }}>
+            <div className="oui-response-row-note">
               {calloutBody}
             </div>
           )}
@@ -674,16 +507,10 @@ export function EntityDeepDiveCard({
       {/* Clickable Sources Strip */}
       {sources && sources.length > 0 && (
         <div style={{ display: "grid", gap: 8 }}>
-          <div style={{ fontSize: 13, fontWeight: 700, color: "#52525b" }}>
+          <h3 className="oui-response-section-title">
             Sources
-          </div>
-          <div
-            style={{
-              display: "grid",
-              gridTemplateColumns: "repeat(auto-fit, minmax(210px, 1fr))",
-              gap: 8,
-            }}
-          >
+          </h3>
+          <div className="oui-response-group oui-response-rows">
             {sources.slice(0, 6).map((src, idx) => {
               const href = safeHttpUrl(src.url);
               if (!href) return null;
@@ -693,36 +520,16 @@ export function EntityDeepDiveCard({
                   href={href}
                   target="_blank"
                   rel="noopener noreferrer"
-                  style={{
-                    background: "#f5f5f4",
-                    border: "none",
-                    borderRadius: 16,
-                    padding: "11px 14px",
-                    textDecoration: "none",
-                    display: "grid",
-                    gap: 3,
-                  }}
+                  className="oui-source-link"
                 >
-                  <span
-                    style={{
-                      fontSize: 11,
-                      fontWeight: 650,
-                      color: "#2563eb",
-                    }}
-                  >
-                    {src.domain} ↗
-                  </span>
-                  <span
-                    style={{
-                      fontSize: 12.5,
-                      fontWeight: 600,
-                      color: "#111111",
-                      whiteSpace: "nowrap",
-                      overflow: "hidden",
-                      textOverflow: "ellipsis",
-                    }}
-                  >
+                  <span className="oui-response-row-title">
                     {src.title}
+                  </span>
+                  <span className="oui-response-meta oui-source-domain">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                      <path d="M7 17 17 7M7 7h10v10" />
+                    </svg>
+                    {src.domain}
                   </span>
                 </a>
               );
