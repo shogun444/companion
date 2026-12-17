@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useId, useRef, useState } from "react";
 
 export type DemoCategory = "Featured" | "Playground" | "Community projects";
 
@@ -170,20 +170,22 @@ export const OPENUI_DEMOS: OpenUIDemoItem[] = [
 ];
 
 const FILTERS: ("All" | DemoCategory)[] = [
-  "All",
   "Featured",
   "Playground",
   "Community projects",
+  "All",
 ];
 
-/**
- * Minimalist OpenUI Demos Gallery fetched live from https://www.openui.com/demos.
- * Renders frosted filter pills (+ an × button to collapse/restore demos),
- * image shimmer while loading, real preview images, pure top-right SVG arrow, and title only.
- */
 export function DemoShowcaseGallery() {
-  const [filter, setFilter] = useState<"All" | DemoCategory>("All");
-  const [demosVisible, setDemosVisible] = useState(true);
+  const panelId = useId();
+  const showcase = useRef<HTMLElement>(null);
+  const [filter, setFilter] = useState<"All" | DemoCategory | null>(null);
+
+  useEffect(() => {
+    if (filter === null) return;
+    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    showcase.current?.scrollIntoView({ behavior: reducedMotion ? "instant" : "smooth", block: "start" });
+  }, [filter]);
   const [images, setImages] = useState<Record<string, string>>({});
   const [fetched, setFetched] = useState(false);
   const [loadedMap, setLoadedMap] = useState<Record<string, boolean>>({});
@@ -208,104 +210,42 @@ export function DemoShowcaseGallery() {
     };
   }, []);
 
-  const visibleDemos = useMemo(() => {
-    if (filter === "All") return OPENUI_DEMOS;
-    return OPENUI_DEMOS.filter((d) => d.category === filter);
-  }, [filter]);
+  const visibleDemos = filter === "All" ? OPENUI_DEMOS : OPENUI_DEMOS.filter((demo) => demo.category === filter);
 
   return (
-    <section
-      aria-label="OpenUI Demos"
-      style={{
-        width: "100%",
-        maxWidth: 1120,
-        margin: "16px auto 0",
-        padding: "0 24px 72px",
-        textAlign: "left",
-      }}
-    >
-      {/* Centered Filter Pills + Cross (×) Toggle directly under Prompt Bar */}
-      <div
-        style={{
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "center",
-          flexWrap: "wrap",
-          gap: 8,
-          marginBottom: demosVisible ? 28 : 0,
-        }}
-      >
-        {FILTERS.map((cat) => {
-          const active = demosVisible && filter === cat;
-          return (
-            <button
-              key={cat}
-              type="button"
-              onClick={() => {
-                setFilter(cat);
-                setDemosVisible(true);
-              }}
-              style={{
-                border: "none",
-                outline: "none",
-                background: active
-                  ? "#18181b"
-                  : "rgba(255, 255, 255, 0.84)",
-                backdropFilter: "blur(8px)",
-                color: active ? "#ffffff" : "#52525b",
-                fontSize: 12,
-                fontWeight: 500,
-                padding: "6px 14px",
-                borderRadius: 9999,
-                cursor: "pointer",
-                letterSpacing: "-0.01em",
-              }}
-            >
-              {cat}
-            </button>
-          );
-        })}
-
-        {demosVisible && (
+    <section ref={showcase} aria-label="OpenUI Demos" className="oui-home-showcase">
+      <div className="oui-showcase-filters">
+        {FILTERS.map((category) => (
+          <button
+            key={category}
+            type="button"
+            className="oui-showcase-filter"
+            aria-controls={panelId}
+            aria-expanded={filter === category}
+            onClick={() => setFilter((current) => current === category ? null : category)}
+          >
+            {category === "All" ? "All projects" : category === "Community projects" ? "Community" : category}
+          </button>
+        ))}
+        {filter !== null && (
           <button
             type="button"
-            title="Hide demos"
-            aria-label="Hide demos"
-            onClick={() => setDemosVisible(false)}
-            style={{
-              width: 28,
-              height: 28,
-              borderRadius: 9999,
-              border: "none",
-              outline: "none",
-              background: "rgba(255, 255, 255, 0.84)",
-              backdropFilter: "blur(8px)",
-              color: "#71717a",
-              cursor: "pointer",
-              display: "inline-flex",
-              alignItems: "center",
-              justifyContent: "center",
+            className="oui-showcase-filter oui-showcase-close"
+            aria-label="Hide demo cards"
+            aria-controls={panelId}
+            onClick={(event) => {
+              event.currentTarget.parentElement?.querySelector<HTMLButtonElement>('[aria-expanded="true"]')?.focus();
+              setFilter(null);
             }}
           >
-            <svg
-              width="12"
-              height="12"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2.1"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              aria-hidden="true"
-            >
-              <path d="M18 6 6 18M6 6l12 12" />
+            <svg width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+              <path d="m4 4 8 8m0-8-8 8" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
             </svg>
           </button>
         )}
       </div>
 
-      {/* Real-Image Demo Grid */}
-      {demosVisible && (
+      <div id={panelId} className="oui-showcase-panel" hidden={filter === null}>
         <div className="oui-demo-grid">
           {visibleDemos.map((demo) => {
             const fallbackOg = demo.githubRepo
@@ -384,7 +324,7 @@ export function DemoShowcaseGallery() {
 
                 <div
                   style={{
-                    fontSize: 13.5,
+                    fontSize: 17,
                     fontWeight: 500,
                     color: "#18181b",
                     letterSpacing: "-0.015em",
@@ -398,7 +338,7 @@ export function DemoShowcaseGallery() {
             );
           })}
         </div>
-      )}
+      </div>
     </section>
   );
 }

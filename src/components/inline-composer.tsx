@@ -344,7 +344,7 @@ export function InlineComposer({
   };
 
   return (
-    <div style={{ position: "relative", width: "100%", maxWidth: 672, margin: "0 auto" }}>
+    <div className="oui-composer-wrap" style={{ position: "relative", width: "100%" }}>
       {/* Hidden native file input opened directly on clicking + */}
       <input
         ref={fileInputRef}
@@ -741,7 +741,7 @@ export function InlineComposer({
             </button>
           </div>
 
-          <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+          <div className="oui-composer-model-actions" style={{ display: "flex", alignItems: "center", gap: 6 }}>
             <div ref={pickerRef} style={{ position: "relative" }}>
               <button
                 type="button"

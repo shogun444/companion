@@ -27,8 +27,11 @@ import {
   type InboxItem,
   type ThreadAttachment,
 } from "@/lib/inbox-store";
+import { FormattedProseMarkdown } from "@/components/formatted-prose-markdown";
+import { LookupStatus } from "@/components/lookup-status";
 import { DemoShowcaseGallery } from "@/components/demo-showcase-gallery";
 import { HalftoneWinterDither } from "@/components/halftone-winter-dither";
+import { HeroMascot } from "@/components/hero-mascot";
 import { InlineComposer } from "@/components/inline-composer";
 import { OpenUISantaLogo } from "@/components/openui-santa-logo";
 import { library } from "@/lib/library";
@@ -291,6 +294,33 @@ function isPotentialOpenUIPrefix(text: string): boolean {
   return /^\s*(?:\/\/|\$|root\b|[a-zA-Z_][a-zA-Z0-9_]*\s*(?:=|$))/m.test(text);
 }
 
+const lookupTools = new Set(["universal_lookup", "search_reviews", "search_entity_images", "web_search", "image_search", "lookup_booking_options"]);
+const mappedLookupStatus = "I found reviews and mapped the places below. Select Pin on map for photos and directions.";
+const lookupCompleteMessage = "Here’s what I found.";
+const lookupAnnouncement = /^(?:let me (?:look up|search for|check)|i(?:['’]ll| will) (?:look up|search for|check)|looking up)\b/i;
+
+function splitLookupAnnouncement(text: string) {
+  const clean = text.trimStart();
+  const lineEnd = clean.indexOf("\n");
+  const firstLine = lineEnd === -1 ? clean : clean.slice(0, lineEnd);
+  if (!lookupAnnouncement.test(firstLine)) return { announcement: "", content: text };
+  const sentenceEnd = /[.!?](?:\s|$)/.exec(firstLine);
+  const end = sentenceEnd ? sentenceEnd.index + 1 : firstLine.length;
+  return { announcement: clean.slice(0, end), content: clean.slice(end).trimStart() };
+}
+
+function describeLookup(args: string) {
+  try {
+    const query: unknown = JSON.parse(args)?.query;
+    if (typeof query === "string" && query.trim()) {
+      return `Looking up information for: ${query.trim().slice(0, 140)}`;
+    }
+  } catch {
+    // Streaming tool arguments may not be complete yet.
+  }
+  return "Let me look up the latest information and relevant images.";
+}
+
 function deriveLeadInNarrative(content: string): string | null {
   const clean = cleanOpenUIResponse(content, false);
   if (!isOpenUILangProgram(clean)) return null;
@@ -305,7 +335,7 @@ function deriveLeadInNarrative(content: string): string | null {
       /\b(?:lat\s*:|nearbyVenues\s*:)/.test(clean) &&
       !/"product"\s*(?:\)|,)/.test(clean);
     return hasSpatialPins
-      ? "I pulled verified reviews and mapped the locations—click any thumbnail, title, or Pin on map to inspect."
+      ? mappedLookupStatus
       : null;
   }
   if (/\bChatMockCard\s*\(/.test(clean)) {
@@ -321,140 +351,6 @@ function deriveLeadInNarrative(content: string): string | null {
     return "Staged the message summary and suggested actions below.";
   }
   return null;
-}
-
-function renderInlineMarkdownNodes(text: string, keyPrefix: string): React.ReactNode[] {
-  const tokenRegex =
-    /(\*\*[^*\n]+\*\*|\*[^*\n]+\*|`[^`\n]+`|\[[^\]\n]+\]\(https?:\/\/[^\s)]+\))/g;
-  const parts = text.split(tokenRegex);
-  return parts.map((part, idx) => {
-    const key = `${keyPrefix}-${idx}`;
-    if (part.startsWith("**") && part.endsWith("**") && part.length > 4) {
-      return <strong key={key}>{part.slice(2, -2)}</strong>;
-    }
-    if (part.startsWith("*") && part.endsWith("*") && part.length > 2) {
-      return <em key={key}>{part.slice(1, -1)}</em>;
-    }
-    if (part.startsWith("`") && part.endsWith("`") && part.length > 2) {
-      return <code key={key}>{part.slice(1, -1)}</code>;
-    }
-    const linkMatch = /^\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)$/.exec(part);
-    if (linkMatch) {
-      return (
-        <a
-          key={key}
-          href={linkMatch[2]}
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          {linkMatch[1]}
-        </a>
-      );
-    }
-    return <React.Fragment key={key}>{part}</React.Fragment>;
-  });
-}
-
-function FormattedProseMarkdown({ text }: { text: string }) {
-  const lines = text.replace(/\r\n/g, "\n").split("\n");
-  const blocks: React.ReactNode[] = [];
-  let listBuffer: { ordered: boolean; items: string[] } | null = null;
-  let paraBuffer: string[] = [];
-
-  const flushPara = (key: string) => {
-    if (!paraBuffer.length) return;
-    const joined = paraBuffer.join(" ").trim();
-    if (joined) {
-      blocks.push(<p key={key}>{renderInlineMarkdownNodes(joined, key)}</p>);
-    }
-    paraBuffer = [];
-  };
-
-  const flushList = (key: string) => {
-    if (!listBuffer || !listBuffer.items.length) return;
-    const Tag = listBuffer.ordered ? "ol" : "ul";
-    blocks.push(
-      <Tag key={key}>
-        {listBuffer.items.map((item, idx) => (
-          <li key={`${key}-${idx}`}>
-            {renderInlineMarkdownNodes(item, `${key}-${idx}`)}
-          </li>
-        ))}
-      </Tag>,
-    );
-    listBuffer = null;
-  };
-
-  lines.forEach((rawLine, idx) => {
-    const line = rawLine.trim();
-    if (!line) {
-      flushPara(`p-${idx}`);
-      flushList(`l-${idx}`);
-      return;
-    }
-    const headingMatch = /^(#{1,3})\s+(.+)$/.exec(line);
-    if (headingMatch) {
-      flushPara(`p-${idx}`);
-      flushList(`l-${idx}`);
-      const level = headingMatch[1].length;
-      blocks.push(
-        <p
-          key={`h-${idx}`}
-          style={{
-            fontWeight: 650,
-            fontSize: level === 1 ? 17 : 15.5,
-            color: "#111111",
-            marginTop: idx > 0 ? 12 : 0,
-            marginBottom: 6,
-          }}
-        >
-          {renderInlineMarkdownNodes(headingMatch[2], `h-${idx}`)}
-        </p>,
-      );
-      return;
-    }
-    const bulletMatch = /^[-*•]\s+(.+)$/.exec(line);
-    if (bulletMatch) {
-      flushPara(`p-${idx}`);
-      if (!listBuffer || listBuffer.ordered) {
-        flushList(`l-${idx}`);
-        listBuffer = { ordered: false, items: [] };
-      }
-      listBuffer.items.push(bulletMatch[1]);
-      return;
-    }
-    const orderedMatch = /^\d+\.\s+(.+)$/.exec(line);
-    if (orderedMatch) {
-      flushPara(`p-${idx}`);
-      if (!listBuffer || !listBuffer.ordered) {
-        flushList(`l-${idx}`);
-        listBuffer = { ordered: true, items: [] };
-      }
-      listBuffer.items.push(orderedMatch[1]);
-      return;
-    }
-    flushList(`l-${idx}`);
-    paraBuffer.push(line);
-  });
-
-  flushPara("p-end");
-  flushList("l-end");
-
-  return (
-    <div
-      className="oui-prose-markdown"
-      style={{
-        fontSize: 15.5,
-        fontWeight: 500,
-        lineHeight: 1.58,
-        letterSpacing: "-0.014em",
-        color: "#111111",
-        WebkitFontSmoothing: "antialiased",
-      }}
-    >
-      {blocks}
-    </div>
-  );
 }
 
 function OpenUIResponseBody({
@@ -549,6 +445,16 @@ function OpenUIWorkspace({
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [sidebarFilter, setSidebarFilter] = useState<SidebarFilter>("all");
   const [sidebarOpen, setSidebarOpen] = useState(true);
+  useEffect(() => {
+    const narrow = matchMedia("(max-width: 720px)");
+    const resize = () => setSidebarOpen(!narrow.matches);
+    const frame = requestAnimationFrame(resize);
+    narrow.addEventListener("change", resize);
+    return () => {
+      cancelAnimationFrame(frame);
+      narrow.removeEventListener("change", resize);
+    };
+  }, []);
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [searchActiveIdx, setSearchActiveIdx] = useState(0);
@@ -578,6 +484,8 @@ function OpenUIWorkspace({
   const autoFollowRef = useRef(true);
   const wasRunningRef = useRef(false);
   const liveAssistantSnapRef = useRef("");
+  const lookupDismissedRef = useRef(false);
+  const [lookupExitTurnId, setLookupExitTurnId] = useState<string | null>(null);
   const [streamingCardReady, setStreamingCardReady] = useState(false);
 
   const showToast = useCallback((msg: string) => {
@@ -731,6 +639,25 @@ function OpenUIWorkspace({
     return "";
   }, [messages, liveTargetId]);
 
+  const lookupCall = useMemo(() => {
+    if (!liveTargetId) return undefined;
+    const lastUser = messages.findLastIndex(({ role }) => role === "user");
+    if (lastUser < 0) return undefined;
+    return messages.slice(lastUser + 1).flatMap((message) =>
+      message.role === "assistant" ? message.toolCalls ?? [] : [],
+    ).filter((call) => lookupTools.has(call.function.name)).at(-1);
+  }, [messages, liveTargetId]);
+
+  const { announcement, content: lookupResult } = splitLookupAnnouncement(cleanOpenUIResponse(streamingAssistantText, true));
+  const isLookupReply = Boolean(lookupCall || announcement);
+  const lookupPending = isLookupReply && (
+    !lookupResult || !streamingCardReady || Boolean(lookupCall && executingToolCallIds.has(lookupCall.id))
+  );
+  const lookupMessage = isLookupReply ? (
+    lookupPending ? announcement || (lookupCall ? describeLookup(lookupCall.function.arguments) : "") : lookupCompleteMessage
+  ) : null;
+  const liveResponse = isLookupReply ? lookupResult : streamingAssistantText;
+
   useEffect(() => {
     if (liveTargetId && streamingAssistantText) {
       liveAssistantSnapRef.current = streamingAssistantText;
@@ -742,22 +669,29 @@ function OpenUIWorkspace({
     wasRunningRef.current = isRunning;
     if (justFinished && liveTargetId) {
       const rawFinalText = liveAssistantSnapRef.current;
-      const finalText = cleanOpenUIResponse(rawFinalText, false) || rawFinalText;
+      const cleaned = cleanOpenUIResponse(rawFinalText, false) || rawFinalText;
+      const { announcement: finalAnnouncement, content: finalText } = splitLookupAnnouncement(cleaned);
       if (finalText) {
+        const id = `turn-a-${Date.now()}`;
+        if ((lookupCall || finalAnnouncement) && !lookupDismissedRef.current) {
+          setLookupExitTurnId(id);
+        }
         setItems((prev) =>
           appendThreadTurn(prev, liveTargetId, {
-            id: `turn-a-${Date.now()}`,
+            id,
             role: "assistant",
             content: finalText,
             timestamp: formatNowTime(),
+            lookupStatus: lookupCall || finalAnnouncement ? lookupCompleteMessage : undefined,
           }),
         );
       }
       liveAssistantSnapRef.current = "";
+      lookupDismissedRef.current = false;
       setStreamingCardReady(false);
       setLiveTargetId(null);
     }
-  }, [isRunning, liveTargetId]);
+  }, [isRunning, liveTargetId, lookupCall]);
 
   useEffect(() => {
     const el = scrollContainerRef.current;
@@ -786,6 +720,8 @@ function OpenUIWorkspace({
   const resetThreadContext = useCallback(() => {
     if (isRunning) cancelMessage();
     liveAssistantSnapRef.current = "";
+    lookupDismissedRef.current = false;
+    setLookupExitTurnId(null);
     setLiveTargetId(null);
     setMapState({
       open: false,
@@ -880,6 +816,7 @@ function OpenUIWorkspace({
 
       const now = formatNowTime();
       liveAssistantSnapRef.current = "";
+      lookupDismissedRef.current = false;
       autoFollowRef.current = true;
       setStreamingCardReady(false);
       let targetId = activeItem?.id ?? null;
@@ -1103,6 +1040,8 @@ function OpenUIWorkspace({
       {/* Single Unified Extending Sidebar (Anchored 60px rail extends smoothly to 256px) */}
       <aside
         aria-label="Workspace Navigation"
+        className="oui-workspace-sidebar"
+        data-expanded={sidebarOpen}
         style={{
           width: sidebarOpen ? 256 : 60,
           flexShrink: 0,
@@ -1445,6 +1384,55 @@ function OpenUIWorkspace({
                 Gallery
               </span>
             </Link>
+
+            <Link
+              href="/connectors"
+              className="oui-sidebar-btn"
+              title="Connectors"
+              style={{
+                width: "100%",
+                height: 36,
+                border: "none",
+                background: "transparent",
+                color: "#3f3f46",
+                padding: 0,
+                borderRadius: 10,
+                fontSize: 13,
+                fontWeight: 500,
+                letterSpacing: "-0.012em",
+                textDecoration: "none",
+                display: "flex",
+                alignItems: "center",
+                overflow: "hidden",
+              }}
+            >
+              <span
+                style={{
+                  width: 36,
+                  height: 36,
+                  display: "inline-flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  flexShrink: 0,
+                }}
+              >
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M9 2v5" />
+                  <path d="M15 2v5" />
+                  <path d="M6 7h12v4a6 6 0 0 1-12 0V7z" />
+                  <path d="M12 17v5" />
+                </svg>
+              </span>
+              <span
+                style={{
+                  whiteSpace: "nowrap",
+                  opacity: sidebarOpen ? 1 : 0,
+                  transition: "opacity 160ms ease",
+                }}
+              >
+                Connectors
+              </span>
+            </Link>
           </div>
 
           {/* Smoothly Revealed Thread Filters & List when Sidebar Extends */}
@@ -1596,28 +1584,25 @@ function OpenUIWorkspace({
             display: "flex",
             alignItems: "center",
             justifyContent: "space-between",
-            borderBottom: activeItem ? "1px solid rgba(15, 23, 42, 0.06)" : "none",
-            background: activeItem ? "rgba(255, 255, 255, 0.56)" : "transparent",
-            backdropFilter: activeItem ? "blur(8px)" : "none",
+            background: "transparent",
             gap: 12,
             position: "relative",
             zIndex: 10,
           }}
         >
           <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
-            <span
-              style={{
-                fontSize: 13.5,
-                fontWeight: 600,
-                letterSpacing: "-0.018em",
-                color: "#18181b",
-                overflow: "hidden",
-                textOverflow: "ellipsis",
-                whiteSpace: "nowrap",
-              }}
-            >
-              {activeItem ? activeItem.subject || activeItem.slug : "OpenUI"}
-            </span>
+            {activeItem ? (
+              <button
+                type="button"
+                className="oui-workspace-header-label"
+                title="Open chat search"
+                onClick={() => setSearchOpen(true)}
+              >
+                {activeItem.subject || activeItem.slug}
+              </button>
+            ) : (
+              <span className="oui-workspace-header-label">OpenUI</span>
+            )}
           </div>
 
           <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
@@ -1704,85 +1689,16 @@ function OpenUIWorkspace({
             /* Vertically Centered Welcome Hero w/ Christmas Village Halftone Ordered-Dither Matrix */
             <div
               key="welcome-stage"
-              className="slide-stage-enter"
-              style={{
-                position: "relative",
-                minHeight: "100%",
-                width: "100%",
-                display: "flex",
-                flexDirection: "column",
-                alignItems: "center",
-              }}
+              className="oui-winter-home"
             >
               {/* Atmospheric 8x8 Bayer Ordered-Dithered Winter Scenery Layer */}
-              <div
-                aria-hidden="true"
-                className="oui-winter-dither-layer"
-                style={{
-                  position: "absolute",
-                  top: 0,
-                  left: "50%",
-                  transform: "translateX(-50%)",
-                  width: "min(100%, 1540px)",
-                  height: "clamp(600px, 82vh, 820px)",
-                  overflow: "hidden",
-                  pointerEvents: "none",
-                  zIndex: 1,
-                  maskImage:
-                    "radial-gradient(94% 90% at 50% 44%, rgba(0,0,0,1) 52%, rgba(0,0,0,0) 100%)",
-                  WebkitMaskImage:
-                    "radial-gradient(94% 90% at 50% 44%, rgba(0,0,0,1) 52%, rgba(0,0,0,0) 100%)",
-                }}
-              >
-                <HalftoneWinterDither />
-              </div>
+              <HalftoneWinterDither />
 
               {/* Center-Aligned Mascot + Heading + Prompt Bar + Immediate Demo Filters */}
-              <div
-                style={{
-                  position: "relative",
-                  zIndex: 2,
-                  width: "100%",
-                  paddingTop: "clamp(150px, 24vh, 265px)",
-                  paddingBottom: 72,
-                  paddingLeft: 24,
-                  paddingRight: 24,
-                  display: "flex",
-                  flexDirection: "column",
-                  alignItems: "center",
-                  textAlign: "center",
-                  overflowX: "hidden",
-                }}
-              >
-                <div
-                  style={{
-                    position: "relative",
-                    zIndex: 2,
-                    width: "100%",
-                    display: "flex",
-                    flexDirection: "column",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    textAlign: "center",
-                  }}
-                >
-                  <div style={{ marginBottom: 18 }}>
-                    <OpenUISantaLogo size={76} alt="OpenUI Santa Mascot" />
-                  </div>
-
-                  <h2
-                    style={{
-                      margin: "0 0 24px",
-                      fontSize: 27,
-                      fontWeight: 600,
-                      letterSpacing: "-0.025em",
-                      color: "#242424",
-                      fontFamily:
-                        'Inter, -apple-system, BlinkMacSystemFont, "SF Pro Display", sans-serif',
-                    }}
-                  >
-                    What can I help with?
-                  </h2>
+              <div className="oui-winter-content">
+                <div className="oui-winter-hero">
+                  <HeroMascot />
+                  <h2>What can I help with?</h2>
 
                   <InlineComposer
                     value={commandInput}
@@ -1793,6 +1709,7 @@ function OpenUIWorkspace({
                     onModelChange={onModelChange}
                     onCancel={cancelMessage}
                     onNotify={showToast}
+                    placeholder="Describe an interface, dashboard, or experience..."
                     popoverPlacement="down"
                     onSubmit={({
                       searchMode,
@@ -1829,15 +1746,7 @@ function OpenUIWorkspace({
                 </div>
 
                 {/* Demos Section Directly Below Prompt Bar */}
-                <div
-                  style={{
-                    position: "relative",
-                    zIndex: 2,
-                    width: "100%",
-                  }}
-                >
-                  <DemoShowcaseGallery />
-                </div>
+                <DemoShowcaseGallery />
               </div>
             </div>
           ) : (
@@ -1854,7 +1763,7 @@ function OpenUIWorkspace({
                 transition: "max-width 300ms cubic-bezier(0.22, 1, 0.36, 1)",
               }}
             >
-              {activeItem.messages.map((turn) => {
+              {activeItem.messages.map((turn, index) => {
                 if (turn.role === "user") {
                   const hasAttachments = Boolean(turn.attachments && turn.attachments.length > 0);
                   return (
@@ -1918,21 +1827,7 @@ function OpenUIWorkspace({
                         </div>
                       )}
 
-                      <div
-                        style={{
-                          maxWidth: "min(100%, 42rem)",
-                          background: "#CBE4FF",
-                          color: "#0B2545",
-                          border: "1px solid rgba(10, 132, 255, 0.18)",
-                          borderRadius: "18px 18px 4px 18px",
-                          padding: "10px 15px",
-                          fontSize: 13.5,
-                          fontWeight: 500,
-                          lineHeight: 1.48,
-                          letterSpacing: "-0.012em",
-                          WebkitFontSmoothing: "antialiased",
-                        }}
-                      >
+                      <div className="oui-chat-bubble oui-user-chat-bubble">
                         {turn.content}
                       </div>
                     </div>
@@ -1943,8 +1838,15 @@ function OpenUIWorkspace({
                 const isPickerOpen = openPickerTurnId === turn.id;
                 const isCopied = copiedTurnId === turn.id;
                 const isWideStageTurn = /\b(?:HtmlView|ChannelFrame|ChatMockCard|DynamicIslandCard|DecisionCard|ReviewRankCard|EntityDeepDiveCard|NextSteps)\s*\(/.test(turn.content);
-                const hasSelfFramedCard = /\b(?:HtmlView|ChannelFrame|ChatMockCard|DynamicIslandCard|EntityDeepDiveCard)\s*\(/.test(turn.content);
+                const hasSelfFramedCard = /\b(?:HtmlView|ChannelFrame|ChatMockCard|DynamicIslandCard)\s*\(/.test(turn.content);
+                const savedReply = splitLookupAnnouncement(turn.content);
+                if (savedReply.announcement && !savedReply.content && activeItem.messages[index + 1]?.role === "assistant") {
+                  return null;
+                }
                 const leadInNarrative = turn.leadIn ?? deriveLeadInNarrative(turn.content);
+                const lookupStatus = (turn.lookupStatus || (savedReply.announcement && savedReply.content) || leadInNarrative === mappedLookupStatus)
+                  ? lookupCompleteMessage
+                  : undefined;
 
                 return (
                   <div
@@ -2000,7 +1902,9 @@ function OpenUIWorkspace({
                       </div>
 
                       {/* Muse Narrative Lead-In Bubble + Interactive Card Surface */}
-                      {leadInNarrative && (
+                      {lookupExitTurnId === turn.id ? (
+                        <LookupStatus message={lookupCompleteMessage} onDismiss={() => setLookupExitTurnId(null)} />
+                      ) : !lookupStatus && leadInNarrative && (
                         <div
                           style={{
                             maxWidth: "min(100%, 42rem)",
@@ -2008,14 +1912,10 @@ function OpenUIWorkspace({
                             color: "#111111",
                             borderRadius: "18px 18px 18px 4px",
                             padding: "10px 15px",
-                            fontSize: 14,
-                            fontWeight: 480,
-                            lineHeight: 1.5,
-                            letterSpacing: "-0.012em",
                             marginBottom: 4,
                           }}
                         >
-                          {leadInNarrative}
+                          <FormattedProseMarkdown text={leadInNarrative} />
                         </div>
                       )}
 
@@ -2050,7 +1950,7 @@ function OpenUIWorkspace({
                           }}
                         >
                           <OpenUIResponseBody
-                            response={turn.content}
+                            response={savedReply.content || turn.content}
                             isStreaming={false}
                             onAction={(ev) => {
                               void handleAction(ev);
@@ -2329,11 +2229,11 @@ function OpenUIWorkspace({
               {/* Original OpenUI "Working" Shimmer OR Streaming OpenUI Surface */}
               {isStreamingActiveItem && (
                 <>
-                  {(!streamingAssistantText || !streamingCardReady) && (
+                  {!lookupMessage && (!streamingAssistantText || !streamingCardReady) && (
                     <div
                       style={{
                         display: "flex",
-                        alignItems: "center",
+                        alignItems: "flex-end",
                         gap: 10,
                         padding: "4px 0",
                       }}
@@ -2347,10 +2247,10 @@ function OpenUIWorkspace({
                     </div>
                   )}
 
-                  {streamingAssistantText && (
+                  {(liveResponse || lookupMessage) && (
                     <div
                       style={
-                        streamingCardReady
+                        streamingCardReady || lookupMessage
                           ? {
                               display: "flex",
                               alignItems: "flex-start",
@@ -2365,7 +2265,7 @@ function OpenUIWorkspace({
                               pointerEvents: "none",
                             }
                       }
-                      aria-hidden={!streamingCardReady}
+                      aria-hidden={!streamingCardReady && !lookupMessage}
                     >
                       <OpenUISantaLogo size={28} />
 
@@ -2391,7 +2291,7 @@ function OpenUIWorkspace({
                           </span>
                         </div>
 
-                        {streamingCardReady && deriveLeadInNarrative(streamingAssistantText) && (
+                        {lookupMessage ? <LookupStatus message={lookupMessage} pending={lookupPending} live onDismiss={() => { lookupDismissedRef.current = true; }} /> : streamingCardReady && deriveLeadInNarrative(streamingAssistantText) && (
                           <div
                             style={{
                               maxWidth: "min(100%, 42rem)",
@@ -2399,20 +2299,18 @@ function OpenUIWorkspace({
                               color: "#111111",
                               borderRadius: "18px 18px 18px 4px",
                               padding: "10px 15px",
-                              fontSize: 14,
-                              fontWeight: 480,
-                              lineHeight: 1.5,
-                              letterSpacing: "-0.012em",
                               marginBottom: 4,
                             }}
                           >
-                            {deriveLeadInNarrative(streamingAssistantText)}
+                            <FormattedProseMarkdown text={deriveLeadInNarrative(streamingAssistantText) ?? ""} />
                           </div>
                         )}
 
                         <div
                           className="oui-renderer-host"
+                          aria-hidden={!streamingCardReady || lookupPending}
                           style={{
+                            ...(lookupMessage && lookupPending ? { position: "absolute", visibility: "hidden", pointerEvents: "none" } : {}),
                             maxWidth: isMapSplitOpen
                               ? 1400
                               : /\b(?:HtmlView|ChannelFrame|ChatMockCard|DynamicIslandCard|DecisionCard|ReviewRankCard|EntityDeepDiveCard|NextSteps)\s*\(/.test(streamingAssistantText)
@@ -2420,17 +2318,17 @@ function OpenUIWorkspace({
                                 : 736,
                             width: "100%",
                             transition: "max-width 300ms cubic-bezier(0.22, 1, 0.36, 1)",
-                            background: /\b(?:HtmlView|ChannelFrame|ChatMockCard|DynamicIslandCard|EntityDeepDiveCard)\s*\(/.test(streamingAssistantText)
+                            background: /\b(?:HtmlView|ChannelFrame|ChatMockCard|DynamicIslandCard)\s*\(/.test(streamingAssistantText)
                               ? "transparent"
                               : "#FFFFFF",
                             borderRadius: 22,
-                            padding: /\b(?:HtmlView|ChannelFrame|ChatMockCard|DynamicIslandCard|EntityDeepDiveCard)\s*\(/.test(streamingAssistantText)
+                            padding: /\b(?:HtmlView|ChannelFrame|ChatMockCard|DynamicIslandCard)\s*\(/.test(streamingAssistantText)
                               ? 0
                               : "18px 22px",
-                            border: /\b(?:HtmlView|ChannelFrame|ChatMockCard|DynamicIslandCard|EntityDeepDiveCard)\s*\(/.test(streamingAssistantText)
+                            border: /\b(?:HtmlView|ChannelFrame|ChatMockCard|DynamicIslandCard)\s*\(/.test(streamingAssistantText)
                               ? "none"
                               : "1px solid rgba(15, 23, 42, 0.06)",
-                            boxShadow: /\b(?:HtmlView|ChannelFrame|ChatMockCard|DynamicIslandCard|EntityDeepDiveCard)\s*\(/.test(streamingAssistantText)
+                            boxShadow: /\b(?:HtmlView|ChannelFrame|ChatMockCard|DynamicIslandCard)\s*\(/.test(streamingAssistantText)
                               ? "none"
                               : "0 10px 30px rgba(15, 23, 42, 0.05)",
                             fontSize: 15.5,
@@ -2441,15 +2339,15 @@ function OpenUIWorkspace({
                             WebkitFontSmoothing: "antialiased",
                           }}
                         >
-                          <OpenUIResponseBody
-                            response={streamingAssistantText}
+                          {liveResponse && <OpenUIResponseBody
+                            response={liveResponse}
                             isStreaming={isRunning}
                             onReset={() => setLiveTargetId(null)}
                             onVisualReadyChange={setStreamingCardReady}
                             onAction={(ev) => {
                               void handleAction(ev);
                             }}
-                          />
+                          />}
                         </div>
                       </div>
                     </div>
