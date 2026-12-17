@@ -1,4 +1,4 @@
-import { openui } from "@/lib/openui";
+import type { OpenUIClient } from "@openuidev/server";
 import { executeGetWeather, getWeatherTool } from "@/lib/tools/get-weather";
 import { tool } from "ai";
 import { z } from "zod";
@@ -25,7 +25,19 @@ async function geocodeNominatim(
   }
 }
 
-export const appTools = {
+export const weatherTools = {
+  get_weather: tool({
+    description: getWeatherTool.description,
+    inputSchema: z.object({
+      location: z.string().trim().min(1).describe("City or place name, e.g. Berlin."),
+    }),
+    execute: ({ location }, { abortSignal }) =>
+      executeGetWeather(JSON.stringify({ location }), { signal: abortSignal }),
+  }),
+} as const;
+
+export const createAppTools = (openui: OpenUIClient) => ({
+  ...weatherTools,
   universal_lookup: tool({
     description:
       "All-in-one live search, multi-image enrichment (>= 5 distinct images), review/source evidence, and optional local geocoding tool across ALL domains (movie, place, product, trip, general, deep-dive). Always call this first when answering unscoped deep-dive questions ('tell me about X', 'full cast of X') OR scoped comparisons ('top 5 X', 'best Y').",
@@ -211,16 +223,6 @@ export const appTools = {
           ),
       };
     },
-  }),
-  get_weather: tool({
-    description: getWeatherTool.description,
-    inputSchema: z.object({
-      location: z.string().trim().min(1).describe("City or place name, e.g. Berlin."),
-    }),
-    execute: ({ location }, { abortSignal }) =>
-      executeGetWeather(JSON.stringify({ location }), {
-        signal: abortSignal,
-      }),
   }),
   search_reviews: tool({
     description:
@@ -453,6 +455,4 @@ export const appTools = {
     },
   }),
   ...openui.search.tools({ numResults: 8 }),
-} as const;
-
-export const appToolNames = new Set(Object.keys(appTools));
+} as const);

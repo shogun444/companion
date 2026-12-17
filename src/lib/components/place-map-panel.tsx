@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
+import { PlaceMapBasemap } from "@/lib/components/place-map-basemap";
 
 export interface MapPlaceReview {
   author: string;
@@ -169,7 +170,6 @@ export function PlaceMapPanel({
 }: PlaceMapPanelProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const isHoveredRef = useRef(false);
-  const isFocusedRef = useRef(false);
 
   const [size, setSize] = useState({ width: 520, height: 640 });
   const [sheetHiddenFor, setSheetHiddenFor] = useState<string | null>(null);
@@ -267,6 +267,7 @@ export function PlaceMapPanel({
     const el = containerRef.current;
     if (!el) return;
     const onWheel = (e: WheelEvent) => {
+      if (e.target instanceof Element && e.target.closest("[data-map-overlay], .maplibregl-ctrl-attrib")) return;
       e.preventDefault();
       e.stopPropagation();
       const delta = e.deltaY < 0 ? 0.65 : -0.65;
@@ -279,7 +280,7 @@ export function PlaceMapPanel({
   // Capture Ctrl+Enter / Ctrl+= / Ctrl+- when cursor is over the map OR map is focused so the page never zooms.
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (!isHoveredRef.current && !isFocusedRef.current) return;
+      if (!isHoveredRef.current && !containerRef.current?.contains(document.activeElement)) return;
       if ((e.ctrlKey || e.metaKey) && (e.key === "Enter" || e.key === "=" || e.key === "+")) {
         e.preventDefault();
         e.stopPropagation();
@@ -356,10 +357,10 @@ export function PlaceMapPanel({
           animateCameraTo({ lat: data.center.lat, lng: data.center.lng, zoom: 13 }, 460);
         }
         if (Array.isArray(data.markers)) {
-          const merged = data.markers.map((m) => {
-            const direct = preResolved.find((d) => d.name === m.name);
-            return direct ?? m;
-          });
+          const merged = [
+            ...preResolved,
+            ...data.markers.filter((marker) => !preResolved.some((direct) => direct.name === marker.name)),
+          ];
           setMarkers(merged);
         }
       } catch {
@@ -401,39 +402,35 @@ export function PlaceMapPanel({
     [activePlaceName, places, sheetHiddenFor],
   );
 
-  const effectiveTileZoom = Math.min(19, Math.max(8, Math.floor(zoom)));
-  const tileScale = Math.pow(2, zoom - effectiveTileZoom);
+  const [placePhoto, setPlacePhoto] = useState<{ query: string; imageUrl: string; pageUrl: string | null } | null>(null);
+  const photoQuery = activePlaceDetail && !safeHttp(activePlaceDetail.photoUrl)
+    ? [activePlaceDetail.name, location].filter(Boolean).join(" ")
+    : null;
+  useEffect(() => {
+    if (!photoQuery) return;
+    const controller = new AbortController();
+    void fetch("/api/place-photo?q=" + encodeURIComponent(photoQuery), { signal: controller.signal })
+      .then((response) => response.ok ? response.json() : null)
+      .then((photo) => {
+        const imageUrl = typeof photo?.imageUrl === "string" ? safeHttp(photo.imageUrl) : null;
+        if (!controller.signal.aborted && imageUrl) {
+          setPlacePhoto({ query: photoQuery, imageUrl, pageUrl: typeof photo?.pageUrl === "string" ? safeHttp(photo.pageUrl) : null });
+        }
+      })
+      .catch(() => {});
+    return () => controller.abort();
+  }, [photoQuery]);
+  const selectedPhoto = placePhoto?.query === photoQuery ? placePhoto : null;
+
+  function selectPlace(name: string) {
+    setSheetHiddenFor(null);
+    onSelectPlace?.(name);
+  }
+
   const worldCenterX = lngToWorldX(center.lng, zoom);
   const worldCenterY = latToWorldY(center.lat, zoom);
   const topLeftWorldX = worldCenterX - size.width / 2;
   const topLeftWorldY = worldCenterY - size.height / 2;
-
-  const tiles = useMemo(() => {
-    const n = Math.pow(2, effectiveTileZoom);
-    const renderTileSize = TILE_SIZE * tileScale;
-    const minTileX = Math.floor(topLeftWorldX / renderTileSize);
-    const maxTileX = Math.floor((topLeftWorldX + size.width) / renderTileSize);
-    const minTileY = Math.floor(topLeftWorldY / renderTileSize);
-    const maxTileY = Math.floor((topLeftWorldY + size.height) / renderTileSize);
-
-    const list: { key: string; url: string; fallbackUrl: string; left: number; top: number; size: number }[] = [];
-    for (let tx = minTileX; tx <= maxTileX; tx++) {
-      for (let ty = minTileY; ty <= maxTileY; ty++) {
-        if (ty < 0 || ty >= n) continue;
-        const wrappedX = ((tx % n) + n) % n;
-        list.push({
-          key: `${effectiveTileZoom}-${tx}-${ty}`,
-          // Free, keyless, zero-watermark Esri World Street Map + OSM automatic fallback
-          url: `https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/${effectiveTileZoom}/${ty}/${wrappedX}`,
-          fallbackUrl: `https://tile.openstreetmap.org/${effectiveTileZoom}/${wrappedX}/${ty}.png`,
-          left: tx * renderTileSize - topLeftWorldX,
-          top: ty * renderTileSize - topLeftWorldY,
-          size: renderTileSize,
-        });
-      }
-    }
-    return list;
-  }, [effectiveTileZoom, tileScale, topLeftWorldX, topLeftWorldY, size.width, size.height]);
 
   const worldToLatLng = (wx: number, wy: number, z: number): { lat: number; lng: number } | null => {
     const scale = TILE_SIZE * Math.pow(2, z);
@@ -444,7 +441,7 @@ export function PlaceMapPanel({
   };
 
   const onPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    if ((e.target as HTMLElement).closest("button")) return;
+    if ((e.target as HTMLElement).closest("button, a, [data-map-overlay], .maplibregl-ctrl-attrib")) return;
     stopAnimation();
     e.currentTarget.focus();
     e.currentTarget.setPointerCapture(e.pointerId);
@@ -524,12 +521,6 @@ export function PlaceMapPanel({
         onMouseLeave={() => {
           isHoveredRef.current = false;
         }}
-        onFocus={() => {
-          isFocusedRef.current = true;
-        }}
-        onBlur={() => {
-          isFocusedRef.current = false;
-        }}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
@@ -538,37 +529,14 @@ export function PlaceMapPanel({
           flex: 1,
           borderRadius: 24,
           overflow: "hidden",
-          background: "#e7f1ee",
+          background: "#29353e",
           boxShadow: "0 4px 24px rgba(0, 0, 0, 0.06)",
           cursor: "grab",
           userSelect: "none",
           outline: "none",
         }}
       >
-        {/* Free Keyless Pastel Map Tiles (Esri World Street + OSM Fallback) */}
-        <div style={{ position: "absolute", inset: 0, pointerEvents: "none" }}>
-          {tiles.map((tile) => (
-            <img
-              key={tile.key}
-              src={tile.url}
-              alt=""
-              draggable={false}
-              onError={(e) => {
-                const img = e.currentTarget;
-                if (img.dataset.fallbackApplied) return;
-                img.dataset.fallbackApplied = "1";
-                img.src = tile.fallbackUrl;
-              }}
-              style={{
-                position: "absolute",
-                left: tile.left,
-                top: tile.top,
-                width: tile.size,
-                height: tile.size,
-              }}
-            />
-          ))}
-        </div>
+        <PlaceMapBasemap camera={camera} />
 
         {/* Top-Center "Search this area" Pill */}
         <div
@@ -635,7 +603,7 @@ export function PlaceMapPanel({
           if (mx < -80 || my < -60 || mx > size.width + 80 || my > size.height + 60) {
             return null;
           }
-          const placeMeta = places[idx];
+          const placeMeta = places.find((place) => place.name === marker.name);
           const isSelected = activePlaceName === marker.name;
           const rating = toFiveScale(placeMeta?.rating);
           const emoji = getPlaceCategoryEmoji(placeMeta, location);
@@ -644,7 +612,7 @@ export function PlaceMapPanel({
             <button
               key={`${marker.name}-${idx}`}
               type="button"
-              onClick={() => onSelectPlace?.(marker.name)}
+              onClick={() => selectPlace(marker.name)}
               style={{
                 position: "absolute",
                 left: mx,
@@ -702,20 +670,43 @@ export function PlaceMapPanel({
           );
         })}
 
-        {/* Floating Left-Docked Place Detail Sheet (57% width, 60% height) */}
+        {!activePlaceDetail && places.length > 0 && (
+          <section className="oui-map-place-list" aria-label="Places on the map" data-map-overlay>
+            <h3>Places</h3>
+            <ul>
+              {places.map((place, index) => (
+                <li key={place.name + "-" + index}>
+                  <button type="button" aria-pressed={activePlaceName === place.name} onClick={() => selectPlace(place.name)}>
+                    <strong>{place.name}</strong>
+                    <span>
+                      {[
+                        place.rating !== undefined ? "★ " + toFiveScale(place.rating) : "",
+                        place.cuisine || place.tag,
+                        place.priceRange || place.ticketPriceRange,
+                      ].filter(Boolean).join(" · ") || place.address || "View details"}
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+
+        {/* Floating Left-Docked Place Detail Sheet */}
         {activePlaceDetail && (
           <div
             className="slide-panel-right"
+            data-map-overlay
             onPointerDown={(e) => e.stopPropagation()}
             style={{
               position: "absolute",
-              top: 12,
+              top: 56,
               left: 12,
               width: "57%",
-              minWidth: 260,
+              minWidth: "min(260px, calc(100% - 24px))",
               maxWidth: "calc(100% - 24px)",
               height: "60%",
-              maxHeight: "calc(100% - 24px)",
+              maxHeight: "calc(100% - 72px)",
               zIndex: 35,
               borderRadius: 20,
               background: "rgba(21, 24, 31, 0.96)",
@@ -764,7 +755,8 @@ export function PlaceMapPanel({
 
               <button
                 type="button"
-                aria-label="Close place details"
+                aria-label="Back to places"
+                title="Back to places"
                 onClick={() => setSheetHiddenFor(activePlaceDetail.name)}
                 style={{
                   width: 26,
@@ -849,7 +841,7 @@ export function PlaceMapPanel({
 
               <div style={{ width: "100%", height: 124, borderRadius: 14, overflow: "hidden", background: "#27272a", flexShrink: 0 }}>
                 <img
-                  src={safeHttp(activePlaceDetail.photoUrl) ?? MAP_THUMB_FALLBACK}
+                  src={safeHttp(activePlaceDetail.photoUrl) ?? selectedPhoto?.imageUrl ?? MAP_THUMB_FALLBACK}
                   alt={activePlaceDetail.name}
                   onError={(e) => {
                     const img = e.currentTarget;
@@ -860,6 +852,10 @@ export function PlaceMapPanel({
                   style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }}
                 />
               </div>
+
+              {selectedPhoto?.pageUrl && (
+                <a className="oui-map-photo-source" href={selectedPhoto.pageUrl} target="_blank" rel="noopener noreferrer">Photo source</a>
+              )}
 
               {activePlaceDetail.peopleLove && activePlaceDetail.peopleLove.length > 0 && (
                 <div style={{ display: "grid", gap: 6 }}>
@@ -1017,7 +1013,7 @@ export function PlaceMapPanel({
             zIndex: 20,
             display: "flex",
             flexDirection: "column",
-            background: "#ffffff",
+            background: "#21272c",
             borderRadius: 14,
             overflow: "hidden",
             boxShadow: "0 4px 16px rgba(0, 0, 0, 0.14)",
@@ -1032,9 +1028,9 @@ export function PlaceMapPanel({
               width: 36,
               height: 36,
               border: "none",
-              borderBottom: "1px solid #efefed",
-              background: "#ffffff",
-              color: "#111111",
+              borderBottom: "1px solid #41474d",
+              background: "#21272c",
+              color: "#f4f4f5",
               fontSize: 18,
               fontWeight: 600,
               cursor: "pointer",
@@ -1051,8 +1047,8 @@ export function PlaceMapPanel({
               width: 36,
               height: 36,
               border: "none",
-              background: "#ffffff",
-              color: "#111111",
+              background: "#21272c",
+              color: "#f4f4f5",
               fontSize: 18,
               fontWeight: 600,
               cursor: "pointer",
@@ -1062,22 +1058,7 @@ export function PlaceMapPanel({
           </button>
         </div>
 
-        {/* Attribution */}
-        <div
-          style={{
-            position: "absolute",
-            left: 12,
-            bottom: 8,
-            zIndex: 15,
-            fontSize: 10,
-            color: "#52525b",
-            background: "rgba(255, 255, 255, 0.8)",
-            padding: "2px 7px",
-            borderRadius: 6,
-          }}
-        >
-          © Esri · OpenStreetMap
-        </div>
+
       </div>
     </aside>
   );

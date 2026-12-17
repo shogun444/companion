@@ -1,11 +1,13 @@
 "use client";
 
 import Link from "next/link";
+import { useEffect, useState } from "react";
 import { ChannelFrame } from "@/lib/components/channel-frame";
 import { ChatMockCard } from "@/lib/components/chat-mock-card";
 import { DynamicIslandCard } from "@/lib/components/dynamic-island-card";
 import { EmailComposerCard } from "@/lib/components/email-composer-card";
 import { FullscreenHtmlView } from "@/lib/components/fullscreen-html-view";
+import { downloadPngDataUrl, loadSavedSnaps, type SavedSnap } from "@/lib/saved-snaps";
 import {
   ReviewRankCard,
   type RankedPlaceItem,
@@ -65,6 +67,18 @@ const SAMPLE_PLACES: RankedPlaceItem[] = [
 ];
 
 export default function GalleryPage() {
+  const [snapshots, setSnapshots] = useState<SavedSnap[]>([]);
+
+  useEffect(() => {
+    const load = () => setSnapshots(loadSavedSnaps());
+    const frame = requestAnimationFrame(load);
+    window.addEventListener("smart-inbox:snaps-updated", load);
+    return () => {
+      cancelAnimationFrame(frame);
+      window.removeEventListener("smart-inbox:snaps-updated", load);
+    };
+  }, []);
+
   return (
     <main
       style={{
@@ -108,6 +122,22 @@ export default function GalleryPage() {
             Back to Workspace
           </Link>
         </header>
+
+        {snapshots.length > 0 && (
+          <section className="oui-saved-snaps" aria-labelledby="saved-snaps-title">
+            <h2 id="saved-snaps-title" style={{ fontSize: 18, fontWeight: 700, margin: 0 }}>Saved Snaps</h2>
+            <ul>
+              {snapshots.map((snapshot) => (
+                <li key={snapshot.id}>
+                  <strong>{snapshot.subject || snapshot.sender}</strong>
+                  <button type="button" onClick={() => downloadPngDataUrl(snapshot.dataUrl, "openui-snapshot.png")}>
+                    Download PNG
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
 
         <section style={{ display: "grid", gap: 18 }}>
           <h2 style={{ fontSize: 18, fontWeight: 700, margin: 0 }}>
