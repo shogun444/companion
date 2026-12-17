@@ -1,4 +1,3 @@
-import { openui } from "@/lib/openui";
 import { NextRequest, NextResponse } from "next/server";
 
 async function fetchWikipediaImage(query: string, signal: AbortSignal): Promise<{ imageUrl: string | null; pageUrl: string | null }> {
@@ -38,38 +37,13 @@ async function fetchWikipediaImage(query: string, signal: AbortSignal): Promise<
 }
 
 export async function GET(req: NextRequest) {
-  const q = req.nextUrl.searchParams.get("q")?.trim();
+  const q = req.nextUrl.searchParams.get("q")?.trim().slice(0, 250);
   if (!q) {
     return NextResponse.json({ imageUrl: null, pageUrl: null }, { status: 400 });
   }
 
-  try {
-    const res = await openui.search.images(
-      { query: q, numResults: 2 },
-      { signal: req.signal },
-    );
-    const first = res.results?.find((r) => Boolean(r.imageUrl || r.thumbnailUrl));
-    if (first) {
-      return NextResponse.json(
-        {
-          imageUrl: first.imageUrl || first.thumbnailUrl || null,
-          pageUrl: first.pageUrl || null,
-        },
-        {
-          headers: {
-            "Cache-Control": "public, max-age=3600",
-          },
-        },
-      );
-    }
-  } catch {
-    // Fall through to Wikipedia image lookup for landmarks, places, animals, etc.
-  }
-
   const wiki = await fetchWikipediaImage(q, req.signal);
   return NextResponse.json(wiki, {
-    headers: {
-      "Cache-Control": "public, max-age=3600",
-    },
+    headers: { "Cache-Control": "public, max-age=3600" },
   });
 }

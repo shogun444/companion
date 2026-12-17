@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { localDemoOnly } from "@/lib/local-demo";
 
 interface GeocodePlaceInput {
   name: string;
@@ -36,6 +37,8 @@ async function queryNominatim(
 }
 
 export async function POST(req: NextRequest) {
+  const denied = localDemoOnly(req);
+  if (denied) return denied;
   let body: { location?: string; places?: GeocodePlaceInput[] } = {};
   try {
     body = await req.json();
@@ -94,9 +97,7 @@ export async function POST(req: NextRequest) {
       markers,
     },
     {
-      headers: {
-        "Cache-Control": "public, max-age=1800",
-      },
+      headers: { "Cache-Control": "no-store" },
     },
   );
 }

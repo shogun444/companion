@@ -348,6 +348,8 @@ const FullscreenHtmlViewComponent = defineComponent({
       : React.createElement("iframe", {
           title: renderProps.props.title ?? "Interactive App",
           srcDoc: renderProps.props.html,
+          sandbox: "",
+          referrerPolicy: "no-referrer",
           style: {
             width: "100%",
             height: resolvedHeight,

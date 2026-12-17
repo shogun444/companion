@@ -1,5 +1,6 @@
-import { NextResponse } from "next/server";
+import { type NextRequest, NextResponse } from "next/server";
 import zlib from "node:zlib";
+import { localDemoOnly } from "@/lib/local-demo";
 
 export const runtime = "nodejs";
 
@@ -253,7 +254,9 @@ function getImageDimensions(buf: Buffer, mime: string): { width?: number; height
   return {};
 }
 
-export async function POST(req: Request) {
+export async function POST(req: NextRequest) {
+  const denied = localDemoOnly(req);
+  if (denied) return denied;
   try {
     const formData = await req.formData();
     const file = formData.get("file");
