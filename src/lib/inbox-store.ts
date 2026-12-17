@@ -17,6 +17,7 @@ export interface ThreadTurn {
   role: "user" | "assistant";
   content: string;
   leadIn?: string;
+  lookupStatus?: string;
   timestamp: string;
   starred?: boolean;
   reactions?: Record<string, number>;

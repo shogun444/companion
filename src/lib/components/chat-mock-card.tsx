@@ -498,6 +498,8 @@ export function ChatMockCard({
         setToast("Saved PNG to Saved Snaps");
         window.setTimeout(() => setSnapDone(false), 1800);
       }
+    } catch (error) {
+      setToast(error instanceof Error ? error.message : "The snapshot could not be saved.");
     } finally {
       setSnapBusy(false);
     }

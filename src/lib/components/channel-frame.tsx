@@ -220,6 +220,7 @@ export function ChannelFrame({
   const cardRef = useRef<HTMLDivElement>(null);
   const [snapBusy, setSnapBusy] = useState(false);
   const [snapDone, setSnapDone] = useState(false);
+  const [snapError, setSnapError] = useState("");
 
   const safeChannel: ChannelType = channel in CHANNEL_THEMES ? channel : "gmail";
   const theme = CHANNEL_THEMES[safeChannel];
@@ -228,6 +229,7 @@ export function ChannelFrame({
   const handleSaveImage = async () => {
     if (!cardRef.current || snapBusy) return;
     setSnapBusy(true);
+    setSnapError("");
     try {
       const dataUrl = await snapElementToPng(cardRef.current, {
         channel: safeChannel,
@@ -237,13 +239,7 @@ export function ChannelFrame({
         snippet: incomingMessage || draftReply,
       });
       if (dataUrl) {
-        saveSnap({
-          channel: safeChannel,
-          sender,
-          handleOrEmail,
-          subject,
-          dataUrl,
-        });
+        saveSnap({ channel: safeChannel, sender, handleOrEmail, subject, dataUrl });
         const slug = sender
           .toLowerCase()
           .replace(/[^a-z0-9]+/g, "-")
@@ -260,6 +256,8 @@ export function ChannelFrame({
         setSnapDone(true);
         setTimeout(() => setSnapDone(false), 1800);
       }
+    } catch (error) {
+      setSnapError(error instanceof Error ? error.message : "The snapshot could not be saved.");
     } finally {
       setSnapBusy(false);
     }
@@ -349,6 +347,7 @@ export function ChannelFrame({
           >
             {snapBusy ? "Saving..." : snapDone ? "Saved PNG" : "Save PNG"}
           </button>
+          {snapError && <span role="alert" className="oui-snapshot-error">{snapError}</span>}
         </div>
       </header>
 

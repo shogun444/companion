@@ -1,4 +1,7 @@
+import type { ReactNode } from "react";
 import type { ModelOption } from "@openuidev/react-ui";
+
+export type CompanionModel = Omit<ModelOption, "logo"> & { logo?: { light: ReactNode; dark: ReactNode } };
 
 export const DEFAULT_MODEL = "google/gemini-4-hydrogen-free";
 
@@ -20,7 +23,7 @@ const logo = {
 
 // The app's model menu, a curated subset of https://www.openui.com/cloud/gateway/models.
 // `group` drives the dropdown sections, in this order.
-export const MODEL_OPTIONS: ModelOption[] = [
+export const MODEL_OPTIONS: CompanionModel[] = [
   {
     id: "google/gemini-4-hydrogen-free",
     name: "Gemini 4 Hydrogen",

@@ -181,7 +181,7 @@ export function saveSnap(
       window.localStorage.setItem(STORAGE_KEY, JSON.stringify(updated));
       window.dispatchEvent(new CustomEvent("smart-inbox:snaps-updated"));
     } catch {
-      // Ignore storage quota errors cleanly.
+      throw new Error("The browser could not save this snapshot.");
     }
   }
   return updated;

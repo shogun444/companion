@@ -14,11 +14,11 @@ import {
   type UIMessage,
 } from "ai";
 
-import { requiredEnv } from "@/lib/env";
 import { storeTurn } from "@/lib/history";
+import { localDemoOnly } from "@/lib/local-demo";
 import { resolveRequestedModel } from "@/lib/models";
-import { ownsThread } from "@/lib/openui";
-import { appTools } from "@/lib/tools";
+import { openui, ownsThread } from "@/lib/openui";
+import { createAppTools } from "@/lib/tools";
 
 // Merge generated spec promptOptions with Smart Inbox rules/examples so prompt updates take effect immediately.
 const { promptOptions: specPromptOptions, ...library } = librarySpec;
@@ -40,10 +40,14 @@ const promptOptions = {
 
 export const runtime = "nodejs";
 
-const apiKey = requiredEnv("THESYS_API_KEY");
-const openai = createOpenAI({ baseURL: "https://api.thesys.dev/v1", apiKey });
-
 export async function POST(req: Request) {
+  const denied = localDemoOnly(req);
+  if (denied) return denied;
+  const apiKey = process.env.THESYS_API_KEY;
+  if (!apiKey) {
+    return Response.json({ error: { message: "Set THESYS_API_KEY in the local server environment." } }, { status: 503 });
+  }
+  const openai = createOpenAI({ baseURL: "https://api.thesys.dev/v1", apiKey });
   const {
     messages,
     threadId,
@@ -81,7 +85,7 @@ export async function POST(req: Request) {
     model: openai.chat(model),
     system: generateSystemPrompt({ cloud: true, library, promptOptions }),
     messages: modelMessages,
-    tools: appTools,
+    tools: createAppTools(openui),
     stopWhen: stepCountIs(5),
     reasoning: "low",
     abortSignal: req.signal,

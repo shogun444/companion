@@ -1,4 +1,5 @@
 import { openui, userId } from "@/lib/openui";
+import { localDemoOnly } from "@/lib/local-demo";
 import { NextResponse } from "next/server";
 
 /**
@@ -7,15 +8,16 @@ import { NextResponse } from "next/server";
  * For multi-user apps, derive user_id from your server-side auth session
  * here — never from the request body.
  */
-export async function POST() {
+export async function POST(req: Request) {
+  const denied = localDemoOnly(req);
+  if (denied) return denied;
   try {
     const { token, expires_at } = await openui.createFrontendToken({ userId });
-    return NextResponse.json({ token, expires_at });
+    return NextResponse.json({ token, expires_at }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     // A missing THESYS_API_KEY has no status: let it surface as is.
     const status = (error as { status?: number }).status;
     if (status === undefined) throw error;
-    console.error("[frontend-token] mint failed:", status, (error as Error).message);
     return NextResponse.json({ error: { message: (error as Error).message } }, { status });
   }
 }
