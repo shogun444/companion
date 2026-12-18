@@ -72,6 +72,9 @@ const BILLER_BEFORE = /([\p{L}\p{N}.@_-]+)\s+(?:invoices?|receipts?|bills?)\b/u;
 const INVOICE_DEFINITION = /^(what|whats|what's)(\s+is|\s+are)?\s+(an?\s+)?(invoices?|receipts?|bills?)\b/;
 const TODAY = /\btoday\b/;
 const ARRIVAL = /\b(arrived|arrive|came\s+in|come\s+in|received|got)\b/;
+/** Trailing "and rank/organize/sort them …" or "by/in priority …" clause. */
+const RANKING_TAIL =
+  /\s+(?:(?:and|then)\s+)+(?:rank|organi[sz]e|sort|prioriti[sz]e|list|order)\b.*$|\s+(?:by|in)\s+(?:priority|prority|priorty|order of importance|importance|priority order)\b.*$|\s+that\s+needs?\s+(?:priority|attention)\b.*$/;
 const TOPIC =
   /\babout\s+(.+?)(?=\s+(?:from|today|since|in\s+my|this\s+week)\b|[?.!,;]*$)/;
 
@@ -105,7 +108,8 @@ export function gmailSearchQuery(text: string, now: Date = new Date()): GmailSea
   // "unread" counts as mail context ("unread from Stripe").
   const mailContext = hasMail || invoice || unread;
   if (mailContext) {
-    const m = TOPIC.exec(t);
+    // "emails about rent and rank them by priority": the ranking clause is not part of the topic.
+    const m = TOPIC.exec(t.replace(RANKING_TAIL, ""));
     if (m) {
       const words = m[1]
         .split(" ")

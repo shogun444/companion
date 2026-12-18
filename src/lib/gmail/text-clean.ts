@@ -85,3 +85,10 @@ export function cleanSnippet(text: string, max = 200): string {
   }
   return `${out.trimEnd()}…`;
 }
+
+/** Keeps the message text before a recognizable signature or quoted-reply header. */
+export function cleanActivitySnippet(text: string): string {
+  const marker = /(?:^|\s)Sent with Slashy\b|(?:^|\s)On (?:Mon|Tue|Wed|Thu|Fri|Sat|Sun)\b[^\n]{0,180}?\bwrote:/i;
+  const index = text.search(marker);
+  return cleanSnippet(index === -1 ? text : text.slice(0, index), 150);
+}

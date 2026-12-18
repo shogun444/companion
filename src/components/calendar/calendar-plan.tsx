@@ -27,7 +27,7 @@ import {
   type ReactNode,
 } from "react";
 import { ConfirmationPreview, ErrorState, LoadingSkeleton } from "@/components/kit";
-import { cardStyle, color, mutedText, pillButton, safeHttpUrl } from "@/components/kit/tokens";
+import { color, mutedText, pillButton, safeHttpUrl } from "@/components/kit/tokens";
 import {
   DEFAULT_TIMEZONE,
   MAX_EVENTS,
@@ -116,6 +116,8 @@ type EventResult = {
   id: string;
   htmlLink?: string;
   error?: string;
+  upstreamStatus?: number;
+  upstreamReason?: string;
 };
 
 const WEEKDAYS: Weekday[] = ["MO", "TU", "WE", "TH", "FR", "SA", "SU"];
@@ -174,6 +176,17 @@ const RESULT_ERROR_TEXT: Record<string, string> = {
   no_occurrence: "No date for this event falls before its end date.",
   not_attempted: "Not attempted because the Google session expired.",
 };
+
+function googleRecovery(reason?: string, status?: number) {
+  if (reason === "accessNotConfigured") return "Enable the Google Calendar API in the Google Cloud project used by this connector.";
+  if (reason === "insufficientPermissions") return "Grant Calendar access again, then retry.";
+  if (status === 401) return "Reconnect your Google account, then retry.";
+  if (status === 400) return "Google rejected the event data. Check its date, times and repeat settings.";
+  if (status === 404) return "Google could not find the primary calendar for this account.";
+  if (status === 429 || reason === "quotaExceeded" || reason === "rateLimitExceeded") return "Google Calendar hit a usage limit. Wait before retrying.";
+  if (status === 403) return "Google denied access. Check your Calendar grant or your organization’s access policy.";
+  return undefined;
+}
 
 // ---------- pure helpers ----------
 
@@ -347,16 +360,27 @@ function useReducedMotion(): boolean {
 // ---------- styles ----------
 
 const inputStyle: CSSProperties = {
-  border: `1px solid ${color.divider}`,
-  borderRadius: 8,
-  padding: "4px 8px",
-  fontSize: 13,
+  border: "none",
+  borderRadius: 10,
+  padding: "9px 10px",
+  font: "inherit",
+  fontSize: 14,
+  fontWeight: 400,
   background: "#fff",
   color: color.text,
   minWidth: 0,
 };
 
-const labelStyle: CSSProperties = { display: "grid", gap: 3, fontSize: 11.5, color: color.muted, fontWeight: 600 };
+const labelStyle: CSSProperties = { display: "grid", gap: 5, fontSize: 13, color: color.muted, fontWeight: 560, minWidth: 0 };
+
+function CalendarGlyph() {
+  return (
+    <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" aria-hidden="true">
+      <rect x="3" y="5" width="18" height="16" rx="2" />
+      <path d="M7 3v4m10-4v4M3 10h18" />
+    </svg>
+  );
+}
 
 const textButton: CSSProperties = {
   border: "none",
@@ -411,7 +435,7 @@ export function CalendarPlan({ events, timezone }: CalendarPlanProps) {
   const [plan, setPlan] = useState(() => ({ sourceKey: propsKey, drafts: toDrafts(events), edited: false }));
   const [openId, setOpenId] = useState<string | null>(null);
   const [confirming, setConfirming] = useState(false);
-  const [conflicts, setConflicts] = useState<{ key: string; value: Conflict[] | null } | null>(null);
+  const [conflicts, setConflicts] = useState<{ key: string; value: Conflict[] | null; recovery?: string; grant?: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
   const [requestError, setRequestError] = useState<string | null>(null);
   const [sent, setSent] = useState<PlanEvent[] | null>(null);
@@ -478,11 +502,16 @@ export function CalendarPlan({ events, timezone }: CalendarPlanProps) {
       })
         .then(async (res) => {
           const body = (await res.json().catch(() => null)) as
-            | { conflicts?: unknown; conflictsChecked?: unknown }
+            | { conflicts?: unknown; conflictsChecked?: unknown; upstreamStatus?: number; upstreamReason?: string; error?: { code?: string; message?: string } }
             | null;
           if (controller.signal.aborted) return;
           const checked = res.ok && body?.conflictsChecked !== false && Array.isArray(body?.conflicts);
-          setConflicts({ key: conflictKey, value: checked ? (body!.conflicts as Conflict[]) : null });
+          setConflicts({
+            key: conflictKey,
+            value: checked ? (body!.conflicts as Conflict[]) : null,
+            recovery: checked ? undefined : googleRecovery(body?.upstreamReason, body?.upstreamStatus ?? (res.ok ? undefined : res.status)),
+            grant: body?.upstreamReason === "insufficientPermissions" || body?.error?.code === "calendar_not_granted",
+          });
         })
         .catch((err) => {
           if (!isAbort(err) && !controller.signal.aborted) setConflicts({ key: conflictKey, value: null });
@@ -500,6 +529,10 @@ export function CalendarPlan({ events, timezone }: CalendarPlanProps) {
   const locked = sent !== null;
   const editable = !readOnly && !locked && !busy && !confirming;
   const conflictsFresh = conflicts && conflicts.key === conflictKey ? conflicts.value : undefined;
+  const eventResults = Object.values(results);
+  const needsCalendarGrant = st.kind === "ok" && ((conflictsFresh === null && conflicts?.grant) ||
+    eventResults.some((result) => result.upstreamReason === "insufficientPermissions"));
+  const needsReconnect = eventResults.some((result) => result.error === "unauthorized");
   const warnings = new Map<string, Conflict[]>();
   for (const c of conflictsFresh ?? []) {
     warnings.set(c.eventKey, [...(warnings.get(c.eventKey) ?? []), c]);
@@ -554,7 +587,7 @@ export function CalendarPlan({ events, timezone }: CalendarPlanProps) {
           end: "",
           notes: "",
           reminderMinutes: null,
-          recurrence: "weekly",
+          recurrence: "once",
           intervalDays: 3,
           kind: "",
           assumption: "",
@@ -615,13 +648,16 @@ export function CalendarPlan({ events, timezone }: CalendarPlanProps) {
 
   return (
     <div style={{ display: "grid", gap: 12 }}>
-      <section style={{ ...cardStyle, display: "grid", gap: 12 }} aria-label="Calendar plan">
-        <div style={{ ...mutedText, display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-          <span style={{ fontSize: 14, fontWeight: 650, color: color.text, marginRight: 6 }}>Calendar plan</span>
+      <section className="oui-calendar-plan" aria-label="Calendar plan">
+        <header className="oui-calendar-header">
+          <span className="oui-calendar-header-icon"><CalendarGlyph /></span>
+          <div>
+          <div className="oui-calendar-title-row">
+          <h3>Calendar plan</h3>
           <span>{tz}</span>
           {editable && !tzOpen && (
             <button type="button" style={textButton} onClick={() => setTzOpen(true)} aria-label="Change timezone">
-              change
+              Change
             </button>
           )}
           {editable && tzOpen && (
@@ -643,9 +679,10 @@ export function CalendarPlan({ events, timezone }: CalendarPlanProps) {
               ))}
             </select>
           )}
-          <span aria-hidden="true">·</span>
-          <span>All suggested times are editable.</span>
-        </div>
+          </div>
+          {editable && <p>All suggested times are editable.</p>}
+          </div>
+        </header>
 
         {st.kind === "connect" && (
           <InlineCta
@@ -657,7 +694,7 @@ export function CalendarPlan({ events, timezone }: CalendarPlanProps) {
         {st.kind === "grant" && (
           <InlineCta
             text="Calendar access is needed to check conflicts and create these events."
-            label="Add Calendar access"
+            label="Grant Calendar access"
             href="/api/gmail/auth/start?mode=calendar"
           />
         )}
@@ -669,16 +706,22 @@ export function CalendarPlan({ events, timezone }: CalendarPlanProps) {
           />
         )}
         {conflictsFresh === null && (
-          <div role="status" style={{ ...mutedText, color: color.warning }}>
-            Couldn&apos;t check your calendar for conflicts.
+          <div role="status" className="oui-calendar-warning">
+            Conflicts were not checked. {conflicts?.recovery ?? "Check your calendar before adding these events."}
           </div>
+        )}
+        {needsCalendarGrant && (
+          <InlineCta text="Google needs you to reauthorize Calendar access." label="Grant Calendar access" href="/api/gmail/auth/start?mode=calendar" />
+        )}
+        {needsReconnect && (
+          <InlineCta text="Your Google session expired." label="Reconnect Google" href="/connectors" />
         )}
 
         {rows.length === 0 && <div style={mutedText}>No events yet.</div>}
 
         {groups.map((g) => (
-          <div key={g.id} style={{ display: "grid", gap: 2 }}>
-            <div style={{ fontSize: 12, fontWeight: 700, color: color.muted }}>{g.label}</div>
+          <section key={g.id} className="oui-calendar-day" aria-label={g.label}>
+            <h4><CalendarGlyph />{g.label}</h4>
             {g.items.map(({ row }) => (
               <PlanLine
                 key={row.draft.id}
@@ -693,11 +736,12 @@ export function CalendarPlan({ events, timezone }: CalendarPlanProps) {
                 onRemove={() => remove(row.draft.id)}
               />
             ))}
-          </div>
+          </section>
         ))}
 
-        {editable && (
-          <div>
+        {(editable || (ok && !locked && !confirming)) && (
+          <div className="oui-calendar-actions">
+            {editable && (
             <button
               type="button"
               onClick={addRow}
@@ -706,12 +750,8 @@ export function CalendarPlan({ events, timezone }: CalendarPlanProps) {
             >
               + Add event
             </button>
-          </div>
-        )}
-
-        {ok && !locked && !confirming && (
-          <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", justifyContent: "flex-end" }}>
-            {blockedReason && <span style={{ ...mutedText, marginRight: "auto" }}>{blockedReason}</span>}
+            )}
+            {ok && !locked && !confirming && (
             <button
               type="button"
               disabled={!!blockedReason}
@@ -719,10 +759,13 @@ export function CalendarPlan({ events, timezone }: CalendarPlanProps) {
                 setOpenId(null);
                 setConfirming(true);
               }}
-              style={{ ...pillButton(true), opacity: blockedReason ? 0.55 : 1, cursor: blockedReason ? "default" : "pointer" }}
+              className="oui-calendar-submit"
             >
+              <CalendarGlyph />
               Add to Google Calendar
             </button>
+            )}
+            {blockedReason && <span className="oui-calendar-action-note" style={mutedText}>{blockedReason}</span>}
           </div>
         )}
 
@@ -746,6 +789,20 @@ export function CalendarPlan({ events, timezone }: CalendarPlanProps) {
                 >
                   {busy ? "Retrying…" : `Retry failed (${failedEvents.length})`}
                 </button>
+                {created === 0 && existed === 0 && (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    style={{ ...textButton, marginInlineStart: 10 }}
+                    onClick={() => {
+                      setSent(null);
+                      setResults({});
+                      setRequestError(null);
+                    }}
+                  >
+                    Edit plan
+                  </button>
+                )}
               </div>
             )}
           </div>
@@ -888,18 +945,17 @@ function PlanLine({
   if (result?.status === "failed") {
     tags.push(
       <span key="res" style={{ ...tag("danger"), whiteSpace: "normal" }}>
-        Failed: {RESULT_ERROR_TEXT[result.error ?? ""] ?? "Couldn't create this event."}
+        Failed{result.upstreamStatus ? ` (Google HTTP ${result.upstreamStatus})` : ""}: {googleRecovery(result.upstreamReason, result.upstreamStatus) ?? RESULT_ERROR_TEXT[result.error ?? ""] ?? "Couldn't create this event."}
       </span>,
     );
   }
 
   return (
-    <div style={{ padding: "4px 0", borderTop: `1px solid ${open ? color.divider : "transparent"}` }}>
-      <div style={{ display: "flex", alignItems: "baseline", gap: 8, flexWrap: "wrap", minWidth: 0 }}>
+    <div className="oui-calendar-event">
+      <div className="oui-calendar-event-line">
         <span
           style={{
-            minWidth: 64,
-            fontSize: 13,
+            fontSize: 15,
             fontVariantNumeric: "tabular-nums",
             color: info ? color.muted : color.text,
             fontWeight: 600,
@@ -908,7 +964,7 @@ function PlanLine({
           {info ? "—" : event?.start ? formatPlanTime(event.start) : ""}
         </span>
         {needsTime && (
-          <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+          <span className="oui-calendar-time-needed">
             <span style={tag("warning")}>Time needed</span>
             {editable && (
               <input
@@ -923,11 +979,10 @@ function PlanLine({
         )}
         <span
           style={{
-            fontSize: 13.5,
+            fontSize: 15,
             color: info ? color.muted : color.text,
             fontWeight: info ? 500 : 600,
             overflowWrap: "anywhere",
-            flex: "1 1 160px",
             minWidth: 0,
           }}
         >
@@ -946,7 +1001,7 @@ function PlanLine({
       </div>
 
       {(event?.notes || event?.assumption) && (
-        <div style={{ ...mutedText, fontSize: 12, paddingLeft: 72, overflowWrap: "anywhere" }}>
+        <div className="oui-calendar-event-note">
           {event.notes}
           {event.notes && event.assumption ? " · " : ""}
           {event.assumption && <em>{event.assumption}</em>}
@@ -954,7 +1009,7 @@ function PlanLine({
       )}
 
       {warnings.length > 0 && (
-        <div style={{ display: "grid", gap: 1, paddingLeft: 72 }}>
+        <div className="oui-calendar-event-note">
           {warnings.slice(0, MAX_WARNINGS_PER_ROW).map((w, i) => {
             const href = safeHttpUrl(w.conflictsWith.htmlLink);
             const name = w.conflictsWith.summary || "a busy time";
@@ -1022,11 +1077,12 @@ function EditPanel({
   ).sort((a, b) => a - b);
 
   return (
-    <div style={{ display: "grid", gap: 10, padding: "10px 0 8px 72px" }}>
+    <div className="oui-calendar-editor">
       <label style={labelStyle}>
         Title
         <input
           value={d.title}
+          autoFocus
           maxLength={MAX_TITLE_LENGTH}
           placeholder="Event title"
           onChange={(e) => onChange({ title: e.target.value })}
@@ -1034,7 +1090,7 @@ function EditPanel({
         />
       </label>
 
-      <div style={{ display: "flex", gap: 10, alignItems: "end", flexWrap: "wrap" }}>
+      <div className="oui-calendar-fields">
         <label style={labelStyle}>
           Start
           <input
@@ -1085,7 +1141,7 @@ function EditPanel({
         </label>
       </div>
 
-      <div style={{ display: "flex", gap: 10, alignItems: "end", flexWrap: "wrap" }}>
+      <div className="oui-calendar-fields">
         <label style={labelStyle}>
           Repeat
           <select

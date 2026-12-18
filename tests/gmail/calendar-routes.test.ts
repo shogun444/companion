@@ -8,7 +8,7 @@ import { CALENDAR_SCOPE } from "../../src/lib/gmail/oauth-checks.ts";
 import { applyCookies, requestCookieJar } from "../../src/lib/gmail/oauth-flow.ts";
 import { writeAccess, writeSession, type CookieJar, type RefreshFn } from "../../src/lib/gmail/session-core.ts";
 import type { GmailSession } from "../../src/lib/gmail/types.ts";
-import { ensureAppSession } from "../../src/lib/session/app-session.ts";
+import { APP_COOKIE, ensureAppSession } from "../../src/lib/session/app-session.ts";
 import {
   handleCalendarStatus,
   handleConflicts,
@@ -119,6 +119,64 @@ const EVENTS = [
   { title: "Code", days: ["Tuesday"], start: "4 PM", end: "8 PM" },
 ];
 const PLAN_KEY = "msg-123";
+
+const OUTING = {
+  title: "Christmas Outing Day with Sister",
+  date: "2026-12-25",
+  start: "14:00",
+  end: "15:00",
+  recurrence: "once",
+};
+
+test("the reported one-time outing reaches Google as a one-hour event on the primary calendar", async () => {
+  const stub = calendarStub();
+  const req = post("/api/calendar/events", { planKey: PLAN_KEY, events: [OUTING], timezone: "Asia/Kolkata" });
+  const { body } = await run(handleCreateEvents, req, stub.fetchImpl);
+  assert.equal(body.created, 1);
+  const call = stub.calls[0];
+  assert.match(call.url.pathname, /\/calendars\/primary\/events$/);
+  assert.equal(call.method, "POST");
+  assert.equal(call.body?.summary, OUTING.title);
+  assert.deepEqual(call.body?.start, { dateTime: "2026-12-25T14:00:00", timeZone: "Asia/Kolkata" });
+  assert.deepEqual(call.body?.end, { dateTime: "2026-12-25T15:00:00", timeZone: "Asia/Kolkata" });
+  assert.match(String(call.body?.id), /^[a-v0-9]{5,1024}$/);
+});
+
+test("Calendar routes retain only safe Google error details and keep conflict uncertainty", async () => {
+  const google: typeof fetch = async (_url, init) => Response.json({
+    error: {
+      message: "private upstream diagnostic",
+      errors: [{ reason: init?.method === "POST" ? "forbidden" : "accessNotConfigured" }],
+      details: init?.method === "POST" ? [{ reason: "ACCESS_TOKEN_SCOPE_INSUFFICIENT" }] : [],
+    },
+  }, { status: 403 });
+  const plan = { planKey: PLAN_KEY, events: [OUTING], timezone: "Asia/Kolkata" };
+  const create = await run(handleCreateEvents, post("/api/calendar/events", plan), google);
+  const [item] = create.body.results as Record<string, unknown>[];
+  assert.equal(item.status, "failed");
+  assert.equal(item.upstreamStatus, 403);
+  assert.equal(item.upstreamReason, "insufficientPermissions");
+  assert.doesNotMatch(create.text, /private upstream diagnostic/);
+  const conflicts = await run(handleConflicts, post("/api/calendar/conflicts", plan), google);
+  assert.equal(conflicts.body.conflictsChecked, false);
+  assert.equal(conflicts.body.upstreamStatus, 403);
+  assert.equal(conflicts.body.upstreamReason, "accessNotConfigured");
+  assert.doesNotMatch(conflicts.text, /private upstream diagnostic/);
+});
+
+test("another app session cannot replay the Calendar connector cookies", async () => {
+  const original = cookies().split("; ");
+  const secondApp = cookies().split("; ").find((cookie) => cookie.startsWith(`${APP_COOKIE}=`));
+  assert.ok(secondApp);
+  assert.notEqual(secondApp, original.find((cookie) => cookie.startsWith(`${APP_COOKIE}=`)));
+  const cookie = [secondApp, ...original.filter((entry) => !entry.startsWith(`${APP_COOKIE}=`))].join("; ");
+  const plan = { planKey: PLAN_KEY, events: [OUTING], timezone: "Asia/Kolkata" };
+  const noFetch: typeof fetch = async () => assert.fail("a different app session must never reach Google");
+  const status = new Request(`${ORIGIN}/api/calendar/status`, { headers: { cookie } });
+  assert.deepEqual((await run(handleCalendarStatus, status, noFetch)).body, { connected: false, calendar: false });
+  assert.equal((await run(handleConflicts, post("/api/calendar/conflicts", plan, { cookie }), noFetch)).res.status, 401);
+  assert.equal((await run(handleCreateEvents, post("/api/calendar/events", plan, { cookie }), noFetch)).res.status, 401);
+});
 
 test("create → created with links; repeat → 409 → exists with link", async () => {
   const stub = calendarStub();

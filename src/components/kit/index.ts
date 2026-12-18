@@ -34,3 +34,20 @@ export { DrawerIconButton, SourceDrawerShell, useNarrowViewport } from "./source
 export type { SourceDrawerNav, SourceDrawerShellProps } from "./source-drawer-shell";
 export { formatTick, heatmapLevel, linearScale, niceStep, niceTicks, truncateLabel } from "./chart-math";
 export type { NiceTicks } from "./chart-math";
+export { ConfirmActionModal } from "./confirm-modal";
+export type { ConfirmActionModalProps } from "./confirm-modal";
+export {
+  SettingsBadge,
+  SettingsCard,
+  SettingsExternalLink,
+  SettingsKeyValueRow,
+  SettingsRow,
+  SettingsSection,
+  settingsButtonStyle,
+  settingsCardSurfaceStyle,
+} from "./settings-list";
+export type {
+  SettingsBadgeProps,
+  SettingsBadgeTone,
+  SettingsButtonVariant,
+} from "./settings-list";

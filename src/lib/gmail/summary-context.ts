@@ -190,6 +190,8 @@ export interface DigestMeta {
   sinceLabel?: string;
   /** True when an older page exists. */
   hasOlder: boolean;
+  /** Rank every message by priority, most important first (Requirement 18.4). */
+  priority?: boolean;
 }
 
 function plural(n: number, one: string, many: string): string {
@@ -223,6 +225,7 @@ export function digestHeading(meta: DigestMeta): string {
       heading = `Your ${n} latest inbox ${plural(n, "message", "messages")}`;
       break;
   }
+  if (meta.priority) heading += " · ranked by priority";
   if (meta.fallback) heading += " · history unavailable, showing latest";
   return heading;
 }
@@ -325,7 +328,9 @@ export function buildDigestContext(messages: MessageDetail[], meta: DigestMeta):
     `- frame = ${frameHead} [overview, top, rest]) — the status argument MUST be null and the heading MUST stay exactly ${heading}.`,
     `- overview = Text("<one short sentence describing the batch>", "sm") — one line only.`,
     "- top: include ONLY when at least one message is a security notice, has an explicit deadline or date-bound request, or is a direct personal request addressed to the user. Pick AT MOST ONE such message: top = List([t1], \"none\") with t1 = ListItem(subject, \"<sender name> · Most important: <one-line reason citing the email's own words>\", null, [Row([Badge(\"Most important\", \"warning\"), ...], 6)]). Otherwise omit top from the frame children.",
-    `- rest = List([...], "none") with one ListItem(subject, "<sender name> · <one short sentence>") for every other message, in the same order as the blocks. Every message appears exactly once across top and rest.`,
+    meta.priority
+      ? `- rest = List([...], "none") with one ListItem(subject, "<sender name> · <one short sentence>") for every other message, RANKED BY PRIORITY (most important first): security notices, then explicit deadlines or date-bound requests, then direct personal requests, then other personal mail, then "Bulk: yes" messages last; keep block order within a tier. Every message appears exactly once across top and rest.`
+      : `- rest = List([...], "none") with one ListItem(subject, "<sender name> · <one short sentence>") for every other message, in the same order as the blocks. Every message appears exactly once across top and rest.`,
     `- Badges only for facts stated in the email: Badge("Security", "danger"), Badge("Deadline", "danger"), Badge("Action requested", "warning"), passed as children = [Row([...], 6)]. Otherwise omit marker and children.`,
     "- Messages marked \"Bulk: yes\" (newsletters, promotions, social) never get Most important, Action requested, or any needs-reply wording unless they are security notices.",
     "- Do NOT use Link, Image, HtmlView, Markdown, NextSteps, DecisionCard, or any URL.",

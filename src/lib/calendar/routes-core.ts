@@ -274,7 +274,7 @@ export async function handleConflicts(
     }
     // The plan is still usable; the client shows that conflicts were not checked.
     return json(
-      { timezone, today, occurrences, conflicts: [], conflictsChecked: false, reason: listed.code },
+      { timezone, today, occurrences, conflicts: [], conflictsChecked: false, reason: listed.code, upstreamStatus: listed.upstreamStatus, upstreamReason: listed.upstreamReason },
       200,
     );
   }
@@ -295,6 +295,8 @@ export type EventResult = {
   status: InsertResult["status"];
   id: string;
   htmlLink?: string;
+  upstreamStatus?: InsertResult["upstreamStatus"];
+  upstreamReason?: InsertResult["upstreamReason"];
   error?: InsertResult["error"] | "no_occurrence" | "not_attempted";
 };
 
@@ -342,6 +344,8 @@ export async function handleCreateEvents(
     const result: EventResult = { key: event.key, status: r.status, id: r.id };
     if (r.htmlLink) result.htmlLink = r.htmlLink;
     if (r.error) result.error = r.error;
+    if (r.upstreamStatus !== undefined) result.upstreamStatus = r.upstreamStatus;
+    if (r.upstreamReason) result.upstreamReason = r.upstreamReason;
     results.push(result);
     if (r.error === "unauthorized") {
       markExpired(jar, auth);

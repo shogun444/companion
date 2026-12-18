@@ -23,6 +23,8 @@ export interface GmailSendPreview {
 
 export interface GmailSendModalProps {
   preview: GmailSendPreview | null;
+  richDraft?: { subject: string; intro: string };
+  onEditRichDraft?: (edit: { subject?: string; intro?: string }) => void;
   canSend: boolean;
   busy: boolean;
   error: string | null;
@@ -42,6 +44,8 @@ const backdropStyle: CSSProperties = {
   inset: 0,
   zIndex: 1000,
   background: "rgba(17, 17, 17, 0.28)",
+  backdropFilter: "blur(6px)",
+  WebkitBackdropFilter: "blur(6px)",
   display: "grid",
   placeItems: "center",
   padding: 16,
@@ -83,7 +87,7 @@ function buttonStyle(primary: boolean, disabled: boolean): CSSProperties {
   };
 }
 
-export function GmailSendModal({ preview, canSend, busy, error, block, onConfirm, onCancel }: GmailSendModalProps) {
+export function GmailSendModal({ preview, richDraft, onEditRichDraft, canSend, busy, error, block, onConfirm, onCancel }: GmailSendModalProps) {
   const titleId = useId();
   const dialogRef = useRef<HTMLDivElement>(null);
   const cancelRef = useRef<HTMLButtonElement>(null);
@@ -151,16 +155,18 @@ export function GmailSendModal({ preview, canSend, busy, error, block, onConfirm
     ["To", preview.to.join(", ")],
   ];
   if (preview.cc && preview.cc.length > 0) rows.push(["Cc", preview.cc.join(", ")]);
-  rows.push(["Subject", preview.subject || "(no subject)"]);
+  if (!richDraft) rows.push(["Subject", preview.subject || "(no subject)"]);
+  const sendDisabled = busy || Boolean(richDraft && !preview.subject);
 
   return (
     <div
+      className="oui-fade-in"
       style={backdropStyle}
       onMouseDown={(event) => {
         if (event.target === event.currentTarget && !busy) onCancel();
       }}
     >
-      <div ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby={titleId} style={cardStyle}>
+      <div ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby={titleId} className="oui-modal-pop" style={cardStyle}>
         <h2 id={titleId} style={{ margin: 0, fontSize: 16, fontWeight: 700, letterSpacing: "-0.01em" }}>
           {isExport ? "Email these results to yourself?" : "Send this email?"}
         </h2>
@@ -182,6 +188,19 @@ export function GmailSendModal({ preview, canSend, busy, error, block, onConfirm
             </div>
           ))}
         </dl>
+
+        {richDraft && (
+          <div className="oui-rich-draft-fields">
+            <label>
+              Subject
+              <input value={richDraft.subject} maxLength={150} required disabled={busy} onChange={(event) => onEditRichDraft?.({ subject: event.target.value })} />
+            </label>
+            <label>
+              Intro (optional)
+              <textarea value={richDraft.intro} maxLength={2000} rows={2} disabled={busy} onChange={(event) => onEditRichDraft?.({ intro: event.target.value })} />
+            </label>
+          </div>
+        )}
 
         {hasHtml && (
           <div style={{ display: "flex", gap: 6 }} role="group" aria-label="Preview format">
@@ -255,27 +274,28 @@ export function GmailSendModal({ preview, canSend, busy, error, block, onConfirm
 
         <div style={{ display: "flex", justifyContent: "flex-end", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
           {busy && <ActionStatus state="working" label="Sending…" />}
-          <button ref={cancelRef} type="button" disabled={busy} style={buttonStyle(false, busy)} onClick={onCancel}>
+          <button ref={cancelRef} type="button" disabled={busy} className="oui-pill-btn oui-press" style={buttonStyle(false, busy)} onClick={onCancel}>
             Cancel
           </button>
           {canSend ? (
             <button
               type="button"
-              disabled={busy}
+              disabled={sendDisabled}
               aria-busy={busy}
-              style={buttonStyle(true, busy)}
+              className="oui-press"
+              style={buttonStyle(true, sendDisabled)}
               onClick={() => {
-                if (!busy) onConfirm();
+                if (!sendDisabled) onConfirm();
               }}
             >
               {isExport ? "Send to myself" : block?.code === "error" ? "Try again" : "Send"}
             </button>
           ) : block?.action?.href ? (
-            <a href={block.action.href} style={buttonStyle(true, false)}>
+            <a href={block.action.href} className="oui-press" style={buttonStyle(true, false)}>
               {block.action.label}
             </a>
           ) : (
-            <a href={ALLOW_SENDING_URL} style={buttonStyle(true, false)}>
+            <a href={ALLOW_SENDING_URL} className="oui-press" style={buttonStyle(true, false)}>
               Allow sending
             </a>
           )}

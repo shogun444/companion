@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import { useRouter } from "next/navigation";
 import React, {
   Component,
   useCallback,
@@ -47,6 +47,7 @@ import {
   type SendBlock,
 } from "@/lib/gmail/draft-session";
 import {
+  EMAIL_RESULTS_RE,
   findComposerProps,
   hasComposer,
   hasResultsTurn,
@@ -55,6 +56,7 @@ import {
   routeSendIntent,
   sendOpenDecision,
 } from "@/lib/gmail/send-flow";
+import type { PrDetail } from "@/lib/github/mappers";
 import {
   DraftTurnContext,
   markDraftSentInStore,
@@ -63,16 +65,18 @@ import {
 } from "@/lib/gmail/status-store";
 import { GithubPrDrawer, type GithubPrTarget } from "@/components/github/github-pr-drawer";
 import { buildDraftProgram, buildReplyContext } from "@/lib/gmail/draft-builder";
-import { detectGmailIntent } from "@/lib/gmail/gmail-intent";
+import { detectGmailIntent, digestRequestFor } from "@/lib/gmail/gmail-intent";
 import { gmailSearchQuery } from "@/lib/gmail/gmail-search";
 import { buildGmailSearchProgram } from "@/lib/gmail/gmail-search-program";
+import { createSubmitGuard } from "@/lib/submit-guard";
 import type { DigestRequest, DigestResult } from "@/hooks/use-gmail";
 import {
   buildDigestContext,
   messageSources,
   type GmailSource,
 } from "@/lib/gmail/summary-context";
-import type { MessageDetail, ThreadDetail } from "@/lib/gmail/types";
+import type { MessageDetail, MessageSummary, ThreadDetail } from "@/lib/gmail/types";
+import { cleanActivitySnippet, cleanSnippet } from "@/lib/gmail/text-clean";
 import type { ChannelType } from "@/lib/components/channel-frame";
 import {
   PlaceMapPanel,
@@ -81,9 +85,12 @@ import {
 import {
   addInboxItem,
   appendThreadTurn,
+  ASSISTANT_ITEM_ID,
   loadInboxItems,
   markItemArchived,
+  markItemUnarchived,
   itemSource,
+  saveInboxItems,
   markDraftTurnSent,
   markItemSent,
   markTurnDraftSent,
@@ -95,13 +102,25 @@ import {
   type ThreadAttachment,
   type ThreadTurn,
 } from "@/lib/inbox-store";
+import {
+  CURATED_SAMPLE_IDS,
+  runSidebarCleanupOnce,
+  SIDEBAR_CLEANUP_TITLES,
+} from "@/lib/sidebar-cleanup";
 import { FormattedProseMarkdown } from "@/components/formatted-prose-markdown";
 import { LookupStatus } from "@/components/lookup-status";
+import { ChatMessage, TypingIndicator } from "@/components/chat-message";
+import { messageBodyMaxWidth, messageLayout } from "@/lib/message-layout";
 import { DemoShowcaseGallery } from "@/components/demo-showcase-gallery";
 import { HalftoneWinterDither } from "@/components/halftone-winter-dither";
 import { HeroMascot } from "@/components/hero-mascot";
 import { InlineComposer } from "@/components/inline-composer";
-import { OpenUISantaLogo } from "@/components/openui-santa-logo";
+import { SearchWorkspaceModal } from "@/components/search-workspace-modal";
+import {
+  useSidebarOpen,
+  WorkspaceSidebar,
+  type SidebarFilter,
+} from "@/components/workspace-sidebar";
 import { library } from "@/lib/library";
 import { documentContextFor, type PendingDoc } from "@/lib/documents/chat-context";
 import { addDoc, docsReady, isHydrated as isDocsHydrated, removeChat } from "@/lib/documents/doc-store";
@@ -130,8 +149,6 @@ import {
   vercelAIAdapter,
   vercelAIMessageFormat,
 } from "@openuidev/react-ui";
-
-type SidebarFilter = "all" | "starred";
 
 /** Metadata attached to the assistant turn of one run. Never holds email bodies. */
 interface AssistantTurnMeta {
@@ -170,9 +187,24 @@ const AUTOMATED_LABEL: Record<AutomatedReason, string> = {
 type PendingSend = {
   preview: GmailSendPreview;
   idempotencyKey: string;
+  richDraft?: {
+    subject: string;
+    intro: string;
+    render: (subject: string, intro: string) => { subject: string; text: string; html: string };
+  };
   draft?: { draftId: string; turnId: string; origin: "host" | "generated"; threadId?: string; messageId?: string };
   /** Reason sending is unavailable, shown in the modal. */
   block?: SendBlock | null;
+};
+
+/** Keeps a not-yet-ready streaming result mounted (so it can parse) but out of view. */
+const HIDDEN_HOST_STYLE: React.CSSProperties = {
+  position: "absolute",
+  width: 0,
+  height: 0,
+  overflow: "hidden",
+  opacity: 0,
+  pointerEvents: "none",
 };
 
 function newUuid(): string {
@@ -233,7 +265,7 @@ function fromLine(from: { name?: string; email?: string } | undefined): string {
 
 /** First string argument of the latest DecisionCard/ReviewRankCard call (its title). */
 function exportTitle(program: string): string | null {
-  const m = /\b(?:DecisionCard|ReviewRankCard)\s*\(\s*("(?:[^"\\]|\\.)*")/.exec(program);
+  const m = /\b(?:DecisionCard|ReviewRankCard|EntityDeepDiveCard)\s*\(\s*("(?:[^"\\]|\\.)*")/.exec(program);
   if (!m) return null;
   try {
     const v = JSON.parse(m[1]) as unknown;
@@ -250,11 +282,6 @@ function noNewMessagesText(lastCheckedAt?: number): string {
       : "";
   return `No new messages since your last check${when ? ` at ${when}` : ""}.`;
 }
-
-const SIDEBAR_FILTERS: { id: SidebarFilter; label: string }[] = [
-  { id: "all", label: "All" },
-  { id: "starred", label: "Starred" },
-];
 
 const QUICK_EMOJIS = ["👍", "❤️", "😂", "🎉", "🙏", "👀", "🔥", "✅"];
 const MORE_EMOJIS = [
@@ -393,8 +420,8 @@ function extractTextContent(content: unknown): string {
   return "";
 }
 
-/** Reserved conversation opened by the sidebar Personal Assistant entry. */
-export const ASSISTANT_ITEM_ID = "assistant-home";
+/** Re-exported for compatibility; canonical definition lives in inbox-store. */
+export { ASSISTANT_ITEM_ID };
 
 function formatNowTime(): string {
   return new Date().toLocaleTimeString([], {
@@ -479,9 +506,9 @@ function ensureAssistantItem(prev: InboxItem[], firstTurns: ThreadTurn[] = []): 
 function isAwaitingNameTurn(turn: ThreadTurn | undefined): boolean {
   return Boolean(
     turn &&
-      turn.role === "assistant" &&
-      turn.localOnly === true &&
-      (turn.content === greetingText(null) || turn.content === resetText()),
+    turn.role === "assistant" &&
+    turn.localOnly === true &&
+    (turn.content === greetingText(null) || turn.content === resetText()),
   );
 }
 
@@ -495,9 +522,9 @@ function summarizeActionFormState(
     const cleanKey = key.replace(/^\$/, "").trim();
     const val =
       rawVal &&
-      typeof rawVal === "object" &&
-      !Array.isArray(rawVal) &&
-      "value" in (rawVal as Record<string, unknown>)
+        typeof rawVal === "object" &&
+        !Array.isArray(rawVal) &&
+        "value" in (rawVal as Record<string, unknown>)
         ? (rawVal as { value: unknown }).value
         : rawVal;
     if (
@@ -618,6 +645,74 @@ function deriveLeadInNarrative(content: string): string | null {
   return deriveLeadIn(clean, leadInParser);
 }
 
+/** Footer row of a Gmail digest turn: the sources popover and its continuation control. */
+function GmailSourcesFooter({
+  turn,
+  isLatestDigest,
+  disabled,
+  onOpen,
+  onNext,
+}: {
+  turn: ThreadTurn;
+  isLatestDigest: boolean;
+  disabled: boolean;
+  onOpen: (target: { sources: GmailSource[]; index: number }) => void;
+  onNext: (req: DigestRequest, displayText: string) => unknown;
+}) {
+  const sources = turn.gmailSources ?? [];
+  if (sources.length === 0) return null;
+  const n = sources.length;
+  const batch = turn.gmailBatch;
+  const label = batch?.kind === "new" ? `${n} new ${n === 1 ? "message" : "messages"}` : undefined;
+  let next: { text: string; req: DigestRequest; display: string } | null = null;
+  if (batch && isLatestDigest) {
+    if (batch.kind === "new" && batch.remaining > 0) {
+      next = { text: `Next 5 · ${batch.remaining} remaining`, req: { mode: "continue" }, display: "Show the next emails" };
+    } else if ((batch.kind === "latest" || batch.kind === "older") && batch.nextPageToken) {
+      next = { text: "Load 5 older", req: { mode: "older", pageToken: batch.nextPageToken }, display: "Show older emails" };
+    } else if (batch.kind === "unread" && batch.nextPageToken) {
+      next = { text: "Next 5 unread", req: { mode: "unread", pageToken: batch.nextPageToken }, display: "Show more unread emails" };
+    }
+  }
+  return (
+    <div style={{ display: "flex", alignItems: "center", gap: 4, flexWrap: "wrap" }}>
+      <GmailSourcesPopover
+        sources={sources}
+        onOpen={(_source, index) => {
+          if (index >= 0 && index < sources.length) onOpen({ sources, index });
+        }}
+        label={label}
+      />
+      {next && (
+        <button
+          type="button"
+          disabled={disabled}
+          aria-disabled={disabled}
+          onClick={() => {
+            if (next) void onNext(next.req, next.display);
+          }}
+          style={{
+            display: "inline-flex",
+            alignItems: "center",
+            border: "none",
+            background: "transparent",
+            color: "var(--oui-muted)",
+            fontSize: 12.5,
+            fontWeight: 550,
+            padding: "4px 8px",
+            borderRadius: 9999,
+            lineHeight: 1.3,
+            cursor: disabled ? "not-allowed" : "pointer",
+            opacity: disabled ? 0.55 : 1,
+          }}
+        >
+          {next.text}
+        </button>
+      )}
+    </div>
+  );
+}
+
 function OpenUIResponseBody({
   response,
   isStreaming,
@@ -698,10 +793,15 @@ function OpenUIResponseBody({
 function OpenUIWorkspace({
   selectedModel,
   onModelChange,
+  initialChat,
+  initialSearch = false,
 }: {
   selectedModel: string;
   onModelChange: (model: string) => void;
+  initialChat?: string;
+  initialSearch?: boolean;
 }) {
+  const router = useRouter();
   const {
     messages,
     isRunning,
@@ -719,22 +819,12 @@ function OpenUIWorkspace({
   const assistantLabel = assistantName ?? "My Assistant";
 
   const [items, setItems] = useState<InboxItem[]>(SEEDED_INBOX_ITEMS);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(initialChat ?? null);
+  const [resolvingInitialChat, setResolvingInitialChat] = useState<boolean>(Boolean(initialChat));
   const [sidebarFilter, setSidebarFilter] = useState<SidebarFilter>("all");
-  const [sidebarOpen, setSidebarOpen] = useState(true);
-  useEffect(() => {
-    const narrow = matchMedia("(max-width: 720px)");
-    const resize = () => setSidebarOpen(!narrow.matches);
-    const frame = requestAnimationFrame(resize);
-    narrow.addEventListener("change", resize);
-    return () => {
-      cancelAnimationFrame(frame);
-      narrow.removeEventListener("change", resize);
-    };
-  }, []);
+  const [showArchived, setShowArchived] = useState(false);
+  const [sidebarOpen, setSidebarOpen] = useSidebarOpen();
   const [searchOpen, setSearchOpen] = useState(false);
-  const [searchQuery, setSearchQuery] = useState("");
-  const [searchActiveIdx, setSearchActiveIdx] = useState(0);
   const [commandInput, setCommandInput] = useState("");
   const [toast, setToast] = useState<string | null>(null);
   const [liveTargetId, setLiveTargetId] = useState<string | null>(null);
@@ -756,7 +846,6 @@ function OpenUIWorkspace({
   });
 
   const commandInputRef = useRef<HTMLTextAreaElement>(null);
-  const searchModalInputRef = useRef<HTMLInputElement>(null);
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   const autoFollowRef = useRef(true);
   const wasRunningRef = useRef(false);
@@ -788,6 +877,17 @@ function OpenUIWorkspace({
   const [githubPr, setGithubPr] = useState<GithubPrTarget | null>(null);
   // Metadata to attach to the assistant turn produced by the current run.
   const pendingTurnMetaRef = useRef<{ targetId: string; meta: AssistantTurnMeta } | null>(null);
+  // One submission per user action (Requirement 18.2): rejects a second
+  // identical submit that arrives before state (input, isRunning) catches up.
+  const submitGuardRef = useRef(createSubmitGuard());
+  // True from the moment sendCommand starts until processMessage returns;
+  // isRunning lags behind by a render and docsReady() can await first.
+  const sendingRef = useRef(false);
+  // The assistant turn id for the current run, fixed when the run starts so
+  // the streamed reply keeps one identity from first token to saved turn.
+  const liveTurnIdRef = useRef<string | null>(null);
+  // Same id for render: the streaming turn and the saved turn share one React key.
+  const [liveTurnId, setLiveTurnId] = useState<string | null>(null);
 
   // Draft / send / export state (Requirements 16.10–16.14). Memory only: the
   // original email is never stored; only the draft card program is persisted.
@@ -822,6 +922,127 @@ function OpenUIWorkspace({
   useEffect(() => {
     drawerOpenRef.current = drawer !== null;
   }, [drawer]);
+  const GMAIL_SEEN_STORAGE_KEY = "smart-inbox:gmail-seen-ids:v1";
+
+  const readSeenGmailIds = useCallback((account: string): Set<string> | null => {
+    try {
+      const raw = window.localStorage.getItem(GMAIL_SEEN_STORAGE_KEY);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw) as Record<string, string[]>;
+      const list = parsed?.[account];
+      return Array.isArray(list) ? new Set(list) : null;
+    } catch {
+      return null;
+    }
+  }, []);
+
+  const writeSeenGmailIds = useCallback((account: string, ids: Set<string>) => {
+    try {
+      const raw = window.localStorage.getItem(GMAIL_SEEN_STORAGE_KEY);
+      const parsed = raw ? (JSON.parse(raw) as Record<string, string[]>) : {};
+      parsed[account] = Array.from(ids).slice(-100);
+      window.localStorage.setItem(GMAIL_SEEN_STORAGE_KEY, JSON.stringify(parsed));
+    } catch {
+      // Ignore storage errors
+    }
+  }, []);
+
+  const appendEmailEventTurn = useCallback(
+    (event: NonNullable<ThreadTurn["emailEvent"]>) => {
+      const turn: ThreadTurn = {
+        id: `turn-mail-${event.messageId}`,
+        role: "assistant",
+        content: event.subject,
+        timestamp: formatNowTime(),
+        localOnly: true,
+        emailEvent: event,
+        gmailSources: [
+          {
+            threadId: event.threadId,
+            messageId: event.messageId,
+            from: event.fromName || event.fromEmail,
+            subject: event.subject,
+            date: event.receivedAt,
+          },
+        ],
+      };
+      setItems((prev) => {
+        const withAssistant = ensureAssistantItem(prev);
+        return appendThreadTurn(withAssistant, ASSISTANT_ITEM_ID, turn);
+      });
+    },
+    [],
+  );
+
+  // Poll Gmail for newly arrived inbox messages and show inline receipts in My Assistant.
+  useEffect(() => {
+    if (gmailState !== "connected" || !gmailAccountEmail) return;
+    let cancelled = false;
+    let checking = false;
+
+    const checkInbox = async () => {
+      if (cancelled || checking || document.visibilityState === "hidden") return;
+      checking = true;
+      try {
+        const res = await fetch("/api/gmail/messages?q=in:inbox&limit=10", { cache: "no-store" });
+        if (!res.ok || cancelled) return;
+        const body = (await res.json().catch(() => null)) as { messages?: unknown } | null;
+        const messages = Array.isArray(body?.messages) ? (body.messages as MessageSummary[]) : [];
+        if (messages.length === 0) return;
+
+        const existingSeen = readSeenGmailIds(gmailAccountEmail);
+        if (existingSeen === null) {
+          // Baseline seed silently on first run so old emails never flood the chat.
+          const seeded = new Set(messages.map((m) => m.id).filter(Boolean));
+          writeSeenGmailIds(gmailAccountEmail, seeded);
+          return;
+        }
+
+        const fresh = messages.filter((m) => m.id && !existingSeen.has(m.id)).reverse();
+        if (fresh.length === 0) return;
+
+        for (const m of fresh) existingSeen.add(m.id);
+        writeSeenGmailIds(gmailAccountEmail, existingSeen);
+
+        fresh.forEach((m, idx) => {
+          const when = m.date ? formatShortReceived(m.date) : formatNowTime();
+          appendEmailEventTurn({
+            kind: "received",
+            messageId: m.id,
+            threadId: m.threadId || m.id,
+            subject: m.subject || "(no subject)",
+            fromName: m.from?.name?.trim() || "",
+            fromEmail: m.from?.email?.trim() || "",
+            snippet: cleanSnippet(m.snippet ?? ""),
+            receivedAt: m.date || new Date().toISOString(),
+            showDivider: idx === 0,
+          });
+          if (idx === fresh.length - 1) {
+            showToast(`New email: ${m.subject || m.from?.name || "Inbox"} (${when})`);
+          }
+        });
+      } catch {
+        // Ignore transient network errors
+      } finally {
+        checking = false;
+      }
+    };
+
+    const initialTimer = window.setTimeout(() => void checkInbox(), 2500);
+    const interval = window.setInterval(() => void checkInbox(), 45000);
+    const onVisible = () => {
+      if (document.visibilityState === "visible") void checkInbox();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(initialTimer);
+      window.clearInterval(interval);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, [gmailState, gmailAccountEmail, readSeenGmailIds, writeSeenGmailIds, appendEmailEventTurn, showToast]);
+
   // Sent drafts restored from storage keep their Send locked.
   useEffect(() => {
     for (const item of items) {
@@ -835,9 +1056,95 @@ function OpenUIWorkspace({
     return () => window.clearTimeout(timer);
   }, [toast]);
 
+  const didApplyInitialRouteRef = useRef(false);
+  const assistantNameRef = useRef(assistantName);
   useEffect(() => {
-    setItems(loadInboxItems());
-  }, []);
+    assistantNameRef.current = assistantName;
+  }, [assistantName]);
+
+  useEffect(() => {
+    const loaded = loadInboxItems();
+    // One-time, reversible sidebar cleanup: archives (never deletes) clutter.
+    let nextItems = loaded;
+    try {
+      const result = runSidebarCleanupOnce(loaded, window.localStorage, {
+        titles: SIDEBAR_CLEANUP_TITLES,
+        curatedIds: CURATED_SAMPLE_IDS,
+      });
+      nextItems = result.changed ? saveInboxItems(result.items) : result.items;
+    } catch {
+      // Storage unavailable: show items as stored, retry on the next load.
+      nextItems = loaded;
+    }
+
+    // One-time clear of stale My Assistant turns requested by the user.
+    try {
+      const clearKey = "smart-inbox:assistant-cleared:v1";
+      if (!window.localStorage.getItem(clearKey)) {
+        const hasAssistant = nextItems.some((i) => i.id === ASSISTANT_ITEM_ID);
+        if (hasAssistant) {
+          nextItems = saveInboxItems(
+            nextItems.map((item) =>
+              item.id === ASSISTANT_ITEM_ID ? { ...item, messages: [] } : item,
+            ),
+          );
+        }
+        window.localStorage.setItem(clearKey, "1");
+      }
+    } catch {
+      // Ignore storage errors
+    }
+
+    if (!didApplyInitialRouteRef.current) {
+      const params = new URLSearchParams(window.location.search);
+      const chatParam = initialChat ?? params.get("chat")?.trim() ?? "";
+      const searchParam =
+        initialSearch || params.get("search") === "1" || params.get("search") === "true";
+      const waitingForAssistant = chatParam === ASSISTANT_ITEM_ID && !assistant.ready;
+
+      if (!waitingForAssistant) {
+        didApplyInitialRouteRef.current = true;
+        if (chatParam) {
+          if (chatParam === ASSISTANT_ITEM_ID) {
+            const existing = nextItems.find((i) => i.id === ASSISTANT_ITEM_ID);
+            if (!assistantNameRef.current && (!existing || existing.messages.length === 0)) {
+              const greeting = localAssistantTurn(greetingText(null));
+              if (!existing) {
+                nextItems = ensureAssistantItem(nextItems, [greeting]);
+              } else {
+                nextItems = appendThreadTurn(nextItems, ASSISTANT_ITEM_ID, greeting);
+              }
+            } else if (!existing) {
+              nextItems = ensureAssistantItem(nextItems);
+            }
+            setSelectedId(ASSISTANT_ITEM_ID);
+          } else if (nextItems.some((i) => i.id === chatParam)) {
+            setSelectedId(chatParam);
+          } else {
+            setSelectedId(null);
+          }
+        }
+
+        if (searchParam) {
+          setSearchOpen(true);
+        }
+
+        if (params.has("chat") || params.has("search")) {
+          params.delete("chat");
+          params.delete("search");
+          const qs = params.toString();
+          window.history.replaceState(
+            null,
+            "",
+            window.location.pathname + (qs ? `?${qs}` : "") + window.location.hash,
+          );
+        }
+        setResolvingInitialChat(false);
+      }
+    }
+
+    setItems(nextItems);
+  }, [initialChat, initialSearch, assistant.ready]);
 
   useEffect(() => {
     const onOpenMap = (e: Event) => {
@@ -985,31 +1292,19 @@ function OpenUIWorkspace({
     [items],
   );
 
+  // Archived chats are hidden by default (reversible; nothing is deleted).
+  const visibleSidebarItems = useMemo(
+    () => sidebarItems.filter((item) => item.status !== "archived"),
+    [sidebarItems],
+  );
+
   const filteredItems = useMemo(() => {
+    const base = showArchived ? sidebarItems : visibleSidebarItems;
     if (sidebarFilter === "starred") {
-      return sidebarItems.filter((item) => item.messages.some((m) => m.starred));
+      return base.filter((item) => item.messages.some((m) => m.starred));
     }
-    return sidebarItems;
-  }, [sidebarItems, sidebarFilter]);
-
-  const searchFilteredItems = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    if (!q) return sidebarItems;
-    return sidebarItems.filter(
-      (item) =>
-        (item.subject ?? "").toLowerCase().includes(q) ||
-        item.sender.toLowerCase().includes(q) ||
-        item.slug.toLowerCase().includes(q) ||
-        item.messages.some((m) => m.content.toLowerCase().includes(q)),
-    );
-  }, [sidebarItems, searchQuery]);
-
-  useEffect(() => {
-    if (!searchOpen) return;
-    setSearchActiveIdx(0);
-    const id = window.setTimeout(() => searchModalInputRef.current?.focus(), 20);
-    return () => window.clearTimeout(id);
-  }, [searchOpen]);
+    return base;
+  }, [sidebarItems, visibleSidebarItems, showArchived, sidebarFilter]);
 
   const activeItem = useMemo(() => {
     if (!selectedId) return null;
@@ -1095,6 +1390,10 @@ function OpenUIWorkspace({
     [streamingCardReady, streamingAssistantText],
   );
 
+  const dismissLiveLookup = useCallback(() => {
+    lookupDismissedRef.current = true;
+  }, []);
+
   useEffect(() => {
     if (liveTargetId && streamingAssistantText) {
       liveAssistantSnapRef.current = streamingAssistantText;
@@ -1112,8 +1411,11 @@ function OpenUIWorkspace({
       const pending = pendingTurnMetaRef.current;
       pendingTurnMetaRef.current = null;
       const meta = pending && pending.targetId === liveTargetId ? pending.meta : undefined;
+      // The id fixed when this run started; appendThreadTurn is idempotent by id,
+      // so a re-run of this effect can't save the reply twice.
+      const id = liveTurnIdRef.current ?? `turn-a-${newUuid()}`;
+      liveTurnIdRef.current = null;
       if (finalText) {
-        const id = `turn-a-${Date.now()}`;
         if ((lookupCall || finalAnnouncement) && !lookupDismissedRef.current) {
           setLookupExitTurnId(id);
         }
@@ -1133,6 +1435,7 @@ function OpenUIWorkspace({
       lookupDismissedRef.current = false;
       setStreamingCardReady(false);
       setLiveTargetId(null);
+      setLiveTurnId(null);
     }
   }, [isRunning, liveTargetId, lookupCall]);
 
@@ -1165,6 +1468,8 @@ function OpenUIWorkspace({
     liveAssistantSnapRef.current = "";
     lookupDismissedRef.current = false;
     pendingTurnMetaRef.current = null;
+    liveTurnIdRef.current = null;
+    setLiveTurnId(null);
     setDrawer(null);
     setGithubPr(null);
     setLookupExitTurnId(null);
@@ -1270,6 +1575,14 @@ function OpenUIWorkspace({
     showToast(`Archived chat #${activeItem.slug}`);
   }, [activeItem, filteredItems, resetThreadContext, showToast]);
 
+  const handleUnarchive = useCallback(
+    (item: InboxItem) => {
+      setItems((prev) => markItemUnarchived(prev, item.id));
+      showToast(`Unarchived chat #${item.slug}`);
+    },
+    [showToast],
+  );
+
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape" && searchOpen) {
@@ -1329,105 +1642,114 @@ function OpenUIWorkspace({
       documents?: PendingDoc[],
     ) => {
       const trimmed = promptText.trim();
-      if (!trimmed || isRunning) return;
+      // sendingRef covers the gap before isRunning flips (and the docsReady() wait).
+      if (!trimmed || isRunning || sendingRef.current) return;
+      sendingRef.current = true;
+      try {
+        // Clear the composer now so a second Enter has nothing to send.
+        setCommandInput("");
+        const userTurnId = `turn-u-${newUuid()}`;
 
-      const now = formatNowTime();
-      liveAssistantSnapRef.current = "";
-      lookupDismissedRef.current = false;
-      autoFollowRef.current = true;
-      setStreamingCardReady(false);
-      let targetId = activeItem?.id ?? null;
-      let outboundPrompt = extraModelContext
-        ? `${trimmed}\n\n${extraModelContext}`
-        : trimmed;
+        const now = formatNowTime();
+        liveAssistantSnapRef.current = "";
+        lookupDismissedRef.current = false;
+        autoFollowRef.current = true;
+        setStreamingCardReady(false);
+        let targetId = activeItem?.id ?? null;
+        let outboundPrompt = extraModelContext
+          ? `${trimmed}\n\n${extraModelContext}`
+          : trimmed;
 
-      if (forceNewChannel || !activeItem) {
-        switchToNewThread();
-        const created = createChatItem(trimmed, now, [
-          {
-            id: `turn-u-${Date.now()}`,
-            role: "user",
-            content: trimmed,
-            timestamp: now,
-            attachments,
-          },
-        ]);
-        setItems((prev) => addInboxItem(prev, created));
-        setSelectedId(created.id);
-        targetId = created.id;
-        // The new chat is active now; the ref effect would only catch up after render.
-        activeChatIdRef.current = created.id;
-      } else {
-        targetId = activeItem.id;
-        // Locally built turns (e.g. Gmail draft cards) never enter model context.
-        const lastAssistant = [...activeItem.messages]
-          .reverse()
-          .find((m) => m.role === "assistant" && m.localOnly !== true);
+        if (forceNewChannel || !activeItem) {
+          switchToNewThread();
+          const created = createChatItem(trimmed, now, [
+            {
+              id: userTurnId,
+              role: "user",
+              content: trimmed,
+              timestamp: now,
+              attachments,
+            },
+          ]);
+          setItems((prev) => addInboxItem(prev, created));
+          setSelectedId(created.id);
+          targetId = created.id;
+          // The new chat is active now; the ref effect would only catch up after render.
+          activeChatIdRef.current = created.id;
+        } else {
+          targetId = activeItem.id;
+          // Locally built turns (e.g. Gmail draft cards) never enter model context.
+          const lastAssistant = [...activeItem.messages]
+            .reverse()
+            .find((m) => m.role === "assistant" && m.localOnly !== true);
 
-        setItems((prev) =>
-          appendThreadTurn(prev, activeItem.id, {
-            id: `turn-u-${Date.now()}`,
-            role: "user",
-            content: trimmed,
-            timestamp: now,
-            attachments,
-          }),
-        );
-
-        const isFreshUiRequest =
-          /^\s*(create|make|build|show|open|generate)\b.*\b(mock\s*ui|telegram|whatsapp|messages?|imessage|discord|slack|signal|canvas|game|restaurants?|places?)\b/i.test(
-            trimmed,
+          setItems((prev) =>
+            appendThreadTurn(prev, activeItem.id, {
+              id: userTurnId,
+              role: "user",
+              content: trimmed,
+              timestamp: now,
+              attachments,
+            }),
           );
-        if (lastAssistant && !isFreshUiRequest) {
-          outboundPrompt = `Context for #${activeItem.slug} (${channelDisplayName(activeItem.channel)} with ${activeItem.sender}):\nPrevious OpenUI output:\n${lastAssistant.content}\n\nFollow-up request: ${trimmed}${extraModelContext ? `\n\n${extraModelContext}` : ""}`;
-        }
-      }
 
-      // Uploaded documents are kept for this browser session under their
-      // upload-time fileId. Their context goes into the outbound prompt only
-      // (never saved in turns or localStorage).
-      if (targetId) {
-        for (const doc of documents ?? []) {
-          addDoc({ ...doc, chatId: targetId });
-          conversationContext.dispatch(targetId, { type: "doc", docId: doc.id });
-        }
-        if (!isDocsHydrated()) {
-          const stale = guards.chat.begin(targetId);
-          await docsReady();
-          // The user switched chats while documents loaded: don't send this
-          // chat's prompt into another chat's thread.
-          if (stale(activeChatIdRef.current)) {
-            showToast("You switched chats before the message went out. Nothing was sent.");
-            return;
+          const isFreshUiRequest =
+            /^\s*(create|make|build|show|open|generate)\b.*\b(mock\s*ui|telegram|whatsapp|messages?|imessage|discord|slack|signal|canvas|game|restaurants?|places?)\b/i.test(
+              trimmed,
+            );
+          if (lastAssistant && !isFreshUiRequest) {
+            outboundPrompt = `Context for #${activeItem.slug} (${channelDisplayName(activeItem.channel)} with ${activeItem.sender}):\nPrevious OpenUI output:\n${lastAssistant.content}\n\nFollow-up request: ${trimmed}${extraModelContext ? `\n\n${extraModelContext}` : ""}`;
           }
         }
-        const docContext = documentContextFor(targetId, trimmed);
-        if (docContext) outboundPrompt = `${outboundPrompt}\n\n${docContext}`;
-        // IDs, filters, and subjects only (Requirement 17.12).
-        const line = contextLine(conversationContext.get(targetId), {
-          hasActiveDraft: activeDraftId(draftSessionRef.current, targetId) !== null,
-        });
-        if (line) outboundPrompt = `${outboundPrompt}\n\n${line}`;
-      }
 
-      // Outbound prompt only; the saved user turn above keeps the typed text.
-      if (assistantName) {
-        outboundPrompt = `${outboundPrompt}\n\n${assistantIdentityLine(assistantName)}`;
-      }
-      // The connected address only (no other account data), so drafts "to me"
-      // get a real recipient and the model knows the app can send.
-      if (gmailAccountEmail) {
-        outboundPrompt = `${outboundPrompt}\n\nConnected Gmail account: ${gmailAccountEmail}; ${
-          gmailCanSend
+        // Uploaded documents are kept for this browser session under their
+        // upload-time fileId. Their context goes into the outbound prompt only
+        // (never saved in turns or localStorage).
+        if (targetId) {
+          for (const doc of documents ?? []) {
+            addDoc({ ...doc, chatId: targetId });
+            conversationContext.dispatch(targetId, { type: "doc", docId: doc.id });
+          }
+          if (!isDocsHydrated()) {
+            const stale = guards.chat.begin(targetId);
+            await docsReady();
+            // The user switched chats while documents loaded: don't send this
+            // chat's prompt into another chat's thread.
+            if (stale(activeChatIdRef.current)) {
+              showToast("You switched chats before the message went out. Nothing was sent.");
+              return;
+            }
+          }
+          const docContext = documentContextFor(targetId, trimmed);
+          if (docContext) outboundPrompt = `${outboundPrompt}\n\n${docContext}`;
+          // IDs, filters, and subjects only (Requirement 17.12).
+          const line = contextLine(conversationContext.get(targetId), {
+            hasActiveDraft: activeDraftId(draftSessionRef.current, targetId) !== null,
+          });
+          if (line) outboundPrompt = `${outboundPrompt}\n\n${line}`;
+        }
+
+        // Outbound prompt only; the saved user turn above keeps the typed text.
+        if (assistantName) {
+          outboundPrompt = `${outboundPrompt}\n\n${assistantIdentityLine(assistantName)}`;
+        }
+        // The connected address only (no other account data), so drafts "to me"
+        // get a real recipient and the model knows the app can send.
+        if (gmailAccountEmail) {
+          outboundPrompt = `${outboundPrompt}\n\nConnected Gmail account: ${gmailAccountEmail}; ${gmailCanSend
             ? "sending is available after the user confirms in the app's send preview."
             : "the user can allow sending in Connectors, then confirm each send in the app's preview."
-        }`;
-      }
+            }`;
+        }
 
-      pendingTurnMetaRef.current = turnMeta && targetId ? { targetId, meta: turnMeta } : null;
-      setLiveTargetId(targetId);
-      setCommandInput("");
-      await processMessage({ role: "user", content: outboundPrompt });
+        pendingTurnMetaRef.current = turnMeta && targetId ? { targetId, meta: turnMeta } : null;
+        liveTurnIdRef.current = `turn-a-${newUuid()}`;
+        setLiveTurnId(liveTurnIdRef.current);
+        setLiveTargetId(targetId);
+        await processMessage({ role: "user", content: outboundPrompt });
+      } finally {
+        sendingRef.current = false;
+      }
     },
     [activeItem, isRunning, processMessage, switchToNewThread, assistantName, gmailAccountEmail, gmailCanSend, guards, showToast],
   );
@@ -1496,7 +1818,9 @@ function OpenUIWorkspace({
               ? "No unread messages to show."
               : req.mode === "older"
                 ? "No older messages to show."
-                : noNewMessagesText(result.lastCheckedAt);
+                : req.mode === "latest"
+                  ? "Your inbox has no messages to show."
+                  : noNewMessagesText(result.lastCheckedAt);
           appendLocalExchange(displayText, reply, clearInput);
         } else if (options.onNotConnected) {
           options.onNotConnected();
@@ -1908,34 +2232,58 @@ function OpenUIWorkspace({
         // The selected results turn from conversation context, when given.
         if (resultsTurnId && t.id !== resultsTurnId) continue;
         const content = splitLookupAnnouncement(t.content).content || t.content;
-        if (/\b(?:DecisionCard|ReviewRankCard)\s*\(/.test(content)) {
+        if (EMAIL_RESULTS_RE.test(content)) {
           program = splitLeadingProse(cleanOpenUIResponse(content, false)).program;
           sourceTurnId = t.id;
           break;
         }
       }
-      if (!program) return reply(NO_EXPORT_RESULTS_TEXT);
+      if (!program) return reply("I couldn't find structured results in this chat to email.");
       const self = gmail.status?.state === "connected" ? gmail.status.email ?? "" : "";
       if (!self) {
         return reply(gmailState === "expired" ? GMAIL_EXPIRED_TEXT : GMAIL_NOT_CONNECTED_TEXT);
       }
       const stale = guards.exportBuild.begin(activeItem?.id ?? null);
       // Loaded on demand to keep the schema and export builder out of the main chunk.
-      const [{ extractExportItems, buildResultsEmail }, spec] = await Promise.all([
+      const [{ extractEmailItems, buildResultsEmail, safeUrl }, spec] = await Promise.all([
         import("@/lib/gmail/export-email"),
         import("@/generated/spec.json"),
       ]);
       if (stale(activeChatIdRef.current)) return;
-      const schema = (spec as unknown as { schema: Parameters<typeof extractExportItems>[1] }).schema;
-      const exportItems = extractExportItems(program, schema);
-      if (exportItems.length === 0) return reply(NO_EXPORT_RESULTS_TEXT);
-      const email = buildResultsEmail(exportItems, { title: exportTitle(program) ?? "Your results" });
+      const schema = (spec as unknown as { schema: Parameters<typeof extractEmailItems>[1] }).schema;
+      const exportItems = extractEmailItems(program, schema);
+      let title = exportTitle(program) ?? "Your results";
+      if (exportItems.length === 0 && /\bGithubPullRequests\s*\(/.test(program)) {
+        const target = conversationContext.get(activeItem?.id).github?.pr;
+        if (!target) return reply("Open a pull request in this chat before emailing its report.");
+        const params = new URLSearchParams({ owner: target.owner, repo: target.repo, number: String(target.number) });
+        const response = await fetch(`/api/github/pull-request?${params}`, { cache: "no-store" }).catch(() => null);
+        if (stale(activeChatIdRef.current)) return;
+        const pr = response?.ok ? await response.json().catch(() => null) as PrDetail | null : null;
+        if (stale(activeChatIdRef.current)) return;
+        if (!pr?.title) return reply("I couldn't load that pull request. Check your GitHub connection and try again.");
+        const url = safeUrl(pr.url);
+        title = "GitHub pull request report";
+        exportItems.push({
+          name: pr.title,
+          subtitle: `${pr.owner}/${pr.repo} #${pr.number} · ${pr.state}`,
+          summary: [pr.author && `Author: ${pr.author}`, pr.reviewDecision && `Review: ${pr.reviewDecision}`, pr.mergedAt && `Merged: ${pr.mergedAt.slice(0, 10)}`].filter(Boolean).join(" · "),
+          sourceUrls: url ? [{ label: "Open pull request", url }] : [],
+        });
+      }
+      if (exportItems.length === 0) return reply("I couldn't find structured results in this chat to email.");
+      const email = buildResultsEmail(exportItems, { title });
       if (activeItem) setItems((prev) => appendThreadTurn(prev, activeItem.id, localUserTurn(typed)));
       setCommandInput("");
       setSendError(null);
       setPendingSend({
         preview: { mode: "export", from: self, to: [self], subject: email.subject, body: email.text, html: email.html },
         idempotencyKey: newUuid(),
+        richDraft: {
+          subject: email.subject,
+          intro: "",
+          render: (subject, intro) => buildResultsEmail(exportItems, { title, subject, intro }),
+        },
       });
       if (activeItem && sourceTurnId) {
         conversationContext.dispatch(activeItem.id, { type: "pending", pending: { kind: "export", turnId: sourceTurnId } });
@@ -1987,6 +2335,7 @@ function OpenUIWorkspace({
   const confirmSend = useCallback(async () => {
     const p = pendingSend;
     if (!p || sendBusyRef.current) return;
+    if (p.richDraft && !p.preview.subject) return;
     if (p.draft && draftSessionRef.current.drafts[p.draft.draftId]?.status === "sent") {
       setPendingSend(null);
       showToast("This draft was already sent.");
@@ -2006,14 +2355,14 @@ function OpenUIWorkspace({
       p.preview.mode === "export"
         ? { to: p.preview.to, subject: p.preview.subject, body: p.preview.body, html: p.preview.html, idempotencyKey: p.idempotencyKey }
         : {
-            to: p.preview.to,
-            ...(p.preview.cc?.length ? { cc: p.preview.cc } : {}),
-            subject: p.preview.subject,
-            body: p.preview.body,
-            ...(p.draft?.threadId ? { threadId: p.draft.threadId } : {}),
-            ...(p.draft?.messageId ? { inReplyToMessageId: p.draft.messageId } : {}),
-            idempotencyKey: p.idempotencyKey,
-          };
+          to: p.preview.to,
+          ...(p.preview.cc?.length ? { cc: p.preview.cc } : {}),
+          subject: p.preview.subject,
+          body: p.preview.body,
+          ...(p.draft?.threadId ? { threadId: p.draft.threadId } : {}),
+          ...(p.draft?.messageId ? { inReplyToMessageId: p.draft.messageId } : {}),
+          idempotencyKey: p.idempotencyKey,
+        };
     try {
       const res = await fetch("/api/gmail/send", {
         method: "POST",
@@ -2039,6 +2388,28 @@ function OpenUIWorkspace({
           markDraftSentInStore(id);
           setItems((prev) => (origin === "host" ? markDraftTurnSent(prev, id) : markTurnDraftSent(prev, turnId)));
         }
+        // Record self-shared emails immediately as an inline receipt in My Assistant.
+        const selfEmail = gmailAccountEmail.trim().toLowerCase();
+        const sentToSelf =
+          Boolean(selfEmail) &&
+          p.preview.to.some((addr) => addr.trim().toLowerCase() === selfEmail);
+        if (sentToSelf) {
+          const seen = readSeenGmailIds(gmailAccountEmail) ?? new Set<string>();
+          seen.add(data.id);
+          writeSeenGmailIds(gmailAccountEmail, seen);
+          const snippetPreview = cleanSnippet(p.preview.body.replace(/\s+/g, " ").slice(0, 220));
+          appendEmailEventTurn({
+            kind: "sent_to_self",
+            messageId: data.id,
+            threadId: p.draft?.threadId || data.id,
+            subject: p.preview.subject || "(no subject)",
+            fromName: assistantLabel,
+            fromEmail: gmailAccountEmail,
+            snippet: snippetPreview,
+            receivedAt: new Date().toISOString(),
+            showDivider: true,
+          });
+        }
         return;
       }
       let message = data?.error?.message || "Gmail didn't send the email. Nothing was sent.";
@@ -2055,7 +2426,7 @@ function OpenUIWorkspace({
       sendBusyRef.current = false;
       setSendBusy(false);
     }
-  }, [pendingSend, showToast]);
+  }, [pendingSend, showToast, gmailAccountEmail, assistantLabel, readSeenGmailIds, writeSeenGmailIds, appendEmailEventTurn]);
 
   /** Resolves the email a typed "reply to this email" refers to. */
   const resolveReplyTarget = useCallback(async (): Promise<{ messageId: string; threadId: string } | null> => {
@@ -2162,17 +2533,21 @@ function OpenUIWorkspace({
     [activeItem, appendLocalExchange, ensureTurnDraft, gmailState, guards, openSendForDraft, resolveReplyTarget, startDraftReply, startExport],
   );
 
-  // Single entry point for both composers: local naming intents first, then
-  // Gmail intents, then normal chat. Naming intents ignore attachments,
-  // search, and canvas options; Gmail intents never run with attachments.
-  const routeSubmit = useCallback(
+  // Routing for one accepted submission. Precedence (Requirement 18.4):
+  // 1) send/confirm for an existing draft, 2) naming and pending follow-ups,
+  // 3) connector retrieval (Gmail search, digest, priority), 4) normal chat.
+  // Drafting happens only when the user explicitly asks the model to write.
+  // Naming intents ignore attachments, search, and canvas options; Gmail
+  // intents never run with attachments. Async branches return their promise
+  // so the submit guard knows when the submission settles.
+  const dispatchSubmit = useCallback(
     (
       text: string,
       forceNewChannel: boolean,
       extraModelContext?: string,
       attachments?: ThreadAttachment[],
       documents?: PendingDoc[],
-    ) => {
+    ): Promise<unknown> | void => {
       if (isRunning) return;
       const typed = commandInput.trim();
       // Send / export / reply-to-email requests run locally (no /api/chat).
@@ -2263,14 +2638,13 @@ function OpenUIWorkspace({
           return;
         }
         // Connected, or status not loaded yet: checkDigest re-reads the status.
-        void runDigest({ mode: intent.kind === "unread" ? "unread" : "new" }, typed, {
+        return runDigest(digestRequestFor(intent), typed, {
           clearInput: true,
           onNotConnected,
         });
-        return;
       }
 
-      void sendCommand(text, forceNewChannel, extraModelContext, attachments, undefined, documents);
+      return sendCommand(text, forceNewChannel, extraModelContext, attachments, undefined, documents);
     },
     [
       activeItem,
@@ -2287,11 +2661,53 @@ function OpenUIWorkspace({
     ],
   );
 
+  // Single entry point for both composers. One user action is one submission
+  // (Requirement 18.2): a second identical submit that arrives while the first
+  // is still in flight (Enter + click, key repeat, stale render) is dropped.
+  const routeSubmit = useCallback(
+    (
+      text: string,
+      forceNewChannel: boolean,
+      extraModelContext?: string,
+      attachments?: ThreadAttachment[],
+      documents?: PendingDoc[],
+    ) => {
+      if (isRunning || sendingRef.current) return;
+      const id = newUuid();
+      const guard = submitGuardRef.current;
+      const attachmentKey = (attachments ?? []).map((a) => a.name).join("|");
+      if (!guard.accept({ id, text: `${commandInput.trim() || text}\u0000${attachmentKey}` })) return;
+      let pending: Promise<unknown> | void;
+      try {
+        pending = dispatchSubmit(text, forceNewChannel, extraModelContext, attachments, documents);
+      } catch (err) {
+        guard.settle(id);
+        throw err;
+      }
+      if (pending) void pending.finally(() => guard.settle(id));
+      else guard.settle(id);
+    },
+    [commandInput, dispatchSubmit, isRunning],
+  );
+
   const handleShareCancel = useCallback(() => {
     // Drop the fetched messages from memory; nothing is sent or committed.
+    const request = shareRequest;
     setShareRequest(null);
+    if (request?.req.priority) {
+      // Metadata-only alternative: the newest inbox messages, no AI ranking.
+      appendLocalExchange(
+        request.displayText,
+        localProgramTurn(
+          buildGmailSearchProgram("in:inbox", "Latest inbox emails"),
+          "Nothing was shared with AI, so these aren't ranked by priority. Here are your latest inbox emails, newest first.",
+        ),
+        false,
+      );
+      return;
+    }
     showToast("Nothing was shared.");
-  }, [showToast]);
+  }, [appendLocalExchange, shareRequest, showToast]);
 
   const handleShareConfirm = useCallback(() => {
     const request = shareRequest;
@@ -2513,14 +2929,20 @@ function OpenUIWorkspace({
   const isStreamingActiveItem = Boolean(
     liveTargetId && activeItem && liveTargetId === activeItem.id && (isRunning || streamingAssistantText),
   );
+  // The streaming reply joins the saved turns as one more entry, keyed by the
+  // run's stable id, so completion swaps nothing (Requirement 18.2).
+  const streamingTurnId =
+    isStreamingActiveItem && liveTurnId && !activeItem?.messages.some((m) => m.id === liveTurnId)
+      ? liveTurnId
+      : null;
+  const feedTurns: ThreadTurn[] = activeItem
+    ? streamingTurnId
+      ? [...activeItem.messages, { id: streamingTurnId, role: "assistant", content: streamingAssistantText, timestamp: "" }]
+      : activeItem.messages
+    : [];
 
   const isMapSplitOpen = Boolean(
     mapState.open && activeItem && mapState.places.length > 0,
-  );
-
-  const activeCount = useMemo(
-    () => sidebarItems.filter((i) => i.status === "needs_reply").length,
-    [sidebarItems],
   );
 
   const emojiGrid = useMemo(() => {
@@ -2541,546 +2963,45 @@ function OpenUIWorkspace({
         overflow: "hidden",
       }}
     >
-      {/* Single Unified Extending Sidebar (Anchored 60px rail extends smoothly to 256px) */}
-      <aside
-        aria-label="Workspace Navigation"
-        className="oui-workspace-sidebar"
-        data-expanded={sidebarOpen}
-        style={{
-          width: sidebarOpen ? 256 : 60,
-          flexShrink: 0,
-          background: "#f7f7f8",
-          display: "flex",
-          flexDirection: "column",
-          justifyContent: "space-between",
-          minHeight: 0,
-          overflow: sidebarOpen ? "hidden" : "visible",
-          position: "relative",
-          zIndex: 30,
-          transition: "width 240ms cubic-bezier(0.22, 1, 0.36, 1)",
+      <WorkspaceSidebar
+        sidebarOpen={sidebarOpen}
+        onSetSidebarOpen={setSidebarOpen}
+        activeRoute="workspace"
+        items={items}
+        selectedId={selectedId}
+        searchOpen={searchOpen}
+        sidebarFilter={sidebarFilter}
+        onSidebarFilterChange={setSidebarFilter}
+        showArchived={showArchived}
+        onToggleShowArchived={() => setShowArchived((v) => !v)}
+        assistantLabel={assistantLabel}
+        onSelectHome={() => {
+          resetThreadContext();
+          setSelectedId(null);
         }}
-      >
-        <div
-          style={{
-            width: "100%",
-            display: "flex",
-            flexDirection: "column",
-            minHeight: 0,
-            flex: 1,
-          }}
-        >
-          {/* Top Logo + Seamless Collapse/Open Control */}
-          <div
-            style={{
-              height: 52,
-              padding: "0 12px",
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "space-between",
-              gap: 8,
-              flexShrink: 0,
-            }}
-          >
-            <button
-              type="button"
-              className="oui-sidebar-logo-btn"
-              aria-label={sidebarOpen ? "Home" : "Open sidebar"}
-              onClick={() => {
-                if (!sidebarOpen) {
-                  setSidebarOpen(true);
-                } else {
-                  resetThreadContext();
-                  setSelectedId(null);
-                }
-              }}
-              style={{
-                height: 36,
-                minWidth: 36,
-                borderRadius: 10,
-                border: "none",
-                background: "transparent",
-                color: "#18181b",
-                cursor: "pointer",
-                padding: 0,
-                display: "flex",
-                alignItems: "center",
-                gap: 8,
-              }}
-            >
-              <span
-                style={{
-                  width: 36,
-                  height: 36,
-                  display: "inline-flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  flexShrink: 0,
-                }}
-              >
-                <OpenUISantaLogo size={27} />
-              </span>
+        onOpenSearch={() => setSearchOpen(true)}
+        onSelectThreadsNav={() => {
+          if (!sidebarOpen) {
+            setSidebarOpen(true);
+          } else if (
+            (!activeItem || activeItem.id === ASSISTANT_ITEM_ID) &&
+            visibleSidebarItems.length > 0
+          ) {
+            if (activeItem) resetThreadContext();
+            setSelectedId(visibleSidebarItems[0].id);
+          }
+        }}
+        onSelectAssistant={openAssistant}
+        onSelectThread={(id) => {
+          if (id !== selectedId) {
+            resetThreadContext();
+          }
+          setSelectedId(id);
+        }}
+        onUnarchive={handleUnarchive}
+      />
 
-              {!sidebarOpen && (
-                <span className="oui-logo-tooltip">Open sidebar</span>
-              )}
-
-              <span
-                style={{
-                  fontSize: 17,
-                  fontWeight: 650,
-                  color: "#111111",
-                  letterSpacing: "-0.03em",
-                  fontFamily:
-                    'Inter, -apple-system, BlinkMacSystemFont, "SF Pro Display", sans-serif',
-                  whiteSpace: "nowrap",
-                  opacity: sidebarOpen ? 1 : 0,
-                  width: sidebarOpen ? "auto" : 0,
-                  overflow: "hidden",
-                  transition: "opacity 160ms ease",
-                }}
-              >
-                OpenUI
-              </span>
-            </button>
-
-            <button
-              type="button"
-              className="oui-sidebar-btn"
-              title="Collapse sidebar"
-              aria-label="Collapse sidebar"
-              onClick={() => setSidebarOpen(false)}
-              style={{
-                width: 28,
-                height: 28,
-                borderRadius: 8,
-                border: "none",
-                background: "transparent",
-                color: "#52525b",
-                cursor: "pointer",
-                display: sidebarOpen ? "inline-flex" : "none",
-                alignItems: "center",
-                justifyContent: "center",
-                flexShrink: 0,
-              }}
-            >
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
-                <rect x="3" y="3" width="18" height="18" rx="4" />
-                <path d="M9 3v18" />
-                <path d="m16 9-3 3 3 3" />
-              </svg>
-            </button>
-          </div>
-
-          {/* Seamless Anchored Navigation (Z.ai Home + Search + Threads + Personal Assistant + Connectors) */}
-          <div style={{ padding: "2px 12px 8px", display: "grid", gap: 3, flexShrink: 0 }}>
-            <button
-              type="button"
-              className="oui-sidebar-btn"
-              title="Home"
-              onClick={() => {
-                resetThreadContext();
-                setSelectedId(null);
-              }}
-              style={{
-                width: "100%",
-                height: 36,
-                border: "none",
-                background: !selectedId ? "rgba(15, 23, 42, 0.06)" : "transparent",
-                color: "#18181b",
-                padding: 0,
-                borderRadius: 10,
-                fontSize: 13,
-                fontWeight: 550,
-                letterSpacing: "-0.014em",
-                cursor: "pointer",
-                display: "flex",
-                alignItems: "center",
-                overflow: "hidden",
-              }}
-            >
-              <span
-                style={{
-                  width: 36,
-                  height: 36,
-                  display: "inline-flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  flexShrink: 0,
-                }}
-              >
-                {/* Z.ai-style seamless Home icon */}
-                <svg width="16.5" height="16.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M3.5 10.5 12 3.5l8.5 7v9a1.5 1.5 0 0 1-1.5 1.5h-4v-5.5a3 3 0 0 0-6 0V21H5a1.5 1.5 0 0 1-1.5-1.5v-9Z" />
-                </svg>
-              </span>
-              <span
-                style={{
-                  whiteSpace: "nowrap",
-                  opacity: sidebarOpen ? 1 : 0,
-                  transition: "opacity 160ms ease",
-                }}
-              >
-                Home
-              </span>
-            </button>
-
-            <button
-              type="button"
-              className="oui-sidebar-btn"
-              title="Search chats (Ctrl+Shift+K)"
-              onClick={() => setSearchOpen(true)}
-              style={{
-                width: "100%",
-                height: 36,
-                border: "none",
-                background: searchOpen ? "rgba(15, 23, 42, 0.06)" : "transparent",
-                color: "#3f3f46",
-                padding: 0,
-                borderRadius: 10,
-                fontSize: 13,
-                fontWeight: 500,
-                letterSpacing: "-0.012em",
-                cursor: "pointer",
-                display: "flex",
-                alignItems: "center",
-                overflow: "hidden",
-              }}
-            >
-              <span
-                style={{
-                  width: 36,
-                  height: 36,
-                  display: "inline-flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  flexShrink: 0,
-                }}
-              >
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
-                  <circle cx="11" cy="11" r="7.5" />
-                  <path d="m20.5 20.5-3.8-3.8" />
-                </svg>
-              </span>
-              <span
-                style={{
-                  whiteSpace: "nowrap",
-                  opacity: sidebarOpen ? 1 : 0,
-                  transition: "opacity 160ms ease",
-                }}
-              >
-                Search chats
-              </span>
-            </button>
-
-            <button
-              type="button"
-              className="oui-sidebar-btn"
-              title="Threads"
-              onClick={() => {
-                if (!sidebarOpen) {
-                  setSidebarOpen(true);
-                } else if (
-                  (!activeItem || activeItem.id === ASSISTANT_ITEM_ID) &&
-                  sidebarItems.length > 0
-                ) {
-                  if (activeItem) resetThreadContext();
-                  setSelectedId(sidebarItems[0].id);
-                }
-              }}
-              style={{
-                width: "100%",
-                height: 36,
-                border: "none",
-                background:
-                  activeItem && activeItem.id !== ASSISTANT_ITEM_ID
-                    ? "rgba(15, 23, 42, 0.06)"
-                    : "transparent",
-                color: "#3f3f46",
-                padding: 0,
-                borderRadius: 10,
-                fontSize: 13,
-                fontWeight: 500,
-                letterSpacing: "-0.012em",
-                cursor: "pointer",
-                display: "flex",
-                alignItems: "center",
-                overflow: "hidden",
-              }}
-            >
-              <span
-                style={{
-                  position: "relative",
-                  width: 36,
-                  height: 36,
-                  display: "inline-flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  flexShrink: 0,
-                }}
-              >
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
-                </svg>
-                {activeCount > 0 && (
-                  <span
-                    style={{
-                      position: "absolute",
-                      top: 3,
-                      right: 3,
-                      width: 7,
-                      height: 7,
-                      borderRadius: 9999,
-                      background: "#22c55e",
-                      border: "1.5px solid #f7f7f8",
-                    }}
-                  />
-                )}
-              </span>
-              <span
-                style={{
-                  whiteSpace: "nowrap",
-                  opacity: sidebarOpen ? 1 : 0,
-                  transition: "opacity 160ms ease",
-                }}
-              >
-                Threads
-              </span>
-            </button>
-
-            <button
-              type="button"
-              className="oui-sidebar-btn"
-              title={assistantLabel}
-              aria-current={selectedId === ASSISTANT_ITEM_ID ? "page" : undefined}
-              onClick={openAssistant}
-              style={{
-                width: "100%",
-                height: 36,
-                border: "none",
-                background:
-                  selectedId === ASSISTANT_ITEM_ID ? "rgba(15, 23, 42, 0.06)" : "transparent",
-                color: "#3f3f46",
-                padding: 0,
-                borderRadius: 10,
-                fontSize: 13,
-                fontWeight: 500,
-                letterSpacing: "-0.012em",
-                cursor: "pointer",
-                display: "flex",
-                alignItems: "center",
-                overflow: "hidden",
-              }}
-            >
-              <span
-                style={{
-                  width: 36,
-                  height: 36,
-                  display: "inline-flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  flexShrink: 0,
-                }}
-              >
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <path d="M12 3.5l1.9 4.6 4.6 1.9-4.6 1.9-1.9 4.6-1.9-4.6-4.6-1.9 4.6-1.9z" />
-                  <path d="M19 15.5l.8 1.7 1.7.8-1.7.8-.8 1.7-.8-1.7-1.7-.8 1.7-.8z" />
-                </svg>
-              </span>
-              <span
-                style={{
-                  whiteSpace: "nowrap",
-                  overflow: "hidden",
-                  textOverflow: "ellipsis",
-                  opacity: sidebarOpen ? 1 : 0,
-                  transition: "opacity 160ms ease",
-                }}
-              >
-                {assistantLabel}
-              </span>
-            </button>
-
-            <Link
-              href="/connectors"
-              className="oui-sidebar-btn"
-              title="Connectors"
-              style={{
-                width: "100%",
-                height: 36,
-                border: "none",
-                background: "transparent",
-                color: "#3f3f46",
-                padding: 0,
-                borderRadius: 10,
-                fontSize: 13,
-                fontWeight: 500,
-                letterSpacing: "-0.012em",
-                textDecoration: "none",
-                display: "flex",
-                alignItems: "center",
-                overflow: "hidden",
-              }}
-            >
-              <span
-                style={{
-                  width: 36,
-                  height: 36,
-                  display: "inline-flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  flexShrink: 0,
-                }}
-              >
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M9 2v5" />
-                  <path d="M15 2v5" />
-                  <path d="M6 7h12v4a6 6 0 0 1-12 0V7z" />
-                  <path d="M12 17v5" />
-                </svg>
-              </span>
-              <span
-                style={{
-                  whiteSpace: "nowrap",
-                  opacity: sidebarOpen ? 1 : 0,
-                  transition: "opacity 160ms ease",
-                }}
-              >
-                Connectors
-              </span>
-            </Link>
-          </div>
-
-          {/* Smoothly Revealed Thread Filters & List when Sidebar Extends */}
-          <div
-            aria-hidden={!sidebarOpen}
-            style={{
-              flex: 1,
-              minHeight: 0,
-              display: "flex",
-              flexDirection: "column",
-              opacity: sidebarOpen ? 1 : 0,
-              pointerEvents: sidebarOpen ? "auto" : "none",
-              overflow: "hidden",
-              transition: "opacity 160ms ease",
-            }}
-          >
-            <div style={{ width: 256, display: "flex", flexDirection: "column", minHeight: 0, flex: 1 }}>
-              <div style={{ display: "flex", gap: 6, padding: "4px 12px 4px" }}>
-                {SIDEBAR_FILTERS.map((f) => {
-                  const active = sidebarFilter === f.id;
-                  return (
-                    <button
-                      key={f.id}
-                      type="button"
-                      onClick={() => setSidebarFilter(f.id)}
-                      style={{
-                        border: active ? "1px solid #18181b" : "1px solid transparent",
-                        borderRadius: 9999,
-                        padding: "3.5px 11px",
-                        fontSize: 11.5,
-                        fontWeight: 600,
-                        letterSpacing: "-0.01em",
-                        cursor: "pointer",
-                        background: active ? "#18181b" : "transparent",
-                        color: active ? "#ffffff" : "#71717a",
-                      }}
-                    >
-                      {f.label}
-                    </button>
-                  );
-                })}
-              </div>
-
-              <div
-                style={{
-                  padding: "6px 14px 4px",
-                  fontSize: 11,
-                  fontWeight: 600,
-                  color: "#8e8e93",
-                  letterSpacing: "-0.01em",
-                }}
-              >
-                All
-              </div>
-
-              <div style={{ flex: 1, overflowY: "auto", padding: "2px 10px 12px" }}>
-                {filteredItems.map((item) => {
-                  const selected = activeItem?.id === item.id;
-                  return (
-                    <button
-                      key={item.id}
-                      type="button"
-                      className="oui-sidebar-btn"
-                      onClick={() => {
-                        if (item.id !== selectedId) {
-                          resetThreadContext();
-                        }
-                        setSelectedId(item.id);
-                      }}
-                      style={{
-                        width: "100%",
-                        textAlign: "left",
-                        border: "none",
-                        background: selected ? "rgba(15, 23, 42, 0.06)" : "transparent",
-                        color: selected ? "#18181b" : "#3f3f46",
-                        borderRadius: 9,
-                        padding: "6.5px 10px",
-                        marginBottom: 2,
-                        fontSize: 12.75,
-                        fontWeight: selected ? 600 : 470,
-                        letterSpacing: "-0.012em",
-                        cursor: "pointer",
-                        display: "flex",
-                        alignItems: "center",
-                        justifyContent: "space-between",
-                        gap: 8,
-                      }}
-                    >
-                      <span
-                        style={{
-                          display: "flex",
-                          alignItems: "center",
-                          gap: 8,
-                          minWidth: 0,
-                          overflow: "hidden",
-                          textOverflow: "ellipsis",
-                          whiteSpace: "nowrap",
-                        }}
-                      >
-                        <svg width="13.5" height="13.5" viewBox="0 0 24 24" fill="none" stroke="#8e8e93" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" style={{ flexShrink: 0 }}>
-                          <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
-                        </svg>
-                        <span
-                          style={{
-                            overflow: "hidden",
-                            textOverflow: "ellipsis",
-                            whiteSpace: "nowrap",
-                          }}
-                        >
-                          {item.subject || item.slug}
-                        </span>
-                        {SEEDED_INBOX_ITEMS.some((seed) => seed.id === item.id) && (
-                          <span
-                            title="Sample conversation, not real account data"
-                            style={{ flexShrink: 0, fontSize: 10, color: "#8e8e93", border: "1px solid #e5e5ea", borderRadius: 999, padding: "0 6px", lineHeight: "16px" }}
-                          >
-                            Sample
-                          </span>
-                        )}
-                      </span>
-
-                      {item.messages.some((m) => m.starred) && (
-                        <span style={{ fontSize: 11, color: "#f59e0b", flexShrink: 0 }}>★</span>
-                      )}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          </div>
-        </div>
-      </aside>
-
-      {/* Main Canvas Stage (100% Full Height & Width with Seamless Top-to-Bottom Gradient) */}
+      {/* Main Canvas Stage (flat #fafafc on threads & My Assistant; Home untouched) */}
       <main
         style={{
           flex: 1,
@@ -3091,13 +3012,11 @@ function OpenUIWorkspace({
           display: "flex",
           flexDirection: "column",
           position: "relative",
-          backgroundColor: !activeItem ? "#FAF9F7" : "#FAFAFC",
-          backgroundImage: !activeItem
-            ? "none"
-            : "radial-gradient(120% 85% at 50% 0%, #E3EEF9 0%, #F3F5F8 46%, #ECEEF3 100%)",
+          backgroundColor: !activeItem && !resolvingInitialChat ? "#FAF9F7" : "#fafafc",
+          backgroundImage: "none",
         }}
       >
-        {/* Clean Minimal Top Header (Zero Top-Right Model Dropdown) */}
+        {/* Clean Minimal Top Header (overlays Home dither so top has zero gap) */}
         <header
           style={{
             height: 46,
@@ -3108,28 +3027,51 @@ function OpenUIWorkspace({
             justifyContent: "space-between",
             background: "transparent",
             gap: 12,
-            position: "relative",
+            position: !activeItem && !resolvingInitialChat ? "absolute" : "relative",
+            top: !activeItem && !resolvingInitialChat ? 0 : undefined,
+            left: !activeItem && !resolvingInitialChat ? 0 : undefined,
+            right: !activeItem && !resolvingInitialChat ? 0 : undefined,
             zIndex: 10,
+            pointerEvents: "none",
           }}
         >
-          <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
-            {activeItem ? (
-              <button
-                type="button"
-                className="oui-workspace-header-label"
-                title="Open chat search"
-                onClick={() => setSearchOpen(true)}
-              >
-                {activeItem.id === ASSISTANT_ITEM_ID
-                  ? assistantLabel
-                  : activeItem.subject || activeItem.slug}
-              </button>
-            ) : (
-              <span className="oui-workspace-header-label">OpenUI</span>
-            )}
+          <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0, pointerEvents: "auto" }}>
+            <span className="oui-workspace-header-label">OpenUI</span>
           </div>
 
-          <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 10, pointerEvents: "auto" }}>
+            {activeItem?.id === ASSISTANT_ITEM_ID && activeItem.messages.length > 0 && (
+              <button
+                type="button"
+                className="oui-ghost-btn"
+                onClick={() => {
+                  resetThreadContext();
+                  setItems((prev) =>
+                    saveInboxItems(
+                      prev.map((item) =>
+                        item.id === ASSISTANT_ITEM_ID
+                          ? { ...item, messages: [] }
+                          : item,
+                      ),
+                    ),
+                  );
+                  showToast("Cleared My Assistant chat");
+                }}
+                style={{
+                  border: "none",
+                  borderRadius: 9999,
+                  padding: "6px 12px",
+                  fontSize: 12,
+                  fontWeight: 550,
+                  cursor: "pointer",
+                  background: "transparent",
+                  color: "#6b7280",
+                }}
+              >
+                Clear chat
+              </button>
+            )}
+
             {toast && (
               <span
                 style={{
@@ -3209,887 +3151,651 @@ function OpenUIWorkspace({
                 transition: "padding 280ms cubic-bezier(0.22, 1, 0.36, 1)",
               }}
             >
-          {!activeItem ? (
-            /* Vertically Centered Welcome Hero w/ Christmas Village Halftone Ordered-Dither Matrix */
-            <div
-              key="welcome-stage"
-              className="oui-winter-home"
-            >
-              {/* Atmospheric 8x8 Bayer Ordered-Dithered Winter Scenery Layer */}
-              <HalftoneWinterDither />
+              {resolvingInitialChat && !activeItem ? (
+                <div style={{ minHeight: "100%", background: "#fafafc" }} />
+              ) : !activeItem ? (
+                /* Vertically Centered Welcome Hero w/ Christmas Village Halftone Ordered-Dither Matrix */
+                <div
+                  key="welcome-stage"
+                  className="oui-winter-home"
+                >
+                  {/* Atmospheric 8x8 Bayer Ordered-Dithered Winter Scenery Layer */}
+                  <HalftoneWinterDither />
 
-              {/* Center-Aligned Mascot + Heading + Prompt Bar + Immediate Demo Filters */}
-              <div className="oui-winter-content">
-                <div className="oui-winter-hero">
-                  <HeroMascot />
-                  <h2>What can I help with?</h2>
-
-                  <InlineComposer
-                    value={commandInput}
-                    onChange={setCommandInput}
-                    textareaRef={commandInputRef}
-                    isRunning={isRunning}
-                    selectedModel={selectedModel}
-                    onModelChange={onModelChange}
-                    onCancel={cancelMessage}
-                    onNotify={showToast}
-                    placeholder="Describe an interface, dashboard, or experience..."
-                    popoverPlacement="down"
-                    onSubmit={({
-                      searchMode,
-                      canvasMode,
-                      attachmentContext,
-                      attachmentNames,
-                      attachments,
-                      documents,
-                    }) => {
-                      const basePrompt =
-                        commandInput.trim() ||
-                        (attachmentNames?.length
-                          ? `Scan and summarize the attached files (${attachmentNames.join(", ")}) with clear insights.`
-                          : "");
-                      const hints: string[] = [];
-                      if (searchMode) {
-                        hints.push(
-                          "Use web search to ground answers with verified facts, prices, and real images.",
-                        );
-                      }
-                      if (canvasMode) {
-                        hints.push("Render an interactive HtmlView canvas.");
-                      }
-                      if (attachmentContext) {
-                        hints.push(attachmentContext);
-                      }
-                      routeSubmit(
-                        basePrompt,
-                        true,
-                        hints.length > 0 ? hints.join("\n\n") : undefined,
-                        attachments,
-                        documents,
-                      );
-                    }}
-                  />
-                </div>
-
-                {/* Demos Section Directly Below Prompt Bar */}
-                <DemoShowcaseGallery />
-              </div>
-            </div>
-          ) : (
-            /* Persistent Multi-Turn Conversation Feed */
-            <div
-              key={activeItem.id}
-              className="slide-stage-enter"
-              style={{
-                width: "100%",
-                maxWidth: isMapSplitOpen ? 1400 : 1020,
-                margin: "0 auto",
-                display: "grid",
-                gap: 20,
-                transition: "max-width 300ms cubic-bezier(0.22, 1, 0.36, 1)",
-              }}
-            >
-              {activeItem.messages.map((turn, index) => {
-                if (turn.role === "user") {
-                  const hasAttachments = Boolean(turn.attachments && turn.attachments.length > 0);
-                  return (
-                    <div
-                      key={turn.id}
-                      style={{
-                        display: "flex",
-                        flexDirection: "column",
-                        alignItems: "flex-end",
-                        gap: 8,
-                      }}
-                    >
-                      {hasAttachments && (
-                        <div
-                          style={{
-                            display: "flex",
-                            flexWrap: "wrap",
-                            justifyContent: "flex-end",
-                            gap: 8,
-                            maxWidth: "min(100%, 42rem)",
-                          }}
-                        >
-                          {turn.attachments!.map((att, idx) =>
-                            att.kind === "image" && att.previewUrl ? (
-                              <img
-                                key={`${att.name}-${idx}`}
-                                src={att.previewUrl}
-                                alt={att.name}
-                                title={att.name}
-                                style={{
-                                  maxWidth: 210,
-                                  maxHeight: 150,
-                                  borderRadius: 14,
-                                  objectFit: "cover",
-                                  border: "1px solid rgba(15, 23, 42, 0.08)",
-                                  boxShadow: "0 4px 14px rgba(15, 23, 42, 0.08)",
-                                  display: "block",
-                                }}
-                              />
-                            ) : (
-                              <span
-                                key={`${att.name}-${idx}`}
-                                style={{
-                                  display: "inline-flex",
-                                  alignItems: "center",
-                                  gap: 6,
-                                  padding: "5px 10px",
-                                  borderRadius: 10,
-                                  background: "rgba(255, 255, 255, 0.92)",
-                                  border: "1px solid rgba(228, 228, 231, 0.9)",
-                                  fontSize: 12,
-                                  fontWeight: 550,
-                                  color: "#18181b",
-                                }}
-                              >
-                                <span>{att.name}</span>
-                                <span style={{ fontSize: 11, color: "#71717a" }}>· {att.summary}</span>
-                              </span>
-                            ),
-                          )}
-                        </div>
-                      )}
-
-                      <div className="oui-chat-bubble oui-user-chat-bubble">
-                        {turn.content}
+                  {/* Center-Aligned Mascot + Heading + Prompt Bar + Immediate Demo Filters */}
+                  <div className="oui-winter-content">
+                    <div className="oui-winter-hero">
+                      <div className="oui-winter-hero-center">
+                        <HeroMascot />
+                        <h2>What can I help with?</h2>
                       </div>
+
+                      <InlineComposer
+                        value={commandInput}
+                        onChange={setCommandInput}
+                        textareaRef={commandInputRef}
+                        isRunning={isRunning}
+                        selectedModel={selectedModel}
+                        onModelChange={onModelChange}
+                        onCancel={cancelMessage}
+                        onNotify={showToast}
+                        placeholder="Describe an interface, dashboard, or experience..."
+                        popoverPlacement="down"
+                        onSubmit={({
+                          searchMode,
+                          canvasMode,
+                          attachmentContext,
+                          attachmentNames,
+                          attachments,
+                          documents,
+                        }) => {
+                          const basePrompt =
+                            commandInput.trim() ||
+                            (attachmentNames?.length
+                              ? `Scan and summarize the attached files (${attachmentNames.join(", ")}) with clear insights.`
+                              : "");
+                          const hints: string[] = [];
+                          if (searchMode) {
+                            hints.push(
+                              "Use web search to ground answers with verified facts, prices, and real images.",
+                            );
+                          }
+                          if (canvasMode) {
+                            hints.push("Render an interactive HtmlView canvas.");
+                          }
+                          if (attachmentContext) {
+                            hints.push(attachmentContext);
+                          }
+                          routeSubmit(
+                            basePrompt,
+                            true,
+                            hints.length > 0 ? hints.join("\n\n") : undefined,
+                            attachments,
+                            documents,
+                          );
+                        }}
+                      />
                     </div>
-                  );
-                }
 
-                const reactions = Object.entries(turn.reactions ?? {});
-                const isPickerOpen = openPickerTurnId === turn.id;
-                const isCopied = copiedTurnId === turn.id;
-                const isWideStageTurn = /\b(?:HtmlView|ChannelFrame|ChatMockCard|DynamicIslandCard|DecisionCard|ReviewRankCard|EntityDeepDiveCard|NextSteps)\s*\(/.test(turn.content);
-                const hasSelfFramedCard = /\b(?:HtmlView|ChannelFrame|ChatMockCard|DynamicIslandCard)\s*\(/.test(turn.content);
-                const savedReply = splitLookupAnnouncement(turn.content);
-                if (savedReply.announcement && !savedReply.content && activeItem.messages[index + 1]?.role === "assistant") {
-                  return null;
-                }
-                const leadInNarrative = turn.leadIn ?? deriveLeadInNarrative(savedReply.content || turn.content);
+                    {/* Demos Section Directly Below Prompt Bar */}
+                    <DemoShowcaseGallery />
+                  </div>
+                </div>
+              ) : (
+                /* Persistent Multi-Turn Conversation Feed */
+                <div
+                  key={activeItem.id}
+                  className="slide-stage-enter"
+                  style={{
+                    width: "100%",
+                    maxWidth: isMapSplitOpen ? 1400 : 1020,
+                    margin: "0 auto",
+                    display: "grid",
+                    gap: 20,
+                    transition: "max-width 300ms cubic-bezier(0.22, 1, 0.36, 1)",
+                  }}
+                >
+                  {feedTurns.map((turn, index) => {
+                    if (turn.emailEvent) {
+                      if (!turn.emailEvent.showDivider && feedTurns[index - 1]?.emailEvent) return null;
+                      const batch = [turn];
+                      for (let next = index + 1; next < feedTurns.length; next++) {
+                        const entry = feedTurns[next];
+                        if (!entry.emailEvent || entry.emailEvent.showDivider) break;
+                        batch.push(entry);
+                      }
+                      const sources: GmailSource[] = batch.flatMap(({ emailEvent }) => emailEvent ? [{
+                        threadId: emailEvent.threadId,
+                        messageId: emailEvent.messageId,
+                        from: emailEvent.fromName || emailEvent.fromEmail,
+                        subject: emailEvent.subject,
+                        date: emailEvent.receivedAt,
+                      }] : []);
+                      return (
+                        <ChatMessage key={turn.id} role="assistant" author={assistantLabel}>
+                          <div className="oui-inbox-activity">
+                            {batch.map(({ id, emailEvent: ev }, sourceIndex) => ev && (
+                              <button key={id} className="oui-inbox-activity-entry" type="button" onClick={() => setDrawer({ sources, index: sourceIndex })}>
+                                <span className="oui-inbox-activity-meta">
+                                  <span>{ev.fromName || ev.fromEmail || "Gmail"}</span>
+                                  <time dateTime={ev.receivedAt}>{formatShortReceived(ev.receivedAt)}</time>
+                                </span>
+                                <strong>{ev.subject}</strong>
+                                {ev.snippet && <span>{cleanActivitySnippet(ev.snippet)}</span>}
+                              </button>
+                            ))}
+                          </div>
+                        </ChatMessage>
+                      );
+                    }
 
-                return (
-                  <div
-                    key={turn.id}
-                    className="oui-msg-row"
-                    data-toolbar-open={isPickerOpen ? "true" : "false"}
-                    style={{
-                      display: "flex",
-                      alignItems: "flex-start",
-                      gap: 12,
-                    }}
-                  >
-                    <OpenUISantaLogo size={28} />
-
-                    <div
-                      style={{
-                        flex: 1,
-                        minWidth: 0,
-                        display: "flex",
-                        flexDirection: "column",
-                        alignItems: "flex-start",
-                        gap: 5,
-                      }}
-                    >
-                      <div
-                        style={{
-                          display: "flex",
-                          alignItems: "center",
-                          gap: 8,
-                          paddingLeft: 2,
-                        }}
-                      >
-                        <span
-                          style={{
-                            fontSize: 12,
-                            fontWeight: 550,
-                            color: "#111111",
-                          }}
+                    if (turn.role === "user") {
+                      const hasAttachments = Boolean(turn.attachments && turn.attachments.length > 0);
+                      return (
+                        <ChatMessage
+                          key={turn.id}
+                          role={messageLayout(turn).role}
+                          attachments={hasAttachments && (
+                            <div
+                              style={{
+                                display: "flex",
+                                flexWrap: "wrap",
+                                justifyContent: "flex-end",
+                                gap: 8,
+                                maxWidth: "min(100%, 42rem)",
+                              }}
+                            >
+                              {turn.attachments!.map((att, idx) =>
+                                att.kind === "image" && att.previewUrl ? (
+                                  <img
+                                    key={`${att.name}-${idx}`}
+                                    src={att.previewUrl}
+                                    alt={att.name}
+                                    title={att.name}
+                                    style={{
+                                      maxWidth: 210,
+                                      maxHeight: 150,
+                                      borderRadius: 14,
+                                      objectFit: "cover",
+                                      border: "1px solid rgba(15, 23, 42, 0.08)",
+                                      boxShadow: "0 4px 14px rgba(15, 23, 42, 0.08)",
+                                      display: "block",
+                                    }}
+                                  />
+                                ) : (
+                                  <span
+                                    key={`${att.name}-${idx}`}
+                                    style={{
+                                      display: "inline-flex",
+                                      alignItems: "center",
+                                      gap: 6,
+                                      padding: "5px 10px",
+                                      borderRadius: 10,
+                                      background: "rgba(255, 255, 255, 0.92)",
+                                      border: "1px solid rgba(228, 228, 231, 0.9)",
+                                      fontSize: 12,
+                                      fontWeight: 550,
+                                      color: "#18181b",
+                                    }}
+                                  >
+                                    <span>{att.name}</span>
+                                    <span style={{ fontSize: 11, color: "#71717a" }}>· {att.summary}</span>
+                                  </span>
+                                ),
+                              )}
+                            </div>
+                          )}
                         >
-                          {assistantName ?? "OpenUI"}
-                        </span>
-                        <span style={{ fontSize: 11.5, color: "#98989e" }}>
-                          {turn.timestamp}
-                        </span>
-                        {turn.starred && (
-                          <span
-                            title="Starred"
-                            style={{ fontSize: 11.5, color: "#f59e0b" }}
-                          >
-                            ★
-                          </span>
-                        )}
-                      </div>
+                          {turn.content}
+                        </ChatMessage>
+                      );
+                    }
 
-                      {/* Muse Narrative Lead-In Bubble + Interactive Card Surface */}
-                      {lookupExitTurnId === turn.id ? (
-                        <LookupStatus message={lookupCompleteMessage} onDismiss={() => setLookupExitTurnId(null)} />
-                      ) : leadInNarrative && (
-                        <div
-                          style={{
-                            maxWidth: "min(100%, 42rem)",
-                            background: "#EAECEF",
-                            color: "#111111",
-                            borderRadius: "18px 18px 18px 4px",
-                            padding: "10px 15px",
-                            marginBottom: 4,
-                          }}
-                        >
-                          <FormattedProseMarkdown text={leadInNarrative} />
-                        </div>
-                      )}
+                    // The streaming turn uses the run's stable id, so it is the same
+                    // keyed ChatMessage before and after it is saved (Requirement 18.2).
+                    const isLiveTurn = turn.id === streamingTurnId;
+                    const reactions = isLiveTurn ? [] : Object.entries(turn.reactions ?? {});
+                    const isPickerOpen = openPickerTurnId === turn.id;
+                    const isCopied = copiedTurnId === turn.id;
+                    const savedReply = splitLookupAnnouncement(turn.content);
+                    if (!isLiveTurn && savedReply.announcement && !savedReply.content && feedTurns[index + 1]?.role === "assistant") {
+                      return null;
+                    }
+                    const bodyContent = isLiveTurn ? liveResponse : savedReply.content || turn.content;
+                    const leadInNarrative = isLiveTurn
+                      ? streamingLeadIn
+                      : turn.leadIn ?? deriveLeadInNarrative(bodyContent);
+                    const statusLine = isLiveTurn
+                      ? lookupMessage
+                        ? <LookupStatus message={lookupMessage} pending={lookupPending} live onDismiss={dismissLiveLookup} />
+                        : null
+                      : lookupExitTurnId === turn.id
+                        ? <LookupStatus message={lookupCompleteMessage} onDismiss={() => setLookupExitTurnId(null)} />
+                        : null;
+                    const hostHidden = isLiveTurn && (!streamingCardReady || Boolean(lookupMessage && lookupPending));
+                    const showTyping = isLiveTurn && !lookupMessage && (!streamingAssistantText || !streamingCardReady);
+                    const layout = messageLayout({ role: "assistant", streaming: isLiveTurn }, assistantName);
+                    const hasGmailSources = Boolean(turn.gmailSources && turn.gmailSources.length > 0);
+                    const hasFooter = !isLiveTurn && (reactions.length > 0 || Boolean(turn.gmailDraft?.sent) || hasGmailSources);
 
-                      <div
-                        style={{
-                          position: "relative",
-                          maxWidth: isMapSplitOpen
-                            ? 1400
-                            : isWideStageTurn
-                              ? 960
-                              : 736,
-                          width: "100%",
-                          transition: "max-width 300ms cubic-bezier(0.22, 1, 0.36, 1)",
-                        }}
+                    return (
+                      <ChatMessage
+                        key={turn.id}
+                        role={layout.role}
+                        author={layout.author}
+                        timestamp={isLiveTurn ? undefined : turn.timestamp}
+                        streaming={isLiveTurn}
+                        toolbarOpen={isPickerOpen}
+                        maxWidth={messageBodyMaxWidth(isLiveTurn ? streamingAssistantText : turn.content, isMapSplitOpen)}
+                        headerExtra={turn.starred && !isLiveTurn ? (
+                          <span title="Starred" style={{ fontSize: 12, color: "#f59e0b" }}>★</span>
+                        ) : undefined}
+                        footer={hasFooter ? (
+                          <>
+                            {reactions.length > 0 && (
+                              <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                                {reactions.map(([emoji, count]) => (
+                                  <button
+                                    key={emoji}
+                                    type="button"
+                                    onClick={() =>
+                                      setItems((prev) =>
+                                        toggleTurnReaction(
+                                          prev,
+                                          activeItem.id,
+                                          turn.id,
+                                          emoji,
+                                        ),
+                                      )
+                                    }
+                                    style={{
+                                      border: "none",
+                                      background: "#ffffff",
+                                      borderRadius: 9999,
+                                      padding: "2px 9px",
+                                      fontSize: 12,
+                                      cursor: "pointer",
+                                      display: "inline-flex",
+                                      alignItems: "center",
+                                      gap: 4,
+                                      boxShadow: "0 1px 3px rgba(0, 0, 0, 0.04)",
+                                    }}
+                                  >
+                                    <span>{emoji}</span>
+                                    <span style={{ color: "#6b6b70", fontWeight: 600 }}>
+                                      {count}
+                                    </span>
+                                  </button>
+                                ))}
+                              </div>
+                            )}
+
+                            {turn.gmailDraft?.sent && <ActionStatus state="success" label="Sent" />}
+
+                            {hasGmailSources && (
+                              <GmailSourcesFooter
+                                turn={turn}
+                                isLatestDigest={turn.id === latestDigestTurnId}
+                                disabled={digestBusy || isRunning}
+                                onOpen={setDrawer}
+                                onNext={runDigest}
+                              />
+                            )}
+                          </>
+                        ) : undefined}
                       >
+                        {/* One group: acknowledgement / status line, then the result (Requirement 18.3). */}
+                        {statusLine ?? (leadInNarrative ? <FormattedProseMarkdown text={leadInNarrative} /> : null)}
+
+                        {showTyping ? (
+                          <TypingIndicator label={executingToolCallIds.size > 0 ? "Searching..." : "Working"} />
+                        ) : null}
+
                         <div
                           className="oui-renderer-host"
-                          style={{
-                            background: hasSelfFramedCard ? "transparent" : "#FFFFFF",
-                            borderRadius: 22,
-                            padding: hasSelfFramedCard ? 0 : "18px 22px",
-                            border: hasSelfFramedCard ? "none" : "1px solid rgba(15, 23, 42, 0.06)",
-                            boxShadow: hasSelfFramedCard
-                              ? "none"
-                              : "0 10px 30px rgba(15, 23, 42, 0.05)",
-                            fontSize: 15.5,
-                            fontWeight: 500,
-                            lineHeight: 1.58,
-                            letterSpacing: "-0.014em",
-                            color: "#111111",
-                            WebkitFontSmoothing: "antialiased",
-                          }}
+                          aria-hidden={hostHidden || undefined}
+                          style={hostHidden ? HIDDEN_HOST_STYLE : undefined}
                         >
                           <DraftTurnContext.Provider
-                            value={{
+                            value={isLiveTurn ? { chatId: activeItem.id, turnId: turn.id } : {
                               chatId: activeItem.id,
                               turnId: turn.id,
                               ...(turn.gmailDraft ? { hostDraftId: turn.gmailDraft.draftId } : {}),
                             }}
                           >
                             <DocTurnScope chatId={activeItem.id}>
-                              <OpenUIResponseBody
-                                response={savedReply.content || turn.content}
-                                isStreaming={false}
-                                onAction={(ev) => {
-                                  void handleAction(ev);
-                                }}
-                              />
+                              {bodyContent ? (
+                                <OpenUIResponseBody
+                                  response={bodyContent}
+                                  isStreaming={isLiveTurn ? isRunning : false}
+                                  onReset={isLiveTurn ? () => setLiveTargetId(null) : undefined}
+                                  onVisualReadyChange={isLiveTurn ? setStreamingCardReady : undefined}
+                                  onAction={(ev) => {
+                                    void handleAction(ev);
+                                  }}
+                                />
+                              ) : null}
                             </DocTurnScope>
                           </DraftTurnContext.Provider>
                         </div>
 
                         {/* Floating 3-Action Hover Pill: React, Copy, Star */}
-                        <div
-                          className="oui-hover-pill"
-                          data-emoji-popover-root="true"
-                          style={{
-                            position: "absolute",
-                            right: 14,
-                            bottom: -18,
-                            zIndex: 30,
-                            display: "flex",
-                            alignItems: "center",
-                            gap: 2,
-                            background: "#ffffff",
-                            border: "1px solid rgba(17, 17, 17, 0.08)",
-                            borderRadius: 14,
-                            padding: "4px 6px",
-                            boxShadow: "0 6px 20px rgba(0, 0, 0, 0.09)",
-                          }}
-                        >
-                          <button
-                            type="button"
-                            title="Add reaction"
-                            aria-label="React"
-                            onClick={() => {
-                              setOpenPickerTurnId(isPickerOpen ? null : turn.id);
-                              setEmojiSearch("");
-                            }}
+                        {!isLiveTurn && (
+                          <div
+                            className="oui-hover-pill"
+                            data-emoji-popover-root="true"
                             style={{
-                              width: 26,
-                              height: 24,
-                              borderRadius: 8,
-                              border: "none",
-                              background: isPickerOpen ? "#f2f2f0" : "transparent",
-                              color: "#52525b",
-                              cursor: "pointer",
-                              display: "inline-flex",
+                              position: "absolute",
+                              right: 14,
+                              bottom: -18,
+                              zIndex: 30,
+                              display: "flex",
                               alignItems: "center",
-                              justifyContent: "center",
+                              gap: 2,
+                              background: "#ffffff",
+                              border: "1px solid rgba(17, 17, 17, 0.08)",
+                              borderRadius: 14,
+                              padding: "4px 6px",
+                              boxShadow: "0 6px 20px rgba(0, 0, 0, 0.09)",
                             }}
                           >
-                            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
-                              <circle cx="12" cy="12" r="10" />
-                              <path d="M8 14s1.5 2 4 2 4-2 4-2" />
-                              <line x1="9" y1="9" x2="9.01" y2="9" />
-                              <line x1="15" y1="9" x2="15.01" y2="9" />
-                            </svg>
-                          </button>
-
-                          <button
-                            type="button"
-                            title="Copy message"
-                            aria-label="Copy"
-                            onClick={() => void handleCopyTurn(turn.id, turn.content)}
-                            style={{
-                              width: 26,
-                              height: 24,
-                              borderRadius: 8,
-                              border: "none",
-                              background: "transparent",
-                              color: isCopied ? "#16a34a" : "#52525b",
-                              cursor: "pointer",
-                              display: "inline-flex",
-                              alignItems: "center",
-                              justifyContent: "center",
-                            }}
-                          >
-                            {isCopied ? (
-                              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-                                <polyline points="20 6 9 17 4 12" />
-                              </svg>
-                            ) : (
-                              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
-                                <rect x="9" y="9" width="13" height="13" rx="3" />
-                                <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
-                              </svg>
-                            )}
-                          </button>
-
-                          <button
-                            type="button"
-                            title={turn.starred ? "Remove star" : "Star message"}
-                            aria-label="Star"
-                            onClick={() => {
-                              setItems((prev) =>
-                                toggleTurnStar(prev, activeItem.id, turn.id),
-                              );
-                            }}
-                            style={{
-                              width: 26,
-                              height: 24,
-                              borderRadius: 8,
-                              border: "none",
-                              background: "transparent",
-                              color: turn.starred ? "#f59e0b" : "#52525b",
-                              cursor: "pointer",
-                              display: "inline-flex",
-                              alignItems: "center",
-                              justifyContent: "center",
-                            }}
-                          >
-                            <svg
-                              width="15"
-                              height="15"
-                              viewBox="0 0 24 24"
-                              fill={turn.starred ? "#f59e0b" : "none"}
-                              stroke="currentColor"
-                              strokeWidth="1.9"
-                              strokeLinecap="round"
-                              strokeLinejoin="round"
-                            >
-                              <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" />
-                            </svg>
-                          </button>
-
-                          {isPickerOpen && (
-                            <div
-                              style={{
-                                position: "absolute",
-                                right: 0,
-                                bottom: 32,
-                                width: 256,
-                                background: "#ffffff",
-                                border: "1px solid rgba(17, 17, 17, 0.08)",
-                                borderRadius: 16,
-                                padding: 10,
-                                boxShadow: "0 14px 36px rgba(0, 0, 0, 0.14)",
-                                display: "grid",
-                                gap: 8,
-                                zIndex: 50,
-                              }}
-                            >
-                              <input
-                                type="text"
-                                value={emojiSearch}
-                                onChange={(e) => setEmojiSearch(e.target.value)}
-                                placeholder="Filter emoji..."
-                                style={{
-                                  width: "100%",
-                                  border: "none",
-                                  background: "#f4f4f2",
-                                  borderRadius: 10,
-                                  padding: "6px 10px",
-                                  fontSize: 12.5,
-                                  outline: "none",
-                                  color: "#111111",
-                                }}
-                              />
-
-                              <div
-                                style={{
-                                  display: "flex",
-                                  justifyContent: "space-between",
-                                  gap: 2,
-                                }}
-                              >
-                                {QUICK_EMOJIS.map((em) => (
-                                  <button
-                                    key={em}
-                                    type="button"
-                                    onClick={() => {
-                                      setItems((prev) =>
-                                        toggleTurnReaction(
-                                          prev,
-                                          activeItem.id,
-                                          turn.id,
-                                          em,
-                                        ),
-                                      );
-                                      setOpenPickerTurnId(null);
-                                    }}
-                                    style={{
-                                      border: "none",
-                                      background: "transparent",
-                                      fontSize: 16,
-                                      padding: 3,
-                                      borderRadius: 6,
-                                      cursor: "pointer",
-                                    }}
-                                  >
-                                    {em}
-                                  </button>
-                                ))}
-                              </div>
-
-                              <div
-                                style={{
-                                  borderTop: "1px solid #efefed",
-                                  paddingTop: 6,
-                                  display: "grid",
-                                  gridTemplateColumns: "repeat(8, 1fr)",
-                                  gap: 2,
-                                }}
-                              >
-                                {emojiGrid.map((em) => (
-                                  <button
-                                    key={em}
-                                    type="button"
-                                    onClick={() => {
-                                      setItems((prev) =>
-                                        toggleTurnReaction(
-                                          prev,
-                                          activeItem.id,
-                                          turn.id,
-                                          em,
-                                        ),
-                                      );
-                                      setOpenPickerTurnId(null);
-                                    }}
-                                    style={{
-                                      border: "none",
-                                      background: "transparent",
-                                      fontSize: 15,
-                                      padding: 3,
-                                      borderRadius: 6,
-                                      cursor: "pointer",
-                                    }}
-                                  >
-                                    {em}
-                                  </button>
-                                ))}
-                              </div>
-                            </div>
-                          )}
-                        </div>
-                      </div>
-
-                      {reactions.length > 0 && (
-                        <div style={{ display: "flex", gap: 6, flexWrap: "wrap", paddingTop: 2 }}>
-                          {reactions.map(([emoji, count]) => (
                             <button
-                              key={emoji}
                               type="button"
-                              onClick={() =>
-                                setItems((prev) =>
-                                  toggleTurnReaction(
-                                    prev,
-                                    activeItem.id,
-                                    turn.id,
-                                    emoji,
-                                  ),
-                                )
-                              }
+                              title="Add reaction"
+                              aria-label="React"
+                              onClick={() => {
+                                setOpenPickerTurnId(isPickerOpen ? null : turn.id);
+                                setEmojiSearch("");
+                              }}
                               style={{
+                                width: 26,
+                                height: 24,
+                                borderRadius: 8,
                                 border: "none",
-                                background: "#ffffff",
-                                borderRadius: 9999,
-                                padding: "2px 9px",
-                                fontSize: 12,
+                                background: isPickerOpen ? "#f2f2f0" : "transparent",
+                                color: "#52525b",
                                 cursor: "pointer",
                                 display: "inline-flex",
                                 alignItems: "center",
-                                gap: 4,
-                                boxShadow: "0 1px 3px rgba(0, 0, 0, 0.04)",
+                                justifyContent: "center",
                               }}
                             >
-                              <span>{emoji}</span>
-                              <span style={{ color: "#6b6b70", fontWeight: 600 }}>
-                                {count}
-                              </span>
+                              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+                                <circle cx="12" cy="12" r="10" />
+                                <path d="M8 14s1.5 2 4 2 4-2 4-2" />
+                                <line x1="9" y1="9" x2="9.01" y2="9" />
+                                <line x1="15" y1="9" x2="15.01" y2="9" />
+                              </svg>
                             </button>
-                          ))}
-                        </div>
-                      )}
 
-                      {turn.gmailDraft?.sent && (
-                        <div style={{ paddingTop: reactions.length > 0 ? 0 : 2 }}>
-                          <ActionStatus state="success" label="Sent" />
-                        </div>
-                      )}
-
-                      {turn.gmailSources && turn.gmailSources.length > 0 && (() => {
-                        const n = turn.gmailSources.length;
-                        const batch = turn.gmailBatch;
-                        const label =
-                          batch?.kind === "new"
-                            ? `${n} new ${n === 1 ? "message" : "messages"}`
-                            : undefined;
-                        let next: { text: string; req: DigestRequest; display: string } | null = null;
-                        if (batch && turn.id === latestDigestTurnId) {
-                          if (batch.kind === "new" && batch.remaining > 0) {
-                            next = {
-                              text: `Next 5 · ${batch.remaining} remaining`,
-                              req: { mode: "continue" },
-                              display: "Show the next emails",
-                            };
-                          } else if (
-                            (batch.kind === "latest" || batch.kind === "older") &&
-                            batch.nextPageToken
-                          ) {
-                            next = {
-                              text: "Load 5 older",
-                              req: { mode: "older", pageToken: batch.nextPageToken },
-                              display: "Show older emails",
-                            };
-                          } else if (batch.kind === "unread" && batch.nextPageToken) {
-                            next = {
-                              text: "Next 5 unread",
-                              req: { mode: "unread", pageToken: batch.nextPageToken },
-                              display: "Show more unread emails",
-                            };
-                          }
-                        }
-                        const nextDisabled = digestBusy || isRunning;
-                        return (
-                          <div
-                            style={{
-                              paddingTop: reactions.length > 0 ? 0 : 2,
-                              display: "flex",
-                              alignItems: "center",
-                              gap: 4,
-                              flexWrap: "wrap",
-                            }}
-                          >
-                            <GmailSourcesPopover
-                              sources={turn.gmailSources}
-                              onOpen={(_source, index) => {
-                                const sources = turn.gmailSources ?? [];
-                                if (index >= 0 && index < sources.length) setDrawer({ sources, index });
+                            <button
+                              type="button"
+                              title="Copy message"
+                              aria-label="Copy"
+                              onClick={() => void handleCopyTurn(turn.id, turn.content)}
+                              style={{
+                                width: 26,
+                                height: 24,
+                                borderRadius: 8,
+                                border: "none",
+                                background: "transparent",
+                                color: isCopied ? "#16a34a" : "#52525b",
+                                cursor: "pointer",
+                                display: "inline-flex",
+                                alignItems: "center",
+                                justifyContent: "center",
                               }}
-                              label={label}
-                            />
-                            {next && (
-                              <button
-                                type="button"
-                                disabled={nextDisabled}
-                                aria-disabled={nextDisabled}
-                                onClick={() => {
-                                  if (next) void runDigest(next.req, next.display);
-                                }}
+                            >
+                              {isCopied ? (
+                                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                                  <polyline points="20 6 9 17 4 12" />
+                                </svg>
+                              ) : (
+                                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+                                  <rect x="9" y="9" width="13" height="13" rx="3" />
+                                  <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+                                </svg>
+                              )}
+                            </button>
+
+                            <button
+                              type="button"
+                              title={turn.starred ? "Remove star" : "Star message"}
+                              aria-label="Star"
+                              onClick={() => {
+                                setItems((prev) =>
+                                  toggleTurnStar(prev, activeItem.id, turn.id),
+                                );
+                              }}
+                              style={{
+                                width: 26,
+                                height: 24,
+                                borderRadius: 8,
+                                border: "none",
+                                background: "transparent",
+                                color: turn.starred ? "#f59e0b" : "#52525b",
+                                cursor: "pointer",
+                                display: "inline-flex",
+                                alignItems: "center",
+                                justifyContent: "center",
+                              }}
+                            >
+                              <svg
+                                width="15"
+                                height="15"
+                                viewBox="0 0 24 24"
+                                fill={turn.starred ? "#f59e0b" : "none"}
+                                stroke="currentColor"
+                                strokeWidth="1.9"
+                                strokeLinecap="round"
+                                strokeLinejoin="round"
+                              >
+                                <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" />
+                              </svg>
+                            </button>
+
+                            {isPickerOpen && (
+                              <div
                                 style={{
-                                  display: "inline-flex",
-                                  alignItems: "center",
-                                  border: "none",
-                                  background: "transparent",
-                                  color: "#6b6b70",
-                                  fontSize: 12.5,
-                                  fontWeight: 550,
-                                  padding: "4px 8px",
-                                  borderRadius: 9999,
-                                  lineHeight: 1.3,
-                                  cursor: nextDisabled ? "not-allowed" : "pointer",
-                                  opacity: nextDisabled ? 0.55 : 1,
+                                  position: "absolute",
+                                  right: 0,
+                                  bottom: 32,
+                                  width: 256,
+                                  background: "#ffffff",
+                                  border: "1px solid rgba(17, 17, 17, 0.08)",
+                                  borderRadius: 16,
+                                  padding: 10,
+                                  boxShadow: "0 14px 36px rgba(0, 0, 0, 0.14)",
+                                  display: "grid",
+                                  gap: 8,
+                                  zIndex: 50,
                                 }}
                               >
-                                {next.text}
-                              </button>
+                                <input
+                                  type="text"
+                                  value={emojiSearch}
+                                  onChange={(e) => setEmojiSearch(e.target.value)}
+                                  placeholder="Filter emoji..."
+                                  style={{
+                                    width: "100%",
+                                    border: "none",
+                                    background: "#f4f4f2",
+                                    borderRadius: 10,
+                                    padding: "6px 10px",
+                                    fontSize: 12.5,
+                                    outline: "none",
+                                    color: "#111111",
+                                  }}
+                                />
+
+                                <div
+                                  style={{
+                                    display: "flex",
+                                    justifyContent: "space-between",
+                                    gap: 2,
+                                  }}
+                                >
+                                  {QUICK_EMOJIS.map((em) => (
+                                    <button
+                                      key={em}
+                                      type="button"
+                                      onClick={() => {
+                                        setItems((prev) =>
+                                          toggleTurnReaction(
+                                            prev,
+                                            activeItem.id,
+                                            turn.id,
+                                            em,
+                                          ),
+                                        );
+                                        setOpenPickerTurnId(null);
+                                      }}
+                                      style={{
+                                        border: "none",
+                                        background: "transparent",
+                                        fontSize: 16,
+                                        padding: 3,
+                                        borderRadius: 6,
+                                        cursor: "pointer",
+                                      }}
+                                    >
+                                      {em}
+                                    </button>
+                                  ))}
+                                </div>
+
+                                <div
+                                  style={{
+                                    borderTop: "1px solid #efefed",
+                                    paddingTop: 6,
+                                    display: "grid",
+                                    gridTemplateColumns: "repeat(8, 1fr)",
+                                    gap: 2,
+                                  }}
+                                >
+                                  {emojiGrid.map((em) => (
+                                    <button
+                                      key={em}
+                                      type="button"
+                                      onClick={() => {
+                                        setItems((prev) =>
+                                          toggleTurnReaction(
+                                            prev,
+                                            activeItem.id,
+                                            turn.id,
+                                            em,
+                                          ),
+                                        );
+                                        setOpenPickerTurnId(null);
+                                      }}
+                                      style={{
+                                        border: "none",
+                                        background: "transparent",
+                                        fontSize: 15,
+                                        padding: 3,
+                                        borderRadius: 6,
+                                        cursor: "pointer",
+                                      }}
+                                    >
+                                      {em}
+                                    </button>
+                                  ))}
+                                </div>
+                              </div>
                             )}
                           </div>
-                        );
-                      })()}
-                    </div>
-                  </div>
-                );
-              })}
-
-              {/* Original OpenUI "Working" Shimmer OR Streaming OpenUI Surface */}
-              {isStreamingActiveItem && (
-                <>
-                  {!lookupMessage && (!streamingAssistantText || !streamingCardReady) && (
-                    <div
-                      style={{
-                        display: "flex",
-                        alignItems: "flex-end",
-                        gap: 10,
-                        padding: "4px 0",
-                      }}
-                    >
-                      <OpenUISantaLogo size={28} />
-                      <span className="oui-working-shimmer">
-                        {executingToolCallIds.size > 0
-                          ? "Searching..."
-                          : "Working"}
-                      </span>
-                    </div>
-                  )}
-
-                  {(liveResponse || lookupMessage) && (
-                    <div
-                      style={
-                        streamingCardReady || lookupMessage
-                          ? {
-                              display: "flex",
-                              alignItems: "flex-start",
-                              gap: 12,
-                            }
-                          : {
-                              position: "absolute",
-                              width: 0,
-                              height: 0,
-                              overflow: "hidden",
-                              opacity: 0,
-                              pointerEvents: "none",
-                            }
-                      }
-                      aria-hidden={!streamingCardReady && !lookupMessage}
-                    >
-                      <OpenUISantaLogo size={28} />
-
-                      <div
-                        style={{
-                          flex: 1,
-                          minWidth: 0,
-                          display: "flex",
-                          flexDirection: "column",
-                          alignItems: "flex-start",
-                          gap: 5,
-                        }}
-                      >
-                        <div style={{ paddingLeft: 2 }}>
-                          <span
-                            style={{
-                              fontSize: 12,
-                              fontWeight: 550,
-                              color: "#111111",
-                            }}
-                          >
-                            {assistantName ?? "OpenUI"}
-                          </span>
-                        </div>
-
-                        {lookupMessage ? <LookupStatus message={lookupMessage} pending={lookupPending} live onDismiss={() => { lookupDismissedRef.current = true; }} /> : streamingLeadIn && (
-                          <div
-                            style={{
-                              maxWidth: "min(100%, 42rem)",
-                              background: "#EAECEF",
-                              color: "#111111",
-                              borderRadius: "18px 18px 18px 4px",
-                              padding: "10px 15px",
-                              marginBottom: 4,
-                            }}
-                          >
-                            <FormattedProseMarkdown text={streamingLeadIn ?? ""} />
-                          </div>
                         )}
+                      </ChatMessage>
+                    );
+                  })}
 
-                        <div
-                          className="oui-renderer-host"
-                          aria-hidden={!streamingCardReady || lookupPending}
-                          style={{
-                            ...(lookupMessage && lookupPending ? { position: "absolute", visibility: "hidden", pointerEvents: "none" } : {}),
-                            maxWidth: isMapSplitOpen
-                              ? 1400
-                              : /\b(?:HtmlView|ChannelFrame|ChatMockCard|DynamicIslandCard|DecisionCard|ReviewRankCard|EntityDeepDiveCard|NextSteps)\s*\(/.test(streamingAssistantText)
-                                ? 960
-                                : 736,
-                            width: "100%",
-                            transition: "max-width 300ms cubic-bezier(0.22, 1, 0.36, 1)",
-                            background: /\b(?:HtmlView|ChannelFrame|ChatMockCard|DynamicIslandCard)\s*\(/.test(streamingAssistantText)
-                              ? "transparent"
-                              : "#FFFFFF",
-                            borderRadius: 22,
-                            padding: /\b(?:HtmlView|ChannelFrame|ChatMockCard|DynamicIslandCard)\s*\(/.test(streamingAssistantText)
-                              ? 0
-                              : "18px 22px",
-                            border: /\b(?:HtmlView|ChannelFrame|ChatMockCard|DynamicIslandCard)\s*\(/.test(streamingAssistantText)
-                              ? "none"
-                              : "1px solid rgba(15, 23, 42, 0.06)",
-                            boxShadow: /\b(?:HtmlView|ChannelFrame|ChatMockCard|DynamicIslandCard)\s*\(/.test(streamingAssistantText)
-                              ? "none"
-                              : "0 10px 30px rgba(15, 23, 42, 0.05)",
-                            fontSize: 15.5,
-                            fontWeight: 500,
-                            lineHeight: 1.58,
-                            letterSpacing: "-0.014em",
-                            color: "#111111",
-                            WebkitFontSmoothing: "antialiased",
-                          }}
-                        >
-                          {liveResponse && <DocTurnScope chatId={liveTargetId ?? undefined}><OpenUIResponseBody
-                            response={liveResponse}
-                            isStreaming={isRunning}
-                            onReset={() => setLiveTargetId(null)}
-                            onVisualReadyChange={setStreamingCardReady}
-                            onAction={(ev) => {
-                              void handleAction(ev);
-                            }}
-                          /></DocTurnScope>}
-                        </div>
-                      </div>
-                    </div>
+                  {threadError && (
+                    <ChatMessage role={messageLayout({ role: "status" }).role} tone="error">
+                      {threadError.message}
+                    </ChatMessage>
                   )}
-                </>
-              )}
-
-              {threadError && (
-                <div
-                  style={{
-                    background: "#fef2f2",
-                    color: "#991b1b",
-                    borderRadius: 18,
-                    padding: "10px 14px",
-                    fontSize: 13,
-                  }}
-                >
-                  {threadError.message}
                 </div>
               )}
             </div>
-          )}
-        </div>
 
-        {/* Scroll-to-Bottom Pill */}
-        {showScrollBtn && (
-          <button
-            type="button"
-            onClick={() => {
-              autoFollowRef.current = true;
-              scrollContainerRef.current?.scrollTo({
-                top: scrollContainerRef.current.scrollHeight,
-                behavior: "smooth",
-              });
-            }}
-            style={{
-              position: "absolute",
-              left: "50%",
-              bottom: 122,
-              zIndex: 20,
-              transform: "translateX(-50%)",
-              width: 34,
-              height: 34,
-              borderRadius: 9999,
-              border: "none",
-              background: "#ffffff",
-              color: "#111111",
-              boxShadow: "0 4px 12px rgba(0, 0, 0, 0.08)",
-              cursor: "pointer",
-              fontSize: 15,
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-            }}
-            title="Scroll to bottom"
-          >
-            ↓
-          </button>
-        )}
+            {/* Scroll-to-Bottom Pill */}
+            {showScrollBtn && (
+              <button
+                type="button"
+                onClick={() => {
+                  autoFollowRef.current = true;
+                  scrollContainerRef.current?.scrollTo({
+                    top: scrollContainerRef.current.scrollHeight,
+                    behavior: "smooth",
+                  });
+                }}
+                style={{
+                  position: "absolute",
+                  left: "50%",
+                  bottom: 122,
+                  zIndex: 20,
+                  transform: "translateX(-50%)",
+                  width: 34,
+                  height: 34,
+                  borderRadius: 9999,
+                  border: "none",
+                  background: "#ffffff",
+                  color: "#111111",
+                  boxShadow: "0 4px 12px rgba(0, 0, 0, 0.08)",
+                  cursor: "pointer",
+                  fontSize: 15,
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                }}
+                title="Scroll to bottom"
+              >
+                ↓
+              </button>
+            )}
 
-        {/* Bottom Floating Two-Tier Composer (active thread view only) */}
-        {activeItem && (
-          <div
-            style={{
-              position: "absolute",
-              left: 0,
-              right: 0,
-              bottom: 16,
-              padding: "0 24px",
-              display: "flex",
-              justifyContent: "center",
-              pointerEvents: "none",
-            }}
-          >
-            <InlineComposer
-              compact
-              popoverPlacement="up"
-              value={commandInput}
-              onChange={setCommandInput}
-              textareaRef={commandInputRef}
-              isRunning={isRunning}
-              selectedModel={selectedModel}
-              onModelChange={onModelChange}
-              onCancel={cancelMessage}
-              onNotify={showToast}
-              placeholder="Ask a follow-up or type @ for connectors..."
-              onSubmit={({
-                searchMode,
-                canvasMode,
-                attachmentContext,
-                attachmentNames,
-                attachments,
-                documents,
-              }) => {
-                const basePrompt =
-                  commandInput.trim() ||
-                  (attachmentNames?.length
-                    ? `Scan and analyze the attached files (${attachmentNames.join(", ")}).`
-                    : "");
-                const hints: string[] = [];
-                if (searchMode) {
-                  hints.push(
-                    "Use web search to ground answers with verified facts and real images.",
-                  );
-                }
-                if (canvasMode) {
-                  hints.push("Render an interactive HtmlView canvas.");
-                }
-                if (attachmentContext) {
-                  hints.push(attachmentContext);
-                }
-                routeSubmit(
-                  basePrompt,
-                  false,
-                  hints.length > 0 ? hints.join("\n\n") : undefined,
-                  attachments,
-                  documents,
-                );
-              }}
-            />
-          </div>
-        )}
+            {/* Bottom Floating Two-Tier Composer (active thread view only) */}
+            {activeItem && (
+              <div
+                style={{
+                  position: "absolute",
+                  left: 0,
+                  right: 0,
+                  bottom: 16,
+                  padding: "0 24px",
+                  display: "flex",
+                  justifyContent: "center",
+                  pointerEvents: "none",
+                }}
+              >
+                <InlineComposer
+                  compact
+                  popoverPlacement="up"
+                  value={commandInput}
+                  onChange={setCommandInput}
+                  textareaRef={commandInputRef}
+                  isRunning={isRunning}
+                  selectedModel={selectedModel}
+                  onModelChange={onModelChange}
+                  onCancel={cancelMessage}
+                  onNotify={showToast}
+                  placeholder="Ask a follow-up or type @ for connectors..."
+                  onSubmit={({
+                    searchMode,
+                    canvasMode,
+                    attachmentContext,
+                    attachmentNames,
+                    attachments,
+                    documents,
+                  }) => {
+                    const basePrompt =
+                      commandInput.trim() ||
+                      (attachmentNames?.length
+                        ? `Scan and analyze the attached files (${attachmentNames.join(", ")}).`
+                        : "");
+                    const hints: string[] = [];
+                    if (searchMode) {
+                      hints.push(
+                        "Use web search to ground answers with verified facts and real images.",
+                      );
+                    }
+                    if (canvasMode) {
+                      hints.push("Render an interactive HtmlView canvas.");
+                    }
+                    if (attachmentContext) {
+                      hints.push(attachmentContext);
+                    }
+                    routeSubmit(
+                      basePrompt,
+                      false,
+                      hints.length > 0 ? hints.join("\n\n") : undefined,
+                      attachments,
+                      documents,
+                    );
+                  }}
+                />
+              </div>
+            )}
           </div>
 
           {activeItem && mapState.places.length > 0 && (
@@ -4151,6 +3857,15 @@ function OpenUIWorkspace({
 
       <GmailSendModal
         preview={pendingSend?.preview ?? null}
+        richDraft={pendingSend?.richDraft}
+        onEditRichDraft={(edit) => {
+          setPendingSend((current) => {
+            if (!current?.richDraft || sendBusyRef.current) return current;
+            const richDraft = { ...current.richDraft, ...edit };
+            const email = richDraft.render(richDraft.subject, richDraft.intro);
+            return { ...current, richDraft, preview: { ...current.preview, subject: email.subject, body: email.text, html: email.html } };
+          });
+        }}
         canSend={gmailCanSend}
         busy={sendBusy}
         error={sendError}
@@ -4173,213 +3888,31 @@ function OpenUIWorkspace({
 
       <GithubPrDrawer target={githubPr} onClose={closeGithubPr} />
 
-      {/* Image 1 Floating Search Chats Modal */}
-      {searchOpen && (
-        <div
-          role="dialog"
-          aria-label="Search chats"
-          className="oui-fade-in"
-          onClick={() => setSearchOpen(false)}
-          style={{
-            position: "fixed",
-            inset: 0,
-            zIndex: 80,
-            background: "rgba(244, 244, 243, 0.56)",
-            backdropFilter: "blur(8px)",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            padding: 20,
-          }}
-        >
-          <div
-            className="oui-modal-pop"
-            onClick={(e) => e.stopPropagation()}
-            style={{
-              width: "min(92vw, 540px)",
-              maxHeight: "min(76vh, 560px)",
-              background: "#ffffff",
-              borderRadius: 22,
-              border: "1px solid rgba(17, 17, 17, 0.06)",
-              boxShadow: "0 24px 64px rgba(0, 0, 0, 0.14)",
-              display: "flex",
-              flexDirection: "column",
-              overflow: "hidden",
-            }}
-          >
-            {/* Search Input Header */}
-            <div
-              style={{
-                display: "flex",
-                alignItems: "center",
-                gap: 10,
-                padding: "14px 18px",
-                borderBottom: "1px solid #f0f0ef",
-              }}
-            >
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#6b6b70" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                <circle cx="11" cy="11" r="7.5" />
-                <path d="m20.5 20.5-3.8-3.8" />
-              </svg>
-              <input
-                ref={searchModalInputRef}
-                type="text"
-                value={searchQuery}
-                onChange={(e) => {
-                  setSearchQuery(e.target.value);
-                  setSearchActiveIdx(0);
-                }}
-                onKeyDown={(e) => {
-                  if (e.key === "ArrowDown") {
-                    e.preventDefault();
-                    setSearchActiveIdx((i) =>
-                      searchFilteredItems.length > 0 ? (i + 1) % searchFilteredItems.length : 0,
-                    );
-                  } else if (e.key === "ArrowUp") {
-                    e.preventDefault();
-                    setSearchActiveIdx((i) =>
-                      searchFilteredItems.length > 0
-                        ? (i - 1 + searchFilteredItems.length) % searchFilteredItems.length
-                        : 0,
-                    );
-                  } else if (e.key === "Enter" && searchFilteredItems[searchActiveIdx]) {
-                    e.preventDefault();
-                    const picked = searchFilteredItems[searchActiveIdx];
-                    if (picked.id !== selectedId) resetThreadContext();
-                    setSelectedId(picked.id);
-                    setSearchOpen(false);
-                  } else if (e.key === "Escape") {
-                    e.preventDefault();
-                    setSearchOpen(false);
-                  }
-                }}
-                placeholder="Search chats"
-                style={{
-                  flex: 1,
-                  border: "none",
-                  outline: "none",
-                  background: "transparent",
-                  fontSize: 14.5,
-                  fontWeight: 500,
-                  color: "#111111",
-                }}
-              />
-              <button
-                type="button"
-                aria-label="Close search"
-                onClick={() => setSearchOpen(false)}
-                style={{
-                  width: 26,
-                  height: 26,
-                  borderRadius: 9999,
-                  border: "none",
-                  background: "transparent",
-                  color: "#52525b",
-                  cursor: "pointer",
-                  fontSize: 16,
-                  display: "inline-flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                }}
-              >
-                ×
-              </button>
-            </div>
-
-            {/* Recent Section */}
-            <div style={{ padding: "10px 12px 14px", overflowY: "auto", flex: 1 }}>
-              <div
-                style={{
-                  fontSize: 12,
-                  fontWeight: 500,
-                  color: "#8e8e93",
-                  padding: "2px 10px 8px",
-                }}
-              >
-                {searchQuery.trim() ? "Matches" : "Recent"}
-              </div>
-
-              {searchFilteredItems.length === 0 ? (
-                <div style={{ padding: "24px 12px", textAlign: "center", fontSize: 13, color: "#8e8e93" }}>
-                  No matching chats
-                </div>
-              ) : (
-                <div style={{ display: "grid", gap: 2 }}>
-                  {searchFilteredItems.map((item, idx) => {
-                    const highlighted = idx === searchActiveIdx;
-                    return (
-                      <button
-                        key={item.id}
-                        type="button"
-                        onMouseEnter={() => setSearchActiveIdx(idx)}
-                        onClick={() => {
-                          if (item.id !== selectedId) resetThreadContext();
-                          setSelectedId(item.id);
-                          setSearchOpen(false);
-                        }}
-                        style={{
-                          width: "100%",
-                          border: "none",
-                          background: highlighted ? "#f0f0f2" : "transparent",
-                          borderRadius: 9999,
-                          padding: "9px 14px",
-                          display: "flex",
-                          alignItems: "center",
-                          justifyContent: "space-between",
-                          gap: 12,
-                          cursor: "pointer",
-                          textAlign: "left",
-                        }}
-                      >
-                        <span
-                          style={{
-                            display: "inline-flex",
-                            alignItems: "center",
-                            gap: 11,
-                            minWidth: 0,
-                          }}
-                        >
-                          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#6b6b70" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" style={{ flexShrink: 0 }}>
-                            <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
-                          </svg>
-                          <span
-                            style={{
-                              fontSize: 13.5,
-                              fontWeight: 500,
-                              color: "#111111",
-                              overflow: "hidden",
-                              textOverflow: "ellipsis",
-                              whiteSpace: "nowrap",
-                            }}
-                          >
-                            {item.subject || item.slug}
-                          </span>
-                          {SEEDED_INBOX_ITEMS.some((seed) => seed.id === item.id) && (
-                            <span
-                              title="Sample conversation, not real account data"
-                              style={{ flexShrink: 0, fontSize: 10, color: "#8e8e93", border: "1px solid #e5e5ea", borderRadius: 999, padding: "0 6px", lineHeight: "16px" }}
-                            >
-                              Sample
-                            </span>
-                          )}
-                        </span>
-                        <span style={{ fontSize: 12, color: "#8e8e93", flexShrink: 0 }}>
-                          {item.timestamp}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-          </div>
-        </div>
-      )}
+      <SearchWorkspaceModal
+        open={searchOpen}
+        onClose={() => setSearchOpen(false)}
+        items={items}
+        assistantLabel={assistantLabel}
+        onSelectAssistant={openAssistant}
+        onSelectConnectors={(app) => {
+          router.push(app ? `/connectors?app=${app}` : "/connectors");
+        }}
+        onSelectThread={(id) => {
+          if (id !== selectedId) resetThreadContext();
+          setSelectedId(id);
+        }}
+      />
     </div>
   );
 }
 
-export default function CloudChat() {
+export default function CloudChat({
+  initialChat,
+  initialSearch = false,
+}: {
+  initialChat?: string;
+  initialSearch?: boolean;
+}) {
   const [selectedModel, setSelectedModel] = usePersistedModel();
 
   const llm = useMemo(
@@ -4405,6 +3938,8 @@ export default function CloudChat() {
         <OpenUIWorkspace
           selectedModel={selectedModel}
           onModelChange={setSelectedModel}
+          initialChat={initialChat}
+          initialSearch={initialSearch}
         />
       </ChatProvider>
     </UiThemeProvider>

@@ -167,12 +167,14 @@ export function SourceDrawerShell({
     if (!open) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== "Escape" || event.defaultPrevented) return;
+      if (document.querySelector("[data-gmail-share-confirmation]")) return;
       event.preventDefault();
       onCloseLatest.current();
     };
     const onPointerDown = (event: PointerEvent) => {
       const target = event.target;
       if (!(target instanceof Element)) return;
+      if (target.closest("[data-gmail-share-confirmation]")) return;
       if (asideRef.current?.contains(target)) return;
       if (target.closest(POPOVER_SELECTOR)) return;
       onCloseLatest.current();

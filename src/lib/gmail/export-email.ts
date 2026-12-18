@@ -21,7 +21,7 @@ export type ExportItem = {
 
 export type ResultsEmail = { subject: string; html: string; text: string };
 
-export type ResultsEmailOptions = { title: string; intro?: string; from?: string };
+export type ResultsEmailOptions = { title: string; subject?: string; intro?: string; from?: string };
 
 type ParserSchema = Parameters<typeof createParser>[0];
 
@@ -55,7 +55,7 @@ export function safeUrl(raw: unknown, protocols: readonly string[] = ["https:"])
   if (!s) return undefined;
   try {
     const u = new URL(s);
-    return protocols.includes(u.protocol) ? u.href : undefined;
+    return protocols.includes(u.protocol) && !u.username && !u.password ? u.href : undefined;
   } catch {
     return undefined;
   }
@@ -141,10 +141,79 @@ function toItem(raw: Rec, cardLocation: string | undefined): ExportItem | null {
   return item;
 }
 
-function collect(node: unknown, out: ExportItem[], depth = 0): void {
+function records(value: unknown): Rec[] {
+  return Array.isArray(value) ? value.filter(isRec) : [];
+}
+
+function addItem(out: ExportItem[], name: unknown, fields: Partial<Omit<ExportItem, "name">>): void {
+  const label = str(name);
+  if (label) out.push({ name: label, sourceUrls: [], ...fields });
+}
+
+function scalar(value: unknown): string | undefined {
+  return str(value) ?? (typeof value === "number" || typeof value === "boolean" ? String(value) : undefined);
+}
+
+function collectStructured(type: string, props: Rec, out: ExportItem[]): boolean {
+  switch (type) {
+    case "EntityDeepDiveCard": {
+      const sources = records(props.sources).flatMap((source) => {
+        const url = safeUrl(source.url);
+        return url ? [{ label: str(source.title) ?? hostname(url), url }] : [];
+      });
+      addItem(out, props.title, { subtitle: str(props.subtitle), summary: str(props.summary), imageUrl: safeUrl(props.heroImageUrl), sourceUrls: sources });
+      for (const stat of records(props.stats)) {
+        addItem(out, stat.label, { subtitle: str(stat.value), summary: str(stat.sublabel) });
+      }
+      for (const highlight of records(props.visualHighlights)) {
+        addItem(out, highlight.title, { summary: str(highlight.caption), imageUrl: safeUrl(highlight.imageUrl) });
+      }
+      for (const item of records(props.items)) {
+        addItem(out, item.name, { subtitle: str(item.group), summary: str(item.roleOrSubtitle), imageUrl: safeUrl(item.imageUrl) });
+      }
+      addItem(out, props.calloutTitle, { summary: str(props.calloutBody) });
+      return true;
+    }
+    case "Table": {
+      const columns = Array.isArray(props.columns) ? props.columns : [];
+      const rows = Array.isArray(props.rows) ? props.rows : [];
+      for (const [index, row] of rows.entries()) {
+        if (!Array.isArray(row)) continue;
+        const cells = row.flatMap((cell, column) => {
+          const value = scalar(cell);
+          return value === undefined ? [] : [`${str(columns[column]) ?? `Column ${column + 1}`}: ${value}`];
+        });
+        if (cells.length) addItem(out, `Row ${index + 1}`, { summary: cells.join(" · ") });
+      }
+      return true;
+    }
+    case "Chart":
+      for (const [index, row] of records(props.data).entries()) {
+        const x = str(props.x);
+        const metrics = Object.entries(row).filter(([key]) => key !== x);
+        addItem(out, (x && scalar(row[x])) || `Data point ${index + 1}`, {
+          summary: metrics.map(([key, value]) => `${key}: ${scalar(value) ?? ""}`).join(" · "),
+        });
+      }
+      return true;
+    case "CalendarPlan":
+      for (const event of records(props.events)) {
+        const days = Array.isArray(event.days) ? event.days.map(str).filter(Boolean).join(", ") : undefined;
+        addItem(out, event.title, {
+          subtitle: [str(event.date) ?? str(event.startDate), str(event.start), str(event.end) && `to ${str(event.end)}`, str(props.timezone)].filter(Boolean).join(" "),
+          summary: [str(event.recurrence), days, str(event.until) && `Until ${str(event.until)}`, str(event.notes)].filter(Boolean).join(" · "),
+        });
+      }
+      return true;
+    default:
+      return false;
+  }
+}
+
+function collect(node: unknown, out: ExportItem[], rich = false, depth = 0): void {
   if (depth > 64 || node === null || typeof node !== "object") return;
   if (Array.isArray(node)) {
-    for (const child of node) collect(child, out, depth + 1);
+    for (const child of node) collect(child, out, rich, depth + 1);
     return;
   }
   const rec = node as Rec;
@@ -156,15 +225,24 @@ function collect(node: unknown, out: ExportItem[], depth = 0): void {
         for (const raw of props.items) {
           if (!isRec(raw)) continue;
           const item = toItem(raw, location);
-          if (item) out.push(item);
+          if (item) {
+            if (rich && props.domain === "movie") delete item.mapsUrl;
+            out.push(item);
+          }
+        }
+      }
+      if (rich) {
+        for (const extra of records(props.otherRecommendations)) {
+          const score = num(extra.rating);
+          addItem(out, extra.name, { subtitle: str(extra.tag), summary: str(extra.note), rating: score === undefined ? undefined : String(score) });
         }
       }
       return;
     }
-    collect(Object.values(props), out, depth + 1);
+    if (!rich || !collectStructured(rec.typeName, props, out)) collect(Object.values(props), out, rich, depth + 1);
     return;
   }
-  collect(Object.values(rec), out, depth + 1);
+  collect(Object.values(rec), out, rich, depth + 1);
 }
 
 // The generated spec stores DecisionCard as a `$ref` alias of ReviewRankCard
@@ -183,6 +261,13 @@ export function extractExportItems(program: string, schema: ParserSchema): Expor
   const result = parser.parse(program);
   const out: ExportItem[] = [];
   collect(result.root, out);
+  return out;
+}
+
+export function extractEmailItems(program: string, schema: ParserSchema): ExportItem[] {
+  const parser = createParser(withDecisionCardAlias(schema), "root");
+  const out: ExportItem[] = [];
+  collect(parser.parse(program).root, out, true);
   return out;
 }
 
@@ -263,7 +348,7 @@ function itemText(item: ExportItem, index: number): string {
 export function buildResultsEmail(items: ExportItem[], opts: ResultsEmailOptions): ResultsEmail {
   if (!items.length) throw new ExportEmailError("No exportable results: the selection has no places or products.");
   const title = headerSafe(opts.title || "Results", 200) || "Results";
-  const subject = headerSafe(`${title} — from OpenUI Companion`);
+  const subject = headerSafe(opts.subject ?? `${title} — from OpenUI Companion`);
   const intro = opts.intro?.trim();
   const from = opts.from ? headerSafe(opts.from, 200) : "";
 
@@ -271,7 +356,7 @@ export function buildResultsEmail(items: ExportItem[], opts: ResultsEmailOptions
     `<h1 style="margin:0 0 8px 0;font-size:22px;line-height:28px;font-weight:700;color:${TEXT};">${escapeHtml(title)}</h1>`,
   ];
   if (from) head.push(`<div style="font-size:13px;line-height:18px;color:${MUTED};margin:0 0 8px 0;">From ${escapeHtml(from)}</div>`);
-  if (intro) head.push(`<p style="margin:0 0 16px 0;font-size:15px;line-height:22px;color:${TEXT};">${escapeHtml(intro)}</p>`);
+  if (intro) head.push(`<p style="margin:0 0 16px 0;font-size:15px;line-height:22px;color:${TEXT};">${escapeHtml(intro).replace(/\r?\n/g, "<br>")}</p>`);
 
   const html = `<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light"><title>${escapeHtml(title)}</title></head>

@@ -124,7 +124,7 @@ export const COMPONENT_POLICY: readonly PolicyEntry[] = [
     examples: ["Send this email", "Reply to Shadow", "Draft an email to Aman"],
     components: ["ChannelFrame", "EmailComposerCard", "ChatMockCard"],
     guidance:
-      "Show an editable preview the user confirms (EmailComposerCard inside ChannelFrame for email). Never claim it was sent or done until the app confirms it.",
+      "Only when the user explicitly asks to draft, write, compose, reply to, or send a message: show an editable preview the user confirms (EmailComposerCard inside ChannelFrame for email). Finding, listing, ranking, prioritizing, organizing, or summarizing emails is never a draft. Never claim it was sent or done until the app confirms it.",
   },
   {
     category: "mock",
@@ -165,7 +165,9 @@ type Matcher = { category: RequestCategory; test: RegExp };
 const MATCHERS: Matcher[] = [
   { category: "smalltalk", test: /^\s*(?:hi|hey|hello|yo|thanks|thank you|thx|ok(?:ay)?|cool|nice|good (?:morning|afternoon|evening|night)|bye)\b[\s!.?👋🙏]*$/i },
   { category: "mock", test: /\b(?:mock|mockup|sample|demo)\b|\bdynamic island\b/i },
-  { category: "action", test: /\b(?:send|reply to|forward|draft|write)\b.*\b(?:email|mail|message|reply|dm)\b|^\s*(?:send|reply|forward)\b/i },
+  // Reading verbs with "email(s)" as a noun are inbox reading, never a draft action.
+  { category: "gmail", test: /^\s*(?:please\s+)?(?:(?:can|could|would) you\s+)?(?:find|list|show|rank|organi[sz]e|prioriti[sz]e|sort|summari[sz]e|check|scan|which|what|top)\b.*\b(?:e-?mails?|mails?|inbox|gmail)\b|\bmost important\b.*\b(?:e-?mails?|mails?)\b|\b(?:e-?mails?|mails?)\b.*\b(?:priority|prority|attention)\b/i },
+  { category: "action", test: /\b(?:send|reply to|respond to|forward|draft|write|compose)\b.*\b(?:email|mail|message|reply|dm)\b|^\s*(?:send|reply|forward)\b/i },
   { category: "gmail", test: /\b(?:my|latest|recent|unread)\b.*\b(?:e-?mails?|inbox|gmail|invoices?|receipts?|bills?)\b|\bgmail\b|\binbox\b/i },
   { category: "github", test: /\bgithub\b|\bpull requests?\b|\b(?:my|merged|open) prs?\b|\bcoderabbit\b|\bbount(?:y|ies)\b|\bmy contributions\b|\b(?:review|reviewer) feedback\b|\bfeedback i (?:received|got)\b/i },
   { category: "documents", test: /\b(?:csv|pdf|spreadsheet|uploaded|this file|my file|dataset)\b/i },
@@ -187,11 +189,11 @@ export function classifyRequest(text: string): RequestCategory {
   const t = (text ?? "").trim();
   if (!t) return "smalltalk";
   if (MEDIA_TITLES.test(t)) return "media";
-  for (const m of MATCHERS.slice(0, 9)) {
+  for (const m of MATCHERS.slice(0, 10)) {
     if (m.test.test(t)) return m.category;
   }
   if (PERSON_QUESTION.test(t)) return "person";
-  for (const m of MATCHERS.slice(9)) {
+  for (const m of MATCHERS.slice(10)) {
     if (m.test.test(t)) return m.category;
   }
   if (BARE_NAME.test(t)) return "person";

@@ -29,6 +29,15 @@ export const SEND_SCOPES = [
   SEND_SCOPE,
 ] as const;
 
+/** Combined one-click grant covering Gmail read, Gmail send, and Calendar events. */
+export const ALL_SCOPES = [
+  "openid",
+  "https://www.googleapis.com/auth/userinfo.email",
+  "https://www.googleapis.com/auth/gmail.readonly",
+  SEND_SCOPE,
+  CALENDAR_SCOPE,
+] as const;
+
 const GOOGLE_AUTH_ENDPOINT = "https://accounts.google.com/o/oauth2/v2/auth";
 
 /** Minimal config shape needed to build the authorization URL. */
@@ -58,7 +67,7 @@ export function createTransaction(
     nonce: randomToken(),
     verifier: randomToken(),
     createdAt: now,
-    ...(mode === "calendar" || mode === "send" ? { mode } : {}),
+    ...(mode === "calendar" || mode === "send" || mode === "all" ? { mode } : {}),
   };
 }
 
@@ -77,7 +86,13 @@ export function buildAuthUrl(
   p.set("redirect_uri", cfg.redirectUri.toString());
   p.set("response_type", "code");
   const scopes =
-    tx.mode === "calendar" ? CALENDAR_SCOPES : tx.mode === "send" ? SEND_SCOPES : READ_SCOPES;
+    tx.mode === "calendar"
+      ? CALENDAR_SCOPES
+      : tx.mode === "send"
+        ? SEND_SCOPES
+        : tx.mode === "all"
+          ? ALL_SCOPES
+          : READ_SCOPES;
   p.set("scope", scopes.join(" "));
   p.set("access_type", "offline");
   p.set("prompt", "consent");

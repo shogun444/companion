@@ -419,6 +419,7 @@ export function EntityDeepDiveCard({
             <div className="oui-response-inline">
               <button
                 type="button"
+                className="oui-press"
                 onClick={() => setActiveGroup("All")}
                 style={{
                   border: "1px solid",
@@ -430,6 +431,7 @@ export function EntityDeepDiveCard({
                   fontSize: 12,
                   fontWeight: 600,
                   cursor: "pointer",
+                  transition: "background-color 140ms ease, color 140ms ease, border-color 140ms ease",
                 }}
               >
                 All ({items.length})
@@ -441,6 +443,7 @@ export function EntityDeepDiveCard({
                   <button
                     key={group}
                     type="button"
+                    className="oui-press"
                     onClick={() => setActiveGroup(group)}
                     style={{
                       border: "1px solid",
@@ -452,6 +455,7 @@ export function EntityDeepDiveCard({
                       fontSize: 12,
                       fontWeight: 600,
                       cursor: "pointer",
+                      transition: "background-color 140ms ease, color 140ms ease, border-color 140ms ease",
                     }}
                   >
                     {group} ({count})

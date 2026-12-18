@@ -4,8 +4,10 @@ import fs from "node:fs";
 import {
   buildResultsEmail,
   ExportEmailError,
+  extractEmailItems,
   extractExportItems,
 } from "../../src/lib/gmail/export-email.ts";
+import { buildMessage } from "../../src/lib/gmail/rfc2822.ts";
 
 const spec = JSON.parse(
   fs.readFileSync(new URL("../../src/generated/spec.json", import.meta.url), "utf8"),
@@ -70,4 +72,35 @@ test("buildResultsEmail truncates long subjects", () => {
 
 test("buildResultsEmail throws a clear error for empty items", () => {
   assert.throws(() => buildResultsEmail([], { title: "Nothing" }), ExportEmailError);
+});
+
+test("rich exports include optional recommendations without altering place-only extraction", () => {
+  const program = PROGRAM.replace('], null, "place")', '], [{name: "Dessert stop", tag: "Optional", note: "Pastries"}], "place")');
+  assert.equal(extractExportItems(program, spec.schema).length, 2);
+  const items = extractEmailItems(program, spec.schema);
+  assert.equal(items.length, 3);
+  assert.equal(items[2].name, "Dessert stop");
+  assert.equal(items[2].imageUrl, undefined);
+});
+
+test("entity, table, chart and calendar data survive rich export, editing and outgoing MIME", () => {
+  const program = `root = Col([profile, table, chart, plan])
+profile = EntityDeepDiveCard("Profile", "Filmmaker", null, "https://example.com/profile.jpg", "A profile summary")
+table = Table(["Release", "Year"], [["First Movie", 2024]])
+chart = Chart("bar", [{year: "2024", releases: 1}], "year", ["releases"])
+plan = CalendarPlan([{title: "Screening", date: "2026-12-25", start: "14:00", end: "15:00"}], "Asia/Kolkata")`;
+  const items = extractEmailItems(program, spec.schema);
+  const email = buildResultsEmail(items, { title: "Report", subject: "Updated subject", intro: "First line\nSecond <line>" });
+  assert.equal(email.subject, "Updated subject");
+  assert.match(email.html, /First line<br>Second &lt;line&gt;/);
+  assert.match(email.html, /<img src="https:\/\/example\.com\/profile\.jpg"/);
+  for (const value of ["First Movie", "releases: 1", "Screening", "Asia/Kolkata"]) {
+    assert.ok(email.html.includes(value) && email.text.includes(value), value);
+  }
+  const mime = buildMessage({ from: "sender@example.com", to: ["reader@example.com"], subject: email.subject, body: email.text, html: email.html });
+  assert.match(mime, /multipart\/alternative/);
+  assert.match(mime, /Content-Type: text\/plain/);
+  const html = mime.match(/Content-Type: text\/html[^\r]*\r\nContent-Transfer-Encoding: base64\r\n\r\n([\s\S]+?)\r\n--/)?.[1];
+  assert.ok(html);
+  assert.equal(Buffer.from(html, "base64").toString("utf8").replace(/\r\n/g, "\n"), email.html);
 });

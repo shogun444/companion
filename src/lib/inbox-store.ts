@@ -3,6 +3,7 @@
 import type { ChannelType } from "@/lib/components/channel-frame";
 import { itemSource, persistableItems } from "@/lib/gmail/persistence";
 import type { DigestKind, GmailSource } from "@/lib/gmail/summary-context";
+import { applyArchive, CURATED_SAMPLE_IDS } from "@/lib/sidebar-cleanup";
 
 export { itemSource, persistableItems };
 
@@ -34,6 +35,18 @@ export interface ThreadTurn {
   gmailDraft?: { draftId: string; threadId: string; messageId: string; sent?: boolean };
   /** A model-generated draft card in this turn was sent through Gmail. */
   draftSent?: boolean;
+  /** Metadata-only incoming / self-sent email receipt shown inline in My Assistant. */
+  emailEvent?: {
+    kind: "received" | "sent_to_self";
+    messageId: string;
+    threadId: string;
+    subject: string;
+    fromName: string;
+    fromEmail: string;
+    snippet: string;
+    receivedAt: string;
+    showDivider?: boolean;
+  };
   /** Digest batch info for the continuation control. IDs and tokens only. */
   gmailBatch?: {
     kind: DigestKind;
@@ -59,6 +72,9 @@ export interface InboxItem {
 }
 
 const STORAGE_KEY = "smart-inbox:threads:v12";
+
+/** Reserved conversation opened by the sidebar Personal Assistant entry. */
+export const ASSISTANT_ITEM_ID = "assistant-home";
 
 const SKETCH_HTML = `<!doctype html>
 <html>
@@ -887,8 +903,9 @@ export function appendThreadTurn(
   itemId: string,
   turn: ThreadTurn,
 ): InboxItem[] {
+  // Idempotent by turn id: re-appending the same turn never duplicates it.
   const next = items.map((item) =>
-    item.id === itemId
+    item.id === itemId && !item.messages.some((m) => m.id === turn.id)
       ? { ...item, messages: [...item.messages, turn] }
       : item,
   );
@@ -951,6 +968,14 @@ export function markItemArchived(items: InboxItem[], id: string): InboxItem[] {
   return saveInboxItems(next);
 }
 
+/** Reverses an archive (sidebar cleanup or user archive). */
+export function markItemUnarchived(items: InboxItem[], id: string): InboxItem[] {
+  const next = items.map((item) =>
+    item.id === id && item.status === "archived" ? { ...item, status: "needs_reply" as const } : item,
+  );
+  return saveInboxItems(next);
+}
+
 export function addInboxItem(items: InboxItem[], item: InboxItem): InboxItem[] {
   const next = [item, ...items];
   return saveInboxItems(next);
@@ -1000,5 +1025,7 @@ export function toggleTurnReaction(
 }
 
 export function resetInboxDemo(): InboxItem[] {
-  return saveInboxItems(SEEDED_INBOX_ITEMS);
+  // Non-curated samples come back archived (hidden but recoverable).
+  const hidden = SEEDED_INBOX_ITEMS.filter((item) => !CURATED_SAMPLE_IDS.includes(item.id)).map((item) => item.id);
+  return saveInboxItems(applyArchive(SEEDED_INBOX_ITEMS, hidden));
 }

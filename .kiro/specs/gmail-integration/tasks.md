@@ -228,15 +228,27 @@ The plan builds the shortest working vertical slice: Connect Gmail → OAuth →
   - [x] 18.4 Conversation context and stale-result guards
     - _Requirements: 17.12_
 
-- [-] 19. Stabilization regression checkpoint
+- [x] 19. Stabilization regression checkpoint
   - Typecheck, tests, build, lint, security greps, git checkpoint without secrets
+- [ ] 20. Chat UX consistency and inbox awareness
+  - [x] 20.1 Duplicate submission and priority-email routing fixes
+    - _Requirements: 18.2, 18.4_
+  - [x] 20.2 Shared message shell and single message group
+    - _Requirements: 18.1, 18.2, 18.3_
+  - [x] 20.3 Sidebar cleanup with reversible archive filter
+    - _Requirements: 18.5_
+  - [ ] 20.4 In-app Gmail polling and grouped inbox activity
+    - _Requirements: 18.6, 18.7, 18.8_
+
+- [ ] 21. Chat UX regression checkpoint
+  - Typecheck, tests, build, lint, git commit without secrets
 - [ ] 8. Final verification
   - [x] 8.1 Run `npm run typecheck`, `npm run build`, and `npm test`
     - _Requirements: 12.1, 12.2, 12.3_
   - [x] 8.2 Run the secret-protection checks
     - Grep `.next/static` for `refresh_token`, `access_token`, and the client-secret and session-secret variable names; inspect status and thread responses for token fields; confirm server logs contain only error codes; grep new code for `dangerouslySetInnerHTML`
     - _Requirements: 5.5, 5.6, 7.7, 12.7_
-  - [~] 8.3 Add the manual verification checklist to `README.md` and walk the user through it
+  - [ ] 8.3 Add the manual verification checklist to `README.md` and walk the user through it
     - Check Gmail summary, popover, drawer, composer card, second browser profile isolation (disconnected and 401), and existing OpenUI chat streaming
     - _Requirements: 12.5, 12.6, 12.8_
 
@@ -284,8 +296,13 @@ The plan builds the shortest working vertical slice: Connect Gmail → OAuth →
     { "id": 31, "tasks": ["18.1", "18.2", "18.3"] },
     { "id": 32, "tasks": ["18.4"] },
     { "id": 33, "tasks": ["19"] },
-    { "id": 34, "tasks": ["8.1", "8.2"] },
-    { "id": 35, "tasks": ["8.3"] }
+    { "id": 34, "tasks": ["20.1"] },
+    { "id": 35, "tasks": ["20.2"] },
+    { "id": 36, "tasks": ["20.3"] },
+    { "id": 37, "tasks": ["20.4"] },
+    { "id": 38, "tasks": ["21"] },
+    { "id": 39, "tasks": ["8.1", "8.2"] },
+    { "id": 40, "tasks": ["8.3"] }
   ]
 }
 ```
