@@ -20,7 +20,7 @@ export function LookupStatus({ message, pending = false, live = false, onDismiss
   if (dismissed && !pending) return null;
 
   return (
-    <div className="oui-chat-bubble oui-lookup-status" role={live ? "status" : undefined}>
+    <div className="oui-status-line oui-lookup-status" role={live ? "status" : undefined}>
       <div className="oui-lookup-status-text" data-swap={Boolean(previous.outgoing) || undefined}>
         <div
           className={pending ? undefined : "oui-lookup-status-complete"}

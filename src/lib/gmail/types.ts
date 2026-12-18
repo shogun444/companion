@@ -22,8 +22,8 @@ export type ErrorCode =
   | "send_not_granted"
   | "account_mismatch";
 
-/** Authorization mode: Gmail read (default), incremental Calendar events, or incremental Gmail send. */
-export type AuthMode = "read" | "calendar" | "send";
+/** Authorization mode: Gmail read (default), incremental Calendar/send, or single-click all Google scopes. */
+export type AuthMode = "read" | "calendar" | "send" | "all";
 
 /** The only session-derived shape sent to the browser. Never holds tokens. */
 export interface PublicStatus {

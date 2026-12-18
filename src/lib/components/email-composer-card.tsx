@@ -109,6 +109,26 @@ export function EmailComposerCard({
   const [menuOpen, setMenuOpen] = useState(false);
   const draftRef = useRef<HTMLTextAreaElement>(null);
   const recipientInputRef = useRef<HTMLInputElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onMouseDown = (e: MouseEvent) => {
+      const target = e.target as Node | null;
+      if (menuRef.current && target && !menuRef.current.contains(target)) {
+        setMenuOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setMenuOpen(false);
+    };
+    window.addEventListener("mousedown", onMouseDown);
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("mousedown", onMouseDown);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [menuOpen]);
 
   useEffect(() => {
     const el = draftRef.current;
@@ -361,6 +381,7 @@ export function EmailComposerCard({
           Recipients
         </label>
         <div
+          className="oui-field-surface"
           style={{
             display: "flex",
             flexWrap: "wrap",
@@ -465,6 +486,7 @@ export function EmailComposerCard({
         </label>
         <input
           type="text"
+          className="oui-field-surface"
           value={subject}
           onChange={(e) => setSubject(e.target.value)}
           style={{
@@ -501,6 +523,7 @@ export function EmailComposerCard({
               <button
                 key={item}
                 type="button"
+                className="oui-press"
                 onClick={() => handleToneChange(item)}
                 style={{
                   border: "none",
@@ -512,6 +535,7 @@ export function EmailComposerCard({
                   cursor: "pointer",
                   background: active ? "#18181b" : "transparent",
                   color: active ? "#ffffff" : "#52525b",
+                  transition: "background-color 140ms ease, color 140ms ease",
                 }}
               >
                 {item}
@@ -535,6 +559,7 @@ export function EmailComposerCard({
         </label>
         <textarea
           ref={draftRef}
+          className="oui-field-surface"
           rows={8}
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
@@ -571,6 +596,7 @@ export function EmailComposerCard({
       >
         <button
           type="button"
+          className="oui-press"
           onClick={() => void handleCopy()}
           style={{
             display: "inline-flex",
@@ -605,6 +631,7 @@ export function EmailComposerCard({
         </button>
 
         <div
+          ref={menuRef}
           style={{
             position: "relative",
             display: "inline-flex",
@@ -662,6 +689,7 @@ export function EmailComposerCard({
           <button
             type="button"
             aria-label="Send options"
+            aria-expanded={menuOpen}
             onClick={() => setMenuOpen((o) => !o)}
             style={{
               border: "none",
@@ -678,6 +706,7 @@ export function EmailComposerCard({
 
           {menuOpen && (
             <div
+              className="oui-modal-pop"
               style={{
                 position: "absolute",
                 right: 0,
@@ -695,6 +724,7 @@ export function EmailComposerCard({
             >
               <button
                 type="button"
+                className="oui-menu-item"
                 disabled={!canSendHere}
                 aria-disabled={!canSendHere}
                 title={sendTitle}
@@ -717,6 +747,7 @@ export function EmailComposerCard({
               </button>
               <button
                 type="button"
+                className="oui-menu-item"
                 onClick={() => void handleCopyFull()}
                 style={{
                   textAlign: "left",

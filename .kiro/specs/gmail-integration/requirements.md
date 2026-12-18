@@ -329,3 +329,18 @@ This requirement supersedes Requirement 13.2 (composer Check Gmail action) and R
 10. THE uploaded document SHALL stay available to every chart in the same chat after streaming, remounts, and chat switches for the browser session, with explicit IDs, size limits, a remove control, and expiry.
 11. WHEN a document is missing, THE chat turn SHALL show one recovery state, not one per chart.
 12. THE Smart_Inbox SHALL keep a typed per-conversation context (Gmail message, active draft, selected results, GitHub filters and PR, document, calendar plan, pending action) and guard asynchronous results with the conversation and request they belong to.
+
+### Requirement 18: Consistent chat, correct routing, clean sidebar, inbox awareness
+
+**User Story:** As a demo presenter, I want every message to look consistent, one submission to produce one message, a clean sidebar, and My Assistant to notice new mail while the app is open.
+
+#### Acceptance Criteria
+
+1. THE Smart_Inbox SHALL render every user, assistant, local, streamed, and status message through one shared message shell with the same typography, spacing, radius, background tokens, header, and maximum width.
+2. ONE user submission SHALL create exactly one user turn, and one streamed response SHALL keep one stable assistant turn identity from first token to completion.
+3. ONE logical assistant turn SHALL render its acknowledgement and its OpenUI result in a single message group.
+4. WHEN the user asks to find, rank, or prioritize emails, THE Smart_Inbox SHALL run Gmail retrieval with priority ranking and SHALL NOT open a draft composer.
+5. THE sidebar SHALL show curated samples labeled "Sample" and genuine user chats, SHALL hide archived and known test clutter through a reversible filter, and SHALL NOT delete any chat.
+6. WHILE Gmail is connected and the page is visible, THE Smart_Inbox SHALL poll for new inbox messages at a configurable interval (default 90 seconds, minimum 30), pause while hidden, check once on becoming visible, and back off on errors.
+7. WHEN new messages arrive, THE My Assistant chat SHALL show one grouped "Received N new emails" activity event with the sources popover and drawer, deduplicated by message ID, metadata only unless the user has consented to AI summaries.
+8. THE inbox activity SHALL NOT appear in another browser session, SHALL NOT interrupt pending confirmations, and SHALL NOT add messages when nothing new arrives.

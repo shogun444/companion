@@ -249,6 +249,23 @@ test("getAccessToken on invalid_grant marks session expired and drops access coo
   assert.equal(toPublicStatus(readSession(jar, KEY, UID)).state, "expired");
 });
 
+test("refresh replaces stale Calendar scope when Google returns the effective scopes", async () => {
+  const jar = new MemoryJar();
+  const gmailScope = "https://www.googleapis.com/auth/gmail.readonly";
+  const calendarScope = "https://www.googleapis.com/auth/calendar.events";
+  writeSession(jar, KEY, UID, session({ scopes: [gmailScope, calendarScope] }), false);
+  const refresh: RefreshFn = async () => ({
+    ok: true,
+    accessToken: "ya29.fake-new-access",
+    expiresAt: NOW + 3600_000,
+    scopes: [gmailScope],
+  });
+  const result = await getAccessToken(jar, KEY, UID, CFG, { refresh, now: NOW, secure: false });
+  assert.ok("token" in result);
+  assert.deepEqual(result.session.scopes, [gmailScope]);
+  assert.deepEqual(readSession(jar, KEY, UID)?.scopes, [gmailScope]);
+});
+
 test("getAccessToken throws refresh_failed on other errors without token data", async () => {
   const jar = new MemoryJar();
   writeSession(jar, KEY, UID, session(), false);

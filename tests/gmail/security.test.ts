@@ -5,6 +5,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
+  ALL_SCOPES,
   READ_SCOPES,
   buildAuthUrl,
   checkIdentity,
@@ -80,6 +81,16 @@ test("buildAuthUrl: read-only scopes, PKCE S256, and exact parameters", () => {
   assert.equal(p.get("code_challenge"), expected);
   assert.equal(p.has("code_verifier"), false);
   assert.equal(url.toString().includes(tx.verifier), false);
+});
+
+test("buildAuthUrl: mode=all includes read, send, and calendar scopes in one consent screen", () => {
+  const tx = createTransaction(1, "all");
+  const url = buildAuthUrl(tx, CFG);
+  const scopes = url.searchParams.get("scope")!.split(" ");
+  assert.deepEqual([...scopes].sort(), [...ALL_SCOPES].sort());
+  assert.equal(scopes.includes("https://www.googleapis.com/auth/gmail.readonly"), true);
+  assert.equal(scopes.includes("https://www.googleapis.com/auth/gmail.send"), true);
+  assert.equal(scopes.includes("https://www.googleapis.com/auth/calendar.events"), true);
 });
 
 test("createTransaction: distinct base64url values of at least 43 chars", () => {

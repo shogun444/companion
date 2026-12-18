@@ -12,7 +12,7 @@
     "deploy": "openui deploy",
     "lint": "eslint",
     "typecheck": "tsc --noEmit",
-    "test": "node --test tests/local-demo.test.mjs \"tests/gmail/*.test.ts\" \"tests/assistant/*.test.ts\" \"tests/github/*.test.ts\" \"tests/kit/*.test.ts\" \"tests/documents/*.test.ts\" \"tests/policy/*.test.ts\" \"tests/context/*.test.ts\""
+    "test": "node --test tests/local-demo.test.mjs \"tests/gmail/*.test.ts\" \"tests/assistant/*.test.ts\" \"tests/github/*.test.ts\" \"tests/kit/*.test.ts\" \"tests/documents/*.test.ts\" \"tests/policy/*.test.ts\" \"tests/context/*.test.ts\" \"tests/chat/*.test.ts\""
   },
   "dependencies": {
     "@ai-sdk/openai": "^4.0.72",

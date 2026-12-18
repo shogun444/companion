@@ -31,11 +31,30 @@ import {
 import type { DigestKind, DigestMeta } from "./summary-context.ts";
 import type { MessageDetail, MessageSummary, PublicStatus } from "./types.ts";
 
-export type DigestMode = "new" | "continue" | "older" | "unread";
+/**
+ * `latest` reads the newest inbox messages whether or not they were seen
+ * (used for "top 5 emails that need priority"); like `unread`, it never
+ * changes digest state.
+ */
+export type DigestMode = "new" | "continue" | "older" | "unread" | "latest";
 
 export interface DigestRequest {
   mode: DigestMode;
   pageToken?: string;
+  /** Batch size for `latest`, `older`, and `unread` (default 5, capped at 10). */
+  size?: number;
+  /** Rank the batch by priority (Requirement 18.4). */
+  priority?: boolean;
+}
+
+/** Largest batch one request may ask for. */
+export const MAX_DIGEST_SIZE = 10;
+
+/** The request's batch size: an integer in 1–10, default 5. */
+export function digestSize(req: Pick<DigestRequest, "size">): number {
+  const n = Math.floor(Number(req.size));
+  if (!Number.isFinite(n) || n < 1) return BATCH_SIZE;
+  return Math.min(MAX_DIGEST_SIZE, n);
 }
 
 export type FetchJson = (
@@ -258,6 +277,20 @@ export async function planDigest(req: DigestRequest, deps: DigestDeps): Promise<
       }
     } else if (req.mode === "continue") {
       return planContinue(state, deps, key, account, undefined, false);
+    } else if (req.mode === "latest") {
+      // The newest inbox messages, seen or not. Commit is a no-op.
+      const page = await getJson<ListBody>(deps, listUrl(digestSize(req), "inbox"));
+      const batch = orderMessages(listOf(page)).slice(0, digestSize(req));
+      if (batch.length === 0) return empty();
+      plan = {
+        kind: "latest",
+        batch,
+        remainingIds: state.pendingIds,
+        fallback: false,
+        nextPageToken: page.nextPageToken || undefined,
+        marksSeen: false,
+        showRemaining: false,
+      };
     } else {
       // older / unread: paged with the token stored on the turn.
       const filter = req.mode === "unread" ? "unread" : "inbox";
@@ -266,7 +299,7 @@ export async function planDigest(req: DigestRequest, deps: DigestDeps): Promise<
       let batch: MessageSummary[] = [];
       let nextPageToken: string | undefined;
       for (let i = 0; i < (marksSeen ? MAX_OLDER_PAGES : 1); i++) {
-        const page = await getJson<ListBody>(deps, listUrl(BATCH_SIZE, filter, pageToken));
+        const page = await getJson<ListBody>(deps, listUrl(digestSize(req), filter, pageToken));
         const ordered = orderMessages(listOf(page));
         batch = marksSeen ? filterUnseen(ordered, state) : ordered;
         nextPageToken = page.nextPageToken || undefined;
@@ -285,7 +318,7 @@ export async function planDigest(req: DigestRequest, deps: DigestDeps): Promise<
       };
     }
 
-    return finish(plan, deps, key, account);
+    return finish(plan, deps, key, account, req.priority === true);
   } catch (err) {
     if (err instanceof AuthError) return { ok: false, reason: err.state };
     return { ok: false, reason: "failed" };
@@ -335,6 +368,7 @@ async function finish(
   deps: DigestDeps,
   key: string,
   account: string,
+  priority = false,
 ): Promise<DigestResult> {
   const messages = await fullDetails(deps, plan.batch);
   if (messages.length === 0) return { ok: false, reason: "failed", account };
@@ -354,6 +388,7 @@ async function finish(
     remaining: plan.showRemaining ? remainingIds.length : 0,
     fallback: plan.fallback,
     hasOlder: Boolean(plan.nextPageToken),
+    ...(priority ? { priority: true } : {}),
   };
 
   let committed = false;

@@ -13,12 +13,38 @@ const TIMEOUT_MS = 10_000;
 const MAX_PAGES = 4;
 
 export type FetchLike = typeof fetch;
+type GoogleReason = "accessNotConfigured" | "insufficientPermissions" | "forbidden" | "rateLimitExceeded" | "quotaExceeded" | "invalid" | "notFound" | "unknown";
+
+function googleReason(body: unknown): GoogleReason {
+  if (!isObject(body) || !isObject(body.error)) return "unknown";
+  const errors = Array.isArray(body.error.errors) ? body.error.errors : [];
+  const details = Array.isArray(body.error.details) ? body.error.details : [];
+  for (const entry of [...errors, ...details]) {
+    if (!isObject(entry)) continue;
+    switch (entry.reason) {
+      case "SERVICE_DISABLED":
+      case "accessNotConfigured": return "accessNotConfigured";
+      case "ACCESS_TOKEN_SCOPE_INSUFFICIENT":
+      case "insufficientPermissions": return "insufficientPermissions";
+      case "userRateLimitExceeded":
+      case "rateLimitExceeded": return "rateLimitExceeded";
+      case "dailyLimitExceeded":
+      case "quotaExceeded": return "quotaExceeded";
+      case "badRequest":
+      case "invalid": return "invalid";
+      case "notFound": return "notFound";
+    }
+  }
+  return errors.some((entry) => isObject(entry) && entry.reason === "forbidden") ? "forbidden" : "unknown";
+}
+
+type GoogleDiagnostic = { upstreamStatus: number; upstreamReason: GoogleReason };
 
 export type CalendarFailure = {
   ok: false;
   status: 401 | 403 | 404 | 502;
   code: "unauthorized" | "forbidden" | "not_found" | "calendar_unavailable";
-};
+} & Partial<GoogleDiagnostic>;
 
 export interface CalendarEventSummary extends ExistingEvent {
   id: string;
@@ -29,16 +55,16 @@ function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function failureFor(status: number): CalendarFailure {
-  if (status === 401) return { ok: false, status: 401, code: "unauthorized" };
-  if (status === 403) return { ok: false, status: 403, code: "forbidden" };
-  if (status === 404) return { ok: false, status: 404, code: "not_found" };
-  return { ok: false, status: 502, code: "calendar_unavailable" };
+function failureFor(status: number, diagnostic?: GoogleDiagnostic): CalendarFailure {
+  if (status === 401) return { ok: false, status: 401, code: "unauthorized", ...diagnostic };
+  if (status === 403) return { ok: false, status: 403, code: "forbidden", ...diagnostic };
+  if (status === 404) return { ok: false, status: 404, code: "not_found", ...diagnostic };
+  return { ok: false, status: 502, code: "calendar_unavailable", ...diagnostic };
 }
 
 type Raw =
   | { ok: true; status: number; body: Record<string, unknown> }
-  | { ok: false; status: number };
+  | { ok: false; status: number; diagnostic?: GoogleDiagnostic };
 
 async function call(
   url: string,
@@ -64,9 +90,10 @@ async function call(
     return { ok: false, status: 502 };
   }
   if (!res.ok) {
-    console.warn("[calendar] api error:", res.status);
-    res.body?.cancel().catch(() => {});
-    return { ok: false, status: res.status };
+    const reason = googleReason(await res.json().catch(() => null));
+    const operation = init.method === "POST" ? "insert" : url.includes("/settings/") ? "settings" : "read_events";
+    console.warn("[calendar] Google API rejected request", { operation, status: res.status, reason });
+    return { ok: false, status: res.status, diagnostic: { upstreamStatus: res.status, upstreamReason: reason } };
   }
   try {
     const body: unknown = await res.json();
@@ -141,7 +168,7 @@ export async function listEvents(
     if (opts.timeZone) url.searchParams.set("timeZone", opts.timeZone);
     if (pageToken) url.searchParams.set("pageToken", pageToken);
     const res = await call(url.toString(), token, fetchImpl);
-    if (!res.ok) return failureFor(res.status);
+    if (!res.ok) return failureFor(res.status, res.diagnostic);
     const items = Array.isArray(res.body.items) ? res.body.items : [];
     for (const item of items) {
       const mapped = toEventSummary(item);
@@ -156,7 +183,7 @@ export async function listEvents(
 
 export type InsertStatus = "created" | "exists" | "failed";
 
-export interface InsertResult {
+export interface InsertResult extends Partial<GoogleDiagnostic> {
   ok: boolean;
   status: InsertStatus;
   id: string;
@@ -191,10 +218,7 @@ export async function insertEvent(
     const getUrl = new URL(`${base}/${encodeURIComponent(id)}`);
     getUrl.searchParams.set("fields", "id,htmlLink,status");
     const existing = await call(getUrl.toString(), token, fetchImpl);
-    if (!existing.ok) {
-      // The event exists; only its link could not be loaded.
-      return { ok: true, status: "exists", id };
-    }
+    if (!existing.ok) return { ok: false, status: "failed", id, error: "calendar_unavailable", ...existing.diagnostic };
     if (existing.body.status === "cancelled") {
       return { ok: false, status: "failed", id, error: "deleted_previously" };
     }
@@ -203,7 +227,7 @@ export async function insertEvent(
   }
   const error =
     res.status === 401 ? "unauthorized" : res.status === 403 ? "forbidden" : "calendar_unavailable";
-  return { ok: false, status: "failed", id, error };
+  return { ok: false, status: "failed", id, error, ...res.diagnostic };
 }
 
 /** The user's Calendar timezone setting, or a failure. */
@@ -212,7 +236,7 @@ export async function getTimezone(
   opts: { fetchImpl?: FetchLike } = {},
 ): Promise<{ ok: true; timezone: string } | CalendarFailure> {
   const res = await call(`${CALENDAR_API_BASE}/users/me/settings/timezone`, token, opts.fetchImpl ?? fetch);
-  if (!res.ok) return failureFor(res.status);
+  if (!res.ok) return failureFor(res.status, res.diagnostic);
   const value = res.body.value;
   if (!isValidTimeZone(value)) return { ok: false, status: 502, code: "calendar_unavailable" };
   return { ok: true, timezone: value };

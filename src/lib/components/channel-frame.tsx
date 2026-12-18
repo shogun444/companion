@@ -339,6 +339,7 @@ export function ChannelFrame({
           {!isGmail && (
             <button
               type="button"
+              className="oui-pill-btn oui-press"
               data-snap-hide="true"
               data-snap-button="true"
               onClick={handleSaveImage}

@@ -47,24 +47,36 @@ const EMAIL_ME_THIS = new RegExp(
 );
 
 const RESULTS_WORD =
-  /\b(?:these|those|them|results?|places?|restaurants?|cafes?|caf\u00e9s?|hotels?|spots?|options?|picks?|recommendations?|bars?|shops?|attractions?|list)\b/;
+  /\b(?:these|those|them|results?|places?|restaurants?|cafes?|caf\u00e9s?|hotels?|spots?|options?|picks?|recommendations?|bars?|shops?|attractions?|list|profiles?|movies?|tables?|charts?|calendar plans?|reports?|pull requests?)\b/;
 const EMAIL_ME = /\b(?:e-?mail|mail|send)\s+(?:(?:it|this|them|these|those|the\s+\w+|this\s+\w+|these\s+\w+)\s+to\s+)?(?:me|myself)\b/;
 const SEND_TO_MY_EMAIL =
   /\b(?:send|email|mail|forward)\s+(?:these|those|the|this|them|it|all)\b.*\bto\s+(?:my\s+)?(?:e-?mail|gmail|inbox|mail)\b/;
 const EXPORT = /\bexport\b.*\b(?:to|via|into|in)\s+(?:my\s+)?(?:gmail|e-?mail|inbox|mail)\b/;
+const DRAFT_RESULTS = new RegExp(
+  `^${PREFIX}(?:(?:turn|convert) (?:these results|this report|this chart|this table|this calendar plan) into an? (?:e-?mail|gmail draft)|(?:draft|compose) an? e-?mail (?:with|from|of) (?:these results|this report|this chart|this table|this calendar plan))${TAIL}$`,
+);
 
 const REPLY =
   /^(?:please\s+)?(?:(?:can you\s+|could you\s+)?)(?:(?:draft|write|compose)\s+(?:a\s+|an\s+)?(?:reply|response|answer)\s+to|reply\s+to|respond\s+to|answer)\s+(?:this|that|the)\s+(?:e-?mail|mail|message|one)\b(.*)$/;
+
+/**
+ * Reading requests that use "email(s)" as a noun ("find the top 5 emails that
+ * need priority", "list my emails", "which emails need attention") are never
+ * send, export, or reply actions (Requirement 18.4).
+ */
+const READING =
+  /^(?:please\s+)?(?:(?:can|could|would) you\s+)?(?:find|list|show|rank|organi[sz]e|prioriti[sz]e|sort|summari[sz]e|check|scan|review|get|fetch|which|what)\b/;
 
 export function detectActionIntent(text: string): ActionIntent | null {
   if (typeof text !== "string") return null;
   const t = normalize(text).replace(/[.!?]+$/, "").trim();
   if (!t || t.length > MAX_LENGTH) return null;
+  if (READING.test(t)) return null;
 
   // Pronoun/draft objects ("send it to me") refer to the current draft; the
   // host falls back to exporting results when the chat has no draft.
   if (SEND_SELF.test(t) || EMAIL_ME_THIS.test(t)) return { kind: "send", toSelf: true };
-  if (EXPORT.test(t) || SEND_TO_MY_EMAIL.test(t) || (EMAIL_ME.test(t) && RESULTS_WORD.test(t))) {
+  if (EXPORT.test(t) || DRAFT_RESULTS.test(t) || SEND_TO_MY_EMAIL.test(t) || (EMAIL_ME.test(t) && RESULTS_WORD.test(t))) {
     return { kind: "export" };
   }
   if (SEND.test(t)) return { kind: "send" };

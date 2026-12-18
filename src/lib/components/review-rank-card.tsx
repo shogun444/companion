@@ -927,6 +927,7 @@ export function ReviewRankCard({
 
           <button
             type="button"
+            className="oui-pill-btn oui-press"
             onClick={() => triggerNextTurnTabSearch(activeTabLabel)}
             title={`Ask for more ${activeTabLabel.toLowerCase()} picks in a new turn`}
             style={{
@@ -963,6 +964,7 @@ export function ReviewRankCard({
                 <button
                   key={tab.key}
                   type="button"
+                  className="oui-press"
                   onClick={() => setSortBy(tab.key)}
                   style={{
                     border: "none",
@@ -975,6 +977,7 @@ export function ReviewRankCard({
                     background: active ? "#ffffff" : "transparent",
                     color: active ? "#111111" : "#6e6e73",
                     boxShadow: active ? "0 1px 4px rgba(0, 0, 0, 0.08)" : "none",
+                    transition: "background-color 140ms ease, color 140ms ease, box-shadow 140ms ease",
                   }}
                 >
                   {tab.label}
@@ -1262,6 +1265,7 @@ export function ReviewRankCard({
                       {canClickToMap && (
                         <button
                           type="button"
+                          className="oui-pill-btn oui-press"
                           onClick={() => dispatchMapSync(focusTargetName, true)}
                           style={{
                             border: "1px solid #e4e4e7",
@@ -1286,6 +1290,7 @@ export function ReviewRankCard({
                           href={mapsHref}
                           target="_blank"
                           rel="noopener noreferrer"
+                          className="oui-pill-btn oui-press"
                           style={{
                             background: "#ffffff",
                             border: "1px solid #e4e4e7",
@@ -1313,6 +1318,7 @@ export function ReviewRankCard({
                             href={bHref}
                             target="_blank"
                             rel="noopener noreferrer"
+                            className={bIdx === 0 ? "oui-press" : "oui-pill-btn oui-press"}
                             style={{
                               background: bIdx === 0 ? "#111111" : "#ffffff",
                               border: bIdx === 0 ? "none" : "1px solid #e4e4e7",

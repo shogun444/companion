@@ -43,6 +43,9 @@ test("export intents", () => {
     "export to Gmail",
     "export these results to my email",
     "mail me the results",
+    "email me the calendar plan",
+    "draft an email with these results",
+    "turn this report into a Gmail draft",
   ]) {
     assert.deepEqual(detectActionIntent(text), { kind: "export" }, text);
   }

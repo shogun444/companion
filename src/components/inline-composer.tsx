@@ -191,8 +191,8 @@ export function InlineComposer({
     const el = textareaRef.current;
     if (!el) return;
     el.style.height = "auto";
-    const maxH = compact ? 116 : 164;
-    const minH = compact ? 24 : 38;
+    const maxH = compact ? 124 : 180;
+    const minH = compact ? 36 : 58;
     el.style.height = `${Math.max(minH, Math.min(el.scrollHeight, maxH))}px`;
   }, [value, compact, textareaRef]);
 
@@ -287,13 +287,13 @@ export function InlineComposer({
           prev.map((item) =>
             item.id === id
               ? {
-                  ...item,
-                  kind: data.kind ?? item.kind,
-                  summary: data.summary ?? "Scanned",
-                  extractedText: data.extractedText ?? "",
-                  previewUrl: data.previewUrl ?? null,
-                  scanning: false,
-                }
+                ...item,
+                kind: data.kind ?? item.kind,
+                summary: data.summary ?? "Scanned",
+                extractedText: data.extractedText ?? "",
+                previewUrl: data.previewUrl ?? null,
+                scanning: false,
+              }
               : item,
           ),
         );
@@ -316,37 +316,37 @@ export function InlineComposer({
     const SpeechRec =
       typeof window !== "undefined"
         ? (
-            window as unknown as {
-              SpeechRecognition?: new () => {
-                lang: string;
-                interimResults: boolean;
-                onresult: ((e: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
-                onerror: (() => void) | null;
-                onend: (() => void) | null;
-                start: () => void;
-              };
-              webkitSpeechRecognition?: new () => {
-                lang: string;
-                interimResults: boolean;
-                onresult: ((e: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
-                onerror: (() => void) | null;
-                onend: (() => void) | null;
-                start: () => void;
-              };
-            }
-          ).SpeechRecognition ??
-          (
-            window as unknown as {
-              webkitSpeechRecognition?: new () => {
-                lang: string;
-                interimResults: boolean;
-                onresult: ((e: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
-                onerror: (() => void) | null;
-                onend: (() => void) | null;
-                start: () => void;
-              };
-            }
-          ).webkitSpeechRecognition
+          window as unknown as {
+            SpeechRecognition?: new () => {
+              lang: string;
+              interimResults: boolean;
+              onresult: ((e: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
+              onerror: (() => void) | null;
+              onend: (() => void) | null;
+              start: () => void;
+            };
+            webkitSpeechRecognition?: new () => {
+              lang: string;
+              interimResults: boolean;
+              onresult: ((e: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
+              onerror: (() => void) | null;
+              onend: (() => void) | null;
+              start: () => void;
+            };
+          }
+        ).SpeechRecognition ??
+        (
+          window as unknown as {
+            webkitSpeechRecognition?: new () => {
+              lang: string;
+              interimResults: boolean;
+              onresult: ((e: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
+              onerror: (() => void) | null;
+              onend: (() => void) | null;
+              start: () => void;
+            };
+          }
+        ).webkitSpeechRecognition
         : undefined;
 
     if (!SpeechRec) {
@@ -386,11 +386,11 @@ export function InlineComposer({
     const attachmentContext =
       scanned.length > 0
         ? scanned
-            .map(
-              (att) =>
-                `### Scanned ${att.kind.toUpperCase()} (${att.name} · ${att.summary}):\n${att.extractedText}`,
-            )
-            .join("\n\n")
+          .map(
+            (att) =>
+              `### Scanned ${att.kind.toUpperCase()} (${att.name} · ${att.summary}):\n${att.extractedText}`,
+          )
+          .join("\n\n")
         : undefined;
     const attachmentNames =
       readyAttachments.length > 0
@@ -399,11 +399,11 @@ export function InlineComposer({
     const threadAttachments: ThreadAttachment[] | undefined =
       readyAttachments.length > 0
         ? readyAttachments.map((a) => ({
-            name: a.name,
-            kind: a.kind,
-            summary: a.summary,
-            previewUrl: a.previewUrl ?? null,
-          }))
+          name: a.name,
+          kind: a.kind,
+          summary: a.summary,
+          previewUrl: a.previewUrl ?? null,
+        }))
         : undefined;
 
     onSubmit({
@@ -511,10 +511,10 @@ export function InlineComposer({
           triggerSubmit();
         }}
         style={{
-          padding: compact ? "10px 12px 9px" : "13px 14px 10px",
+          padding: compact ? "14px 14px 10px" : "20px 16px 12px",
           display: "flex",
           flexDirection: "column",
-          gap: compact ? 8 : 11,
+          gap: compact ? 10 : 12,
           pointerEvents: "auto",
         }}
       >
@@ -722,8 +722,8 @@ export function InlineComposer({
             lineHeight: 1.5,
             color: "#27272a",
             padding: "2px 4px",
-            minHeight: compact ? 24 : 38,
-            maxHeight: compact ? 116 : 164,
+            minHeight: compact ? 36 : 58,
+            maxHeight: compact ? 124 : 180,
             overflowY: "auto",
           }}
         />

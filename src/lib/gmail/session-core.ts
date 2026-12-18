@@ -295,6 +295,10 @@ export async function getAccessToken(
   });
 
   if (result.ok) {
+    const refreshedSession = result.scopes
+      ? { ...session, scopes: [...new Set(result.scopes)] }
+      : session;
+    if (refreshedSession !== session) writeSession(jar, key, uid, refreshedSession, deps.secure);
     writeAccess(
       jar,
       key,
@@ -303,7 +307,7 @@ export async function getAccessToken(
       deps.secure,
       now,
     );
-    return { token: result.accessToken, session };
+    return { token: result.accessToken, session: refreshedSession };
   }
   if (result.invalidGrant) {
     writeSession(jar, key, uid, { ...session, expired: true }, deps.secure);

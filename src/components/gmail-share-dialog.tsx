@@ -17,19 +17,6 @@ export interface GmailShareDialogProps {
   purpose?: "summary" | "draft-reply";
 }
 
-/** Multicolor Gmail "M" glyph (same paths as the InlineComposer GmailGlyph). */
-function GmailGlyph({ size = 18 }: { size?: number }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden="true">
-      <path fill="#4285F4" d="M2 18V8.5l4.5 3.4V19H3a1 1 0 0 1-1-1Z" />
-      <path fill="#34A853" d="M17.5 19v-7.1L22 8.5V18a1 1 0 0 1-1 1h-3.5Z" />
-      <path fill="#FBBC05" d="M17.5 11.9V6.8l2.58-1.94A1.2 1.2 0 0 1 22 5.82V8.5l-4.5 3.4Z" />
-      <path fill="#EA4335" d="M6.5 11.9 12 16l5.5-4.1V6.8L12 10.9 6.5 6.8v5.1Z" />
-      <path fill="#C5221F" d="M2 8.5V5.82a1.2 1.2 0 0 1 1.92-.96L6.5 6.8v5.1L2 8.5Z" />
-    </svg>
-  );
-}
-
 /** Splits "Name <email>" into its parts; a bare address yields an empty name. */
 function splitSender(from: string): { name: string; email: string } {
   const value = (from ?? "").trim();
@@ -48,7 +35,8 @@ const backdropStyle: CSSProperties = {
   position: "fixed",
   inset: 0,
   zIndex: 1000,
-  background: "rgba(17, 17, 17, 0.28)",
+  background: "rgba(28, 28, 28, 0.16)",
+  backdropFilter: "blur(4px)",
   display: "grid",
   placeItems: "center",
   padding: 16,
@@ -59,12 +47,12 @@ const cardStyle: CSSProperties = {
   maxWidth: 440,
   maxHeight: "calc(100vh - 32px)",
   overflowY: "auto",
-  background: "var(--oui-card-bg, #ffffff)",
+  background: "#f3f3f2",
   color: "var(--oui-text, #111111)",
-  border: "1px solid var(--oui-divider, #eaeae7)",
-  borderRadius: 16,
-  boxShadow: "0 18px 48px rgba(17, 17, 17, 0.18)",
-  padding: "18px 20px",
+  border: "none",
+  borderRadius: 22,
+  boxShadow: "0 16px 44px rgba(17, 17, 17, 0.12)",
+  padding: "22px 24px",
   display: "grid",
   gap: 14,
 };
@@ -80,9 +68,9 @@ const ellipsisInline: CSSProperties = { ...ellipsis };
 
 function buttonStyle(primary: boolean, disabled: boolean): CSSProperties {
   return {
-    background: primary ? "#111111" : "#ffffff",
+    background: primary ? "#18181b" : "#e9e9e7",
     color: primary ? "#ffffff" : "#111111",
-    border: primary ? "1px solid #111111" : "1px solid var(--oui-divider, #eaeae7)",
+    border: "none",
     padding: "8px 16px",
     borderRadius: 9999,
     fontSize: 13,
@@ -189,10 +177,9 @@ export function GmailShareDialog({
 
   return (
     <div
+      className="oui-fade-in"
+      data-gmail-share-confirmation
       style={backdropStyle}
-      onMouseDown={(event) => {
-        if (event.target === event.currentTarget) onCancel();
-      }}
     >
       <div
         ref={dialogRef}
@@ -200,23 +187,10 @@ export function GmailShareDialog({
         aria-modal="true"
         aria-labelledby={titleId}
         aria-describedby={descId}
+        className="oui-modal-pop"
         style={cardStyle}
       >
         <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-          <span
-            style={{
-              width: 32,
-              height: 32,
-              borderRadius: 10,
-              border: "1px solid var(--oui-divider, #eaeae7)",
-              background: "#ffffff",
-              display: "grid",
-              placeItems: "center",
-              flexShrink: 0,
-            }}
-          >
-            <GmailGlyph />
-          </span>
           <div style={{ display: "grid", gap: 2, minWidth: 0 }}>
             <h2 id={titleId} style={{ margin: 0, fontSize: 16, fontWeight: 700, letterSpacing: "-0.01em" }}>
               {title}
@@ -235,7 +209,7 @@ export function GmailShareDialog({
             listStyle: "none",
             margin: 0,
             padding: 0,
-            border: "1px solid var(--oui-divider, #eaeae7)",
+            background: "#eaeae8",
             borderRadius: 12,
             overflow: "hidden",
           }}
@@ -249,7 +223,6 @@ export function GmailShareDialog({
                   display: "grid",
                   gap: 2,
                   padding: "9px 12px",
-                  borderTop: index === 0 ? "none" : "1px solid var(--oui-divider, #eaeae7)",
                   fontSize: 13,
                 }}
               >

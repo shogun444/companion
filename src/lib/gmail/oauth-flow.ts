@@ -163,9 +163,10 @@ export function startAuth(
   // The transaction (and later the connector cookies) belong to this browser's app session.
   const uid = ensureAppSession(jar, key, secure, now);
   const rawMode = reqUrl.searchParams.get("mode");
-  const mode: AuthMode = rawMode === "calendar" || rawMode === "send" ? rawMode : "read";
+  const mode: AuthMode =
+    rawMode === "calendar" || rawMode === "send" || rawMode === "all" ? rawMode : "read";
   let loginHint: string | undefined;
-  if (mode !== "read") {
+  if (mode === "calendar" || mode === "send") {
     // Incremental authorization extends an existing, working Gmail grant.
     const session = readSession(jar, key, uid);
     if (!session || session.expired) {
@@ -173,6 +174,9 @@ export function startAuth(
       return errorRedirect(cfg.appOrigin, code, "auth start");
     }
     loginHint = session.email;
+  } else if (mode === "all") {
+    const session = readSession(jar, key, uid);
+    if (session && !session.expired) loginHint = session.email;
   }
 
   const tx = createTransaction(now, mode);
@@ -259,9 +263,10 @@ async function runCallback(
   // Never replace a session with a different Google account; the user must
   // Disconnect first. The existing session cookie is left untouched.
   const existing = readSession(jar, key, uid);
+  const allMode = tx.mode === "all";
   const calendarMode = tx.mode === "calendar";
   const sendMode = tx.mode === "send";
-  const incremental = calendarMode || sendMode;
+  const incremental = calendarMode || sendMode || (allMode && Boolean(existing));
   if (calendarMode && !existing) return discard("calendar_requires_gmail");
   if (sendMode && !existing) return discard("send_requires_gmail");
   if (existing && existing.sub !== identity.sub) return discard("account_mismatch");
@@ -284,8 +289,8 @@ async function runCallback(
   if (!tokens.refreshToken) return discard("token_exchange_failed");
 
   // Scopes are only what Google returned for this grant (deduplicated).
-  // Send mode unions with the existing session's scopes (same account, same grant).
-  const scopes = [...new Set(sendMode && existing ? [...existing.scopes, ...tokens.scopes] : tokens.scopes)];
+  // Incremental / send / upgrade modes merge with existing scopes for the same account.
+  const scopes = [...new Set((sendMode || allMode) && existing ? [...existing.scopes, ...tokens.scopes] : tokens.scopes)];
   const connectedAt = incremental && existing ? existing.connectedAt : now;
   writeConnected(jar, key, uid, cfg, identity, tokens.refreshToken, { ...tokens, scopes }, connectedAt, now);
   return redirect(`${cfg.appOrigin}/connectors?connected=1`);

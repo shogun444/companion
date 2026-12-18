@@ -9,7 +9,7 @@
 
 import { useEffect, useMemo, useState, type CSSProperties } from "react";
 import { EmptyState, ErrorState, LoadingSkeleton } from "@/components/kit";
-import { cardStyle, color, mutedText } from "@/components/kit/tokens";
+import { color, mutedText } from "@/components/kit/tokens";
 import { formatShortReceived } from "@/components/gmail-sources-popover";
 import { extractInvoiceFacts, type InvoiceFacts } from "@/lib/gmail/gmail-search";
 import { messageSources, type GmailSource } from "@/lib/gmail/summary-context";
@@ -17,20 +17,23 @@ import type { MessageDetail, MessageSummary, PublicStatus } from "@/lib/gmail/ty
 import { cleanSnippet } from "@/lib/gmail/text-clean";
 
 /** Snippet row; cleaned again at render as defense in depth (Requirement 16.4). */
-function SnippetLine({ text }: { text: string | undefined }) {
+function SnippetLine({ sender, text }: { sender: string; text: string | undefined }) {
   const snippet = cleanSnippet(text ?? "");
-  if (!snippet) return null;
+  const parts = [sender, snippet].filter(Boolean);
+  if (parts.length === 0) return null;
   return (
     <span
       style={{
-        ...mutedText,
-        gridColumn: "2 / 4",
+        fontSize: 13,
+        fontWeight: 450,
+        lineHeight: 1.45,
+        color: "#6b6b70",
         overflow: "hidden",
         textOverflow: "ellipsis",
         whiteSpace: "nowrap",
       }}
     >
-      {snippet}
+      {parts.join(" · ")}
     </span>
   );
 }
@@ -98,7 +101,13 @@ async function loadResults(query: string, signal: AbortSignal): Promise<LoadStat
   return { kind: "ok", messages, account: status.email ?? "" };
 }
 
-const cell: CSSProperties = { padding: "5px 8px", borderTop: `1px solid ${color.divider}`, fontSize: 12.5 };
+const factRow: CSSProperties = {
+  display: "grid",
+  gridTemplateColumns: "minmax(0, 1fr) auto",
+  alignItems: "baseline",
+  gap: "4px 16px",
+  padding: "8px 0",
+};
 
 function InvoiceFactsTable({
   facts,
@@ -110,9 +119,20 @@ function InvoiceFactsTable({
   onOpen: () => void;
 }) {
   return (
-    <div style={{ ...cardStyle, padding: "10px 12px", display: "grid", gap: 6 }}>
+    <div
+      style={{
+        background: "#f5f5f4",
+        border: "none",
+        borderRadius: 18,
+        padding: "16px 20px",
+        display: "grid",
+        gap: 6,
+      }}
+    >
       <div style={{ display: "flex", alignItems: "baseline", gap: 8, minWidth: 0 }}>
-        <span style={{ fontSize: 12.5, fontWeight: 650, flexShrink: 0 }}>Verified from email</span>
+        <span style={{ fontSize: 13.5, fontWeight: 600, color: "#111111", flexShrink: 0 }}>
+          Verified from email
+        </span>
         <button
           type="button"
           onClick={onOpen}
@@ -123,7 +143,9 @@ function InvoiceFactsTable({
             background: "transparent",
             padding: 0,
             cursor: "pointer",
-            color: color.link,
+            color: "#6b6b70",
+            textDecoration: "underline",
+            textUnderlineOffset: 2,
             overflow: "hidden",
             textOverflow: "ellipsis",
             whiteSpace: "nowrap",
@@ -133,20 +155,19 @@ function InvoiceFactsTable({
           {subject || "(no subject)"}
         </button>
       </div>
-      <table style={{ borderCollapse: "collapse", width: "100%" }}>
-        <tbody>
-          {facts.fields.map((f) => (
-            <tr key={f.label}>
-              <th scope="row" style={{ ...cell, textAlign: "left", fontWeight: 550, color: color.muted, width: 130 }}>
-                {f.label}
-              </th>
-              <td style={cell} title={f.value !== null ? f.evidence : undefined}>
-                {f.value !== null ? f.value : <span style={{ color: color.subtle }}>Unknown</span>}
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+      <div style={{ display: "grid", gap: 2 }}>
+        {facts.fields.map((f) => (
+          <div key={f.label} style={factRow}>
+            <span style={{ fontSize: 14, fontWeight: 560, color: "#111111" }}>{f.label}</span>
+            <span
+              style={{ fontSize: 13.5, color: f.value !== null ? "#52525b" : color.subtle, textAlign: "right" }}
+              title={f.value !== null ? f.evidence : undefined}
+            >
+              {f.value !== null ? f.value : "Unknown"}
+            </span>
+          </div>
+        ))}
+      </div>
     </div>
   );
 }
@@ -257,16 +278,47 @@ export function GmailSearchResults({ query, title }: GmailSearchResultsProps) {
   const n = messages.length;
   return (
     <div className="oui-fade-up" style={{ display: "grid", gap: 10, minWidth: 0 }}>
-      <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}>
-        <GmailGlyph size={16} />
-        <span style={{ fontSize: 14, fontWeight: 650, color: color.text }}>{title || "Gmail results"}</span>
-        <span style={{ ...mutedText, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-          {n} matching {n === 1 ? "message" : "messages"}
-          {state.account ? ` · ${state.account}` : ""}
-        </span>
-      </div>
+      <div
+        style={{
+          background: "#f5f5f4",
+          border: "none",
+          borderRadius: 18,
+          padding: 10,
+          display: "grid",
+          gap: 2,
+          overflow: "hidden",
+        }}
+      >
+        {/* Gmail logo + title + count inside the container */}
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: 8,
+            padding: "8px 14px 10px",
+            minWidth: 0,
+            flexWrap: "wrap",
+          }}
+        >
+          <GmailGlyph size={16} />
+          <span style={{ fontSize: 14, fontWeight: 620, color: "#111111", letterSpacing: "-0.015em" }}>
+            {title || "Gmail results"}
+          </span>
+          <span
+            style={{
+              fontSize: 12.5,
+              color: "#6b6b70",
+              overflow: "hidden",
+              textOverflow: "ellipsis",
+              whiteSpace: "nowrap",
+              minWidth: 0,
+            }}
+          >
+            {n} matching {n === 1 ? "message" : "messages"}
+            {state.account ? ` · ${state.account}` : ""}
+          </span>
+        </div>
 
-      <div style={{ ...cardStyle, padding: 0, overflow: "hidden" }}>
         {messages.map((m, i) => (
           <button
             key={m.id}
@@ -276,31 +328,48 @@ export function GmailSearchResults({ query, title }: GmailSearchResultsProps) {
             className="oui-row"
             style={{
               display: "grid",
-              gridTemplateColumns: "minmax(0, 150px) minmax(0, 1fr) auto",
-              columnGap: 12,
-              rowGap: 2,
+              gridTemplateColumns: "minmax(0, 1fr) auto",
+              columnGap: 20,
+              rowGap: 3,
               alignItems: "baseline",
               width: "100%",
               textAlign: "left",
-              padding: "9px 14px",
+              padding: "12px 14px",
               border: "none",
-              borderTop: i === 0 ? "none" : `1px solid ${color.divider}`,
+              borderRadius: 13,
               background: "transparent",
               cursor: "pointer",
-              color: color.text,
+              color: "#111111",
               font: "inherit",
             }}
           >
-            <span style={{ fontSize: 13, fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-              {senderLabel(m)}
-            </span>
-            <span style={{ fontSize: 13, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-              {m.subject || "(no subject)"}
-            </span>
-            <span style={{ fontSize: 12, color: color.subtle, whiteSpace: "nowrap" }}>
+            <div style={{ display: "grid", gap: 2, minWidth: 0 }}>
+              <span
+                style={{
+                  fontSize: 14.5,
+                  fontWeight: 580,
+                  letterSpacing: "-0.014em",
+                  color: "#111111",
+                  overflow: "hidden",
+                  textOverflow: "ellipsis",
+                  whiteSpace: "nowrap",
+                }}
+              >
+                {m.subject || "(no subject)"}
+              </span>
+              <SnippetLine sender={senderLabel(m)} text={m.snippet} />
+            </div>
+            <span
+              style={{
+                fontSize: 13,
+                fontWeight: 480,
+                color: "#6b6b70",
+                whiteSpace: "nowrap",
+                fontVariantNumeric: "tabular-nums",
+              }}
+            >
               {formatShortReceived(m.date)}
             </span>
-            <SnippetLine text={m.snippet} />
           </button>
         ))}
       </div>

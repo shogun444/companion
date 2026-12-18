@@ -13,7 +13,7 @@ export interface FlowTurn {
 }
 
 const COMPOSER_RE = /\bEmailComposerCard\s*\(/;
-const RESULTS_RE = /\b(?:DecisionCard|ReviewRankCard)\s*\(/;
+export const EMAIL_RESULTS_RE = /\b(?:DecisionCard|ReviewRankCard|EntityDeepDiveCard|CalendarPlan|Table|Chart|GithubPullRequests)\s*\(/;
 
 export function hasComposer(content: string): boolean {
   return typeof content === "string" && COMPOSER_RE.test(content);
@@ -29,7 +29,7 @@ export function lastComposerTurnId(turns: readonly FlowTurn[]): string | null {
 }
 
 export function hasResultsTurn(turns: readonly FlowTurn[]): boolean {
-  return turns.some((t) => t.role === "assistant" && RESULTS_RE.test(t.content));
+  return turns.some((t) => t.role === "assistant" && EMAIL_RESULTS_RE.test(t.content));
 }
 
 type ElementNode = { type: "element"; typeName: string; props: Record<string, unknown> };
