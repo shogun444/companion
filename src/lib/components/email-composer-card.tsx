@@ -1,12 +1,11 @@
 "use client";
 
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { sendBlockReason, type SendBlockAction } from "@/lib/gmail/draft-session";
 import { useDraftTurn, useGmailSendStatus } from "@/lib/gmail/status-store";
+import { buildDraftEmail } from "@/lib/gmail/export-email";
 
 export type EmailTone = "Concise" | "Warm" | "Formal" | "Casual";
-
-const DRAFT_EDIT_DEBOUNCE_MS = 250;
 
 export interface EmailComposerCardProps {
   /**
@@ -105,6 +104,19 @@ export function EmailComposerCard({
   const [subject, setSubject] = useState(initialSubject ?? "");
   const [tone, setTone] = useState<EmailTone>(defaultTone);
   const [draft, setDraft] = useState(initialDraft ?? "");
+  const [sourceDraft, setSourceDraft] = useState(initialDraft ?? "");
+  const [sourceSubject, setSourceSubject] = useState(initialSubject ?? "");
+  if (sourceDraft !== (initialDraft ?? "")) {
+    if (draft === sourceDraft) setDraft(initialDraft ?? "");
+    setSourceDraft(initialDraft ?? "");
+  }
+  if (sourceSubject !== (initialSubject ?? "")) {
+    if (subject === sourceSubject) setSubject(initialSubject ?? "");
+    setSourceSubject(initialSubject ?? "");
+  }
+  const email = useMemo(() => buildDraftEmail(draft, turn?.emailItems), [draft, turn?.emailItems]);
+  const emailHtml = email.text.trim() ? email.html : "";
+  const [editText, setEditText] = useState(false);
   const [copied, setCopied] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const draftRef = useRef<HTMLTextAreaElement>(null);
@@ -135,7 +147,7 @@ export function EmailComposerCard({
     if (!el) return;
     el.style.height = "auto";
     el.style.height = `${Math.max(el.scrollHeight, 168)}px`;
-  }, [draft]);
+  }, [draft, editText, emailHtml]);
 
   // A model card in a saved turn asks the host to adopt it (validate it and
   // assign a draft ID). The host reads the turn's own program, not these props.
@@ -154,7 +166,7 @@ export function EmailComposerCard({
     draftId
       ? {
           to: pendingRecipient && !recipients.includes(pendingRecipient) ? [...recipients, pendingRecipient] : recipients,
-          body: draft,
+          body: email.text,
           status: isSent ? "sent" : (draftStatus ?? "editing"),
           verified: true,
         }
@@ -171,19 +183,10 @@ export function EmailComposerCard({
     else if (action.retry) handleSend();
   };
 
-  // Reports the current fields to the host: once on mount, then debounced.
-  const reportedRef = useRef(false);
+  // The host uses these same fields when a typed follow-up opens approval.
   useEffect(() => {
     if (!draftId) return;
-    const report = () =>
-      dispatchHostAction("DraftEdited", { draftId, to: recipients, subject, body: draft, tone });
-    if (!reportedRef.current) {
-      reportedRef.current = true;
-      report();
-      return;
-    }
-    const timer = window.setTimeout(report, DRAFT_EDIT_DEBOUNCE_MS);
-    return () => window.clearTimeout(timer);
+    dispatchHostAction("DraftEdited", { draftId, to: recipients, subject, body: draft, tone });
   }, [draftId, recipients, subject, draft, tone]);
 
   const hasSummaryStrip = Boolean(
@@ -557,7 +560,16 @@ export function EmailComposerCard({
         >
           Email Draft
         </label>
-        <textarea
+        {emailHtml && (
+          <button type="button" onClick={() => setEditText((open) => !open)}
+            style={{ justifySelf: "start", font: "inherit", fontSize: 12, cursor: "pointer", border: 0, borderRadius: 999, padding: "5px 10px", background: "#f2f2f0", color: "inherit" }}>
+            {editText ? "Preview email" : "Edit email text"}
+          </button>
+        )}
+        {emailHtml && !editText ? (
+          <iframe title="Formatted email draft" sandbox="" referrerPolicy="no-referrer" srcDoc={emailHtml}
+            style={{ width: "100%", height: 460, border: 0, borderRadius: 18, background: "#f7f7f5" }} />
+        ) : <textarea
           ref={draftRef}
           className="oui-field-surface"
           rows={8}
@@ -579,7 +591,7 @@ export function EmailComposerCard({
             resize: "none",
             overflow: "hidden",
           }}
-        />
+        />}
       </div>
 
       {/* Footer Actions: Muse 2-Button Pill Row (#F2F2F7 left, #007AFF right) */}

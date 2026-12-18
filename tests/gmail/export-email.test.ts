@@ -6,8 +6,15 @@ import {
   ExportEmailError,
   extractEmailItems,
   extractExportItems,
+  githubReportItem,
+  resolveEmailPhotos,
+  safeEmailImage,
 } from "../../src/lib/gmail/export-email.ts";
 import { buildMessage } from "../../src/lib/gmail/rfc2822.ts";
+import { createRichDraft, editRichDraft, richDraftInScope, richDraftPreview } from "../../src/lib/gmail/rich-draft.ts";
+import { parseCsvText } from "../../src/lib/documents/csv.ts";
+import { inferColumns } from "../../src/lib/documents/analysis.ts";
+import type { StoredDoc } from "../../src/lib/documents/doc-store.ts";
 
 const spec = JSON.parse(
   fs.readFileSync(new URL("../../src/generated/spec.json", import.meta.url), "utf8"),
@@ -103,4 +110,70 @@ plan = CalendarPlan([{title: "Screening", date: "2026-12-25", start: "14:00", en
   const html = mime.match(/Content-Type: text\/html[^\r]*\r\nContent-Transfer-Encoding: base64\r\n\r\n([\s\S]+?)\r\n--/)?.[1];
   assert.ok(html);
   assert.equal(Buffer.from(html, "base64").toString("utf8").replace(/\r\n/g, "\n"), email.html);
+});
+
+test("five structured cards survive edits and MIME when one source image fails", async () => {
+  const names = ["Cafe Yugen", "The CHILI Restaurant", "Gupi Gayen Bagha Bayen", "Meraki - The Mezze", "Barbe-Q"];
+  const entries = names.map((name, i) => `{rank: ${i + 1}, name: "${name}", imageUrl: "https://images.example.com/${i}.jpg", overallScore: 4.5, qualityScore: 4, cleanlinessScore: 4, valueScore: 4, verdict: "Restaurant summary", peopleLove: ["Local snacks"], reviews: [{author: "A", rating: "4", snippet: "Good food", sourceName: "Menu", sourceUrl: "https://example.com/menu/${i}"}]}`);
+  const program = `root = DecisionCard("Dhupguri dining", "Dhupguri", "Restaurants", [${entries.join(", ")}], null, "place")`;
+  const resolved = await resolveEmailPhotos(extractEmailItems(program, spec.schema, { target: "places" }), async (url) => !url.endsWith("/2.jpg"));
+  const draft = createRichDraft({ id: "draft", chatId: "chat-a", account: "sender@example.com", sourceTurnIds: ["turn-a"], title: "Five restaurants", items: resolved });
+  const recipientEdit = editRichDraft(draft, { recipient: "guest@example.com" });
+  assert.equal(recipientEdit.content.html, draft.content.html);
+  const edited = editRichDraft(recipientEdit, { intro: "A shorter introduction.", subject: "Dinner picks" });
+  const approved = richDraftPreview(edited);
+  assert.equal(edited.revision, 2);
+  assert.equal(edited.id, draft.id);
+  assert.deepEqual(edited.sourceTurnIds, ["turn-a"]);
+  assert.equal(approved.to[0], "guest@example.com");
+  assert.equal(approved.subject, "Dinner picks");
+  assert.match(approved.html, /A shorter introduction/);
+  const mime = buildMessage(approved);
+  assert.match(mime, /To: guest@example.com/);
+  assert.equal((approved.html.match(/<img /g) ?? []).length, 4);
+  assert.doesNotMatch(approved.html, /images\.example\.com\/2\.jpg/);
+  const encoded = mime.match(/Content-Type: text\/html[^\r]*\r\nContent-Transfer-Encoding: base64\r\n\r\n([\s\S]+?)\r\n--/)?.[1];
+  assert.ok(encoded);
+  const outgoingHtml = Buffer.from(encoded, "base64").toString();
+  for (const name of names) {
+    assert.ok(approved.html.includes(name) && approved.body.includes(name) && outgoingHtml.includes(name));
+  }
+  assert.match(approved.html, /Local snacks/);
+  assert.match(approved.html, /href="https:\/\/example\.com\/menu\/4"/);
+  assert.equal(editRichDraft(edited, { count: 3 }).items.length, 5);
+  assert.equal(editRichDraft(edited, { count: 3 }).content.html.includes(names[3]), false);
+  assert.equal(richDraftInScope(edited, "chat-a", "sender@example.com"), true);
+  assert.equal(richDraftInScope(edited, "chat-b", "sender@example.com"), false);
+  assert.equal(richDraftInScope(edited, "chat-a", "other@example.com"), false);
+  for (const unsafe of ["https://127.0.0.1/photo.jpg", "https://host.internal/photo.jpg", "https://example.com/image.svg", "https://u:p@example.com/a.jpg"]) {
+    assert.equal(safeEmailImage(unsafe), undefined);
+  }
+});
+
+test("movie, GitHub and scoped CSV charts map to the same rich email renderer", () => {
+  const { columns, rows, rowCount, truncated } = parseCsvText("Region,Sales\nEast,25\nWest,10\nEast,5");
+  const doc: StoredDoc = { id: "f_abcdefghij", chatId: "chat-a", name: "sales.csv", kind: "csv", addedAt: 1, csv: { columns, rows, rowCount, truncated, info: inferColumns(rows, columns) } };
+  const chart = 'root = DataChart("f_abcdefghij", "bar", "Region", "Sales", "sum")';
+  const docItems = extractEmailItems(chart, spec.schema, { target: "data", getDocument: (id) => id === doc.id && doc.chatId === "chat-a" ? doc : undefined });
+  assert.deepEqual(extractEmailItems(chart, spec.schema, { getDocument: () => undefined }), []);
+  const movie = PROGRAM.replace('], null, "place")', '], null, "movie")');
+  assert.deepEqual(extractEmailItems(movie, spec.schema, { target: "places" }), []);
+  const movieItems = extractEmailItems(movie, spec.schema, { target: "movies" });
+  assert.equal(movieItems.length, 2);
+  assert.equal(movieItems[0].mapsUrl, undefined);
+  const pr = githubReportItem({ title: "Improve the report", owner: "example", repo: "app", number: 45, state: "OPEN", author: "reviewer", reviewDecision: "APPROVED", mergedAt: null });
+  const draft = buildResultsEmail([...docItems, ...movieItems, pr], { title: "Selected results" });
+  assert.match(draft.html, /<th scope="col"[^>]*>Region<\/th>/);
+  assert.match(draft.text, /East \| 30/);
+  assert.match(draft.html, /Lama &lt;script&gt;/);
+  assert.match(draft.html, /https:\/\/github\.com\/example\/app\/pull\/45/);
+});
+
+test("a generic card falls back to escaped text with the original source link", () => {
+  const items = extractEmailItems('root = Card([Text("Research"), Text("Grounded notes <only>"), Link("Source", "https://example.com/article")])', spec.schema);
+  assert.equal(items.length, 1);
+  const draft = buildResultsEmail(items, { title: "Report" });
+  assert.match(draft.html, /Grounded notes &lt;only&gt;/);
+  assert.match(draft.html, /href="https:\/\/example\.com\/article"/);
+  assert.match(draft.text, /Source: https:\/\/example\.com\/article/);
 });

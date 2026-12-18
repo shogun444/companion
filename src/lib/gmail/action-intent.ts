@@ -55,6 +55,32 @@ const EXPORT = /\bexport\b.*\b(?:to|via|into|in)\s+(?:my\s+)?(?:gmail|e-?mail|in
 const DRAFT_RESULTS = new RegExp(
   `^${PREFIX}(?:(?:turn|convert) (?:these results|this report|this chart|this table|this calendar plan) into an? (?:e-?mail|gmail draft)|(?:draft|compose) an? e-?mail (?:with|from|of) (?:these results|this report|this chart|this table|this calendar plan))${TAIL}$`,
 );
+const RESULT_REFERENCE = "(?:results?|restaurants?|places?|recommendations?|movies?|profiles?|(?:github\\s+)?(?:pr|pull request) report|charts?|tables?|calendar (?:plan|schedule))";
+const RICH_DRAFT_REQUEST = new RegExp(
+  `^${PREFIX}(?:(?:draft|compose|write|prepare)\\b[^.!?]{0,55}\\be-?mail\\b[^.!?]{0,150}\\b(?:these|those|this|the|existing|above)\\b[^.!?]{0,40}\\b${RESULT_REFERENCE}\\b|(?:email|send|export)\\s+(?:me\\s+)?(?:these|those|this|the)\\b[^.!?]{0,40}\\b${RESULT_REFERENCE}\\b|(?:email|send)\\s+(?:me\\s+)?the first (?:[1-9]\\d?|one|two|three|four|five|six)(?:\\s+${RESULT_REFERENCE})?(?:$|[,.!?]))`,
+);
+
+export type EmailResultTarget = "places" | "movies" | "profile" | "github" | "data" | "calendar" | "any";
+const RESULT_COUNTS = ["", "one", "two", "three", "four", "five", "six"];
+
+export function emailResultTarget(text: string): EmailResultTarget {
+  if (/\b(?:(?:github\s+)?(?:pr|pull request) report)\b/i.test(text)) return "github";
+  if (/\bcalendar (?:plan|schedule)\b/i.test(text)) return "calendar";
+  if (/\b(?:movies?|films?)\b/i.test(text)) return "movies";
+  if (/\b(?:restaurants?|places?)\b/i.test(text)) return "places";
+  if (/\b(?:charts?|tables?)\b/i.test(text)) return "data";
+  if (/\bprofiles?\b/i.test(text)) return "profile";
+  return "any";
+}
+
+export function emailResultCount(text: string): number | undefined {
+  const count = /\b(?:first|top|these|those)\s+([1-9]\d?|one|two|three|four|five|six)\b/i.exec(text)?.[1].toLowerCase();
+  if (!count) return undefined;
+  const word = RESULT_COUNTS.indexOf(count);
+  return word > 0 ? word : Number(count);
+}
+
+export const RICH_DRAFT_FOLLOW_UP = /^(?:(?:include|keep) all (?:the )?images|add (?:the )?source links|(?:make|keep) the introduction shorter|shorten the introduction|(?:open|show|review) (?:the|my) (?:rich )?draft)[.!]?$/i;
 
 const REPLY =
   /^(?:please\s+)?(?:(?:can you\s+|could you\s+)?)(?:(?:draft|write|compose)\s+(?:a\s+|an\s+)?(?:reply|response|answer)\s+to|reply\s+to|respond\s+to|answer)\s+(?:this|that|the)\s+(?:e-?mail|mail|message|one)\b(.*)$/;
@@ -70,8 +96,10 @@ const READING =
 export function detectActionIntent(text: string): ActionIntent | null {
   if (typeof text !== "string") return null;
   const t = normalize(text).replace(/[.!?]+$/, "").trim();
-  if (!t || t.length > MAX_LENGTH) return null;
+  if (!t || t.length > 1000) return null;
   if (READING.test(t)) return null;
+  if (RICH_DRAFT_REQUEST.test(t)) return { kind: "export" };
+  if (t.length > MAX_LENGTH) return null;
 
   // Pronoun/draft objects ("send it to me") refer to the current draft; the
   // host falls back to exporting results when the chat has no draft.

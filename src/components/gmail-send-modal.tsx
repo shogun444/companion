@@ -8,6 +8,7 @@
 import { useEffect, useId, useRef, useState, type CSSProperties } from "react";
 import { ActionStatus } from "@/components/kit/display";
 import type { SendBlock } from "@/lib/gmail/draft-session";
+import { validRichRecipient, type RichDraft, type RichDraftEdit } from "@/lib/gmail/rich-draft";
 
 export interface GmailSendPreview {
   mode: "reply" | "export";
@@ -23,8 +24,8 @@ export interface GmailSendPreview {
 
 export interface GmailSendModalProps {
   preview: GmailSendPreview | null;
-  richDraft?: { subject: string; intro: string };
-  onEditRichDraft?: (edit: { subject?: string; intro?: string }) => void;
+  richDraft?: RichDraft;
+  onEditRichDraft?: (edit: RichDraftEdit) => void;
   canSend: boolean;
   busy: boolean;
   error: string | null;
@@ -93,9 +94,10 @@ export function GmailSendModal({ preview, richDraft, onEditRichDraft, canSend, b
   const cancelRef = useRef<HTMLButtonElement>(null);
   const open = preview !== null;
   const [showText, setShowText] = useState(false);
-  const [prevPreview, setPrevPreview] = useState(preview);
-  if (preview !== prevPreview) {
-    setPrevPreview(preview);
+  const previewKey = richDraft?.id ?? preview;
+  const [prevPreview, setPrevPreview] = useState(previewKey);
+  if (previewKey !== prevPreview) {
+    setPrevPreview(previewKey);
     setShowText(false);
   }
 
@@ -149,14 +151,15 @@ export function GmailSendModal({ preview, richDraft, onEditRichDraft, canSend, b
   if (!preview) return null;
 
   const isExport = preview.mode === "export";
-  const hasHtml = isExport && typeof preview.html === "string" && preview.html !== "";
+  const hasHtml = typeof preview.html === "string" && preview.html !== "";
   const rows: [string, string][] = [
     ["From", preview.from || "Your connected Gmail account"],
-    ["To", preview.to.join(", ")],
   ];
+  if (!richDraft) rows.push(["To", preview.to.join(", ")]);
   if (preview.cc && preview.cc.length > 0) rows.push(["Cc", preview.cc.join(", ")]);
   if (!richDraft) rows.push(["Subject", preview.subject || "(no subject)"]);
-  const sendDisabled = busy || Boolean(richDraft && !preview.subject);
+  const sendDisabled = busy || Boolean(richDraft && (!preview.subject || !validRichRecipient(richDraft.recipient)));
+  const inputsDisabled = busy || richDraft?.status === "uncertain";
 
   return (
     <div
@@ -168,7 +171,7 @@ export function GmailSendModal({ preview, richDraft, onEditRichDraft, canSend, b
     >
       <div ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby={titleId} className="oui-modal-pop" style={cardStyle}>
         <h2 id={titleId} style={{ margin: 0, fontSize: 16, fontWeight: 700, letterSpacing: "-0.01em" }}>
-          {isExport ? "Email these results to yourself?" : "Send this email?"}
+          {isExport ? "Review your results email" : "Send this email?"}
         </h2>
 
         <dl
@@ -192,12 +195,16 @@ export function GmailSendModal({ preview, richDraft, onEditRichDraft, canSend, b
         {richDraft && (
           <div className="oui-rich-draft-fields">
             <label>
+              To
+              <input type="email" value={richDraft.recipient} maxLength={254} required disabled={inputsDisabled} onChange={(event) => onEditRichDraft?.({ recipient: event.target.value })} />
+            </label>
+            <label>
               Subject
-              <input value={richDraft.subject} maxLength={150} required disabled={busy} onChange={(event) => onEditRichDraft?.({ subject: event.target.value })} />
+              <input value={richDraft.subject} maxLength={150} required disabled={inputsDisabled} onChange={(event) => onEditRichDraft?.({ subject: event.target.value })} />
             </label>
             <label>
               Intro (optional)
-              <textarea value={richDraft.intro} maxLength={2000} rows={2} disabled={busy} onChange={(event) => onEditRichDraft?.({ intro: event.target.value })} />
+              <textarea value={richDraft.intro} maxLength={2000} rows={2} disabled={inputsDisabled} onChange={(event) => onEditRichDraft?.({ intro: event.target.value })} />
             </label>
           </div>
         )}
@@ -259,6 +266,9 @@ export function GmailSendModal({ preview, richDraft, onEditRichDraft, canSend, b
         )}
 
         {error && <ActionStatus state="error" label={error} />}
+        {richDraft?.status === "uncertain" && !error && (
+          <ActionStatus state="error" label="Check Gmail Sent before retrying. A retry uses the same send request." />
+        )}
         {!canSend && (
           <p role="status" style={{ margin: 0, fontSize: 12.5, color: "#6b6b70" }}>
             {block && block.code !== "error"
@@ -288,7 +298,7 @@ export function GmailSendModal({ preview, richDraft, onEditRichDraft, canSend, b
                 if (!sendDisabled) onConfirm();
               }}
             >
-              {isExport ? "Send to myself" : block?.code === "error" ? "Try again" : "Send"}
+              {richDraft?.status === "uncertain" || block?.code === "error" ? "Try again" : "Send"}
             </button>
           ) : block?.action?.href ? (
             <a href={block.action.href} className="oui-press" style={buttonStyle(true, false)}>

@@ -7,6 +7,7 @@
 
 import { createContext, useContext, useSyncExternalStore } from "react";
 import type { DraftStatus } from "./draft-session";
+import type { ExportItem } from "./export-email";
 
 /** Host-assigned draft for one chat turn. `rev` changes when the host rewrites the recipients. */
 export interface TurnDraft {
@@ -101,6 +102,7 @@ export interface DraftTurnInfo {
   chatId: string;
   turnId: string;
   hostDraftId?: string;
+  emailItems?: readonly ExportItem[];
 }
 
 export const DraftTurnContext = createContext<DraftTurnInfo | null>(null);

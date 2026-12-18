@@ -43,6 +43,7 @@ export interface RawMessageInput {
   body: string;
   /** Optional HTML alternative; produces multipart/alternative. */
   html?: string;
+  inlinePhotos?: readonly { id: string; bytes: Buffer }[];
   /** A single `<msg-id>`. */
   inReplyTo?: string;
   /** Space-separated `<msg-id>` values. */
@@ -164,9 +165,35 @@ export function buildMessage(input: RawMessageInput): string {
       "",
       content,
     ].join(CRLF);
+  const htmlPart = part("text/html", base64Lines(toCrlf(input.html)));
+  const photos = input.inlinePhotos ?? [];
+  let richPart = htmlPart;
+  if (photos.length) {
+    const related = randomBoundary();
+    const attachments = photos.map(({ id, bytes }) => {
+      if (!/^[a-z0-9-]+@openui\.local$/.test(id)) throw new HeaderInjectionError("Content-ID");
+      return [
+        `--${related}`,
+        "Content-Type: image/jpeg",
+        "Content-Disposition: inline",
+        "Content-Transfer-Encoding: base64",
+        `Content-ID: <${id}>`,
+        "",
+        base64Lines(bytes),
+      ].join(CRLF);
+    });
+    richPart = [
+      `--${boundary}`,
+      `Content-Type: multipart/related; type="text/html"; boundary="${related}"`,
+      "",
+      htmlPart.replace(`--${boundary}${CRLF}`, `--${related}${CRLF}`),
+      ...attachments,
+      `--${related}--`,
+    ].join(CRLF);
+  }
   const bodyText = [
     part("text/plain", textPart),
-    part("text/html", base64Lines(toCrlf(input.html))),
+    richPart,
     `--${boundary}--`,
     "",
   ].join(CRLF);

@@ -8,6 +8,7 @@ import React, {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
 } from "react";
 import { usePersistedModel } from "@/hooks/use-persisted-model";
 import { useGmail } from "@/hooks/use-gmail";
@@ -25,7 +26,7 @@ import { GmailEmailDrawer, type DrawerDraftNotice } from "@/components/gmail-ema
 import { GmailSendModal, type GmailSendPreview } from "@/components/gmail-send-modal";
 import { ActionStatus } from "@/components/kit/display";
 import { isAutomatedMessage, type AutomatedReason } from "@/lib/gmail/automated";
-import { detectActionIntent, type ActionIntent } from "@/lib/gmail/action-intent";
+import { detectActionIntent, emailResultCount, emailResultTarget, RICH_DRAFT_FOLLOW_UP, type ActionIntent } from "@/lib/gmail/action-intent";
 import {
   activeDraft,
   activeDraftId,
@@ -34,6 +35,7 @@ import {
   createChatGuard,
   draftForTurn,
   emptyDraftSession,
+  isVerifiable,
   markDraftSent,
   needsReplaceConfirm,
   registerDraft,
@@ -48,6 +50,7 @@ import {
 } from "@/lib/gmail/draft-session";
 import {
   EMAIL_RESULTS_RE,
+  earlierDraftResults,
   findComposerProps,
   hasComposer,
   hasResultsTurn,
@@ -57,6 +60,8 @@ import {
   sendOpenDecision,
 } from "@/lib/gmail/send-flow";
 import type { PrDetail } from "@/lib/github/mappers";
+import { createRichDraft, editRichDraft, richDraftInScope, richDraftPreview, validRichRecipient, type RichDraft } from "@/lib/gmail/rich-draft";
+import { buildDraftEmail, extractEmailItems, type ExportItem } from "@/lib/gmail/export-email";
 import {
   DraftTurnContext,
   markDraftSentInStore,
@@ -123,7 +128,7 @@ import {
 } from "@/components/workspace-sidebar";
 import { library } from "@/lib/library";
 import { documentContextFor, type PendingDoc } from "@/lib/documents/chat-context";
-import { addDoc, docsReady, isHydrated as isDocsHydrated, removeChat } from "@/lib/documents/doc-store";
+import { addDoc, docsReady, getDoc, getVersion as getDocsVersion, isHydrated as isDocsHydrated, removeChat, subscribe as subscribeDocs } from "@/lib/documents/doc-store";
 import { DocTurnScope } from "@/components/documents";
 import {
   CONTEXT_EVENT,
@@ -185,17 +190,11 @@ const AUTOMATED_LABEL: Record<AutomatedReason, string> = {
 
 /** Pending Gmail send, held in memory only while the send modal is open. */
 type PendingSend = {
-  preview: GmailSendPreview;
   idempotencyKey: string;
-  richDraft?: {
-    subject: string;
-    intro: string;
-    render: (subject: string, intro: string) => { subject: string; text: string; html: string };
-  };
   draft?: { draftId: string; turnId: string; origin: "host" | "generated"; threadId?: string; messageId?: string };
   /** Reason sending is unavailable, shown in the modal. */
   block?: SendBlock | null;
-};
+} & ({ preview: GmailSendPreview; richDraft?: never } | { richDraft: RichDraft; preview?: never });
 
 /** Keeps a not-yet-ready streaming result mounted (so it can parse) but out of view. */
 const HIDDEN_HOST_STYLE: React.CSSProperties = {
@@ -236,6 +235,24 @@ function findTurn(items: InboxItem[], turnId: string): { chatId: string; turn: T
 }
 
 let composerParser: Parser | null = null;
+let emailSchema: Parameters<typeof extractEmailItems>[1] | undefined;
+
+function emailItemsFromTurn(content: string, chatId: string): ExportItem[] {
+  const clean = cleanOpenUIResponse(splitLookupAnnouncement(content).content || content, false);
+  const program = splitLeadingProse(clean).program || clean;
+  try {
+    emailSchema ??= library.toJSONSchema();
+    return extractEmailItems(program, emailSchema, {
+      getDocument: (id) => {
+        const doc = getDoc(id);
+        return doc?.chatId === chatId ? doc : undefined;
+      },
+    });
+  } catch {
+    // Invalid visual blocks should not prevent an authored draft from opening.
+    return [];
+  }
+}
 
 /** Props of the EmailComposerCard in a saved turn's own program (host data, not card events). */
 function composerPropsOf(content: string): Record<string, unknown> | null {
@@ -911,6 +928,8 @@ function OpenUIWorkspace({
   const [draftConsent, setDraftConsent] = useState<GmailSource | null>(null);
   const pendingConsentRef = useRef<((ok: boolean) => void) | null>(null);
   const [pendingSend, setPendingSend] = useState<PendingSend | null>(null);
+  const savedRichDraft = useRef<RichDraft | null>(null);
+  const currentGmailAccount = useRef(gmailAccountEmail);
   const [sendBusy, setSendBusy] = useState(false);
   const sendBusyRef = useRef(false);
   const [sendError, setSendError] = useState<string | null>(null);
@@ -1311,9 +1330,34 @@ function OpenUIWorkspace({
     return items.find((i) => i.id === selectedId) ?? null;
   }, [items, selectedId]);
   const activeChatId = activeItem?.id ?? null;
+  const docsVersion = useSyncExternalStore(subscribeDocs, getDocsVersion, () => 0);
+  const draftItemsByTurn = useMemo(() => {
+    const result = new Map<string, ExportItem[]>();
+    if (!activeItem) return result;
+    for (const [index, turn] of activeItem.messages.entries()) {
+      if (turn.role !== "assistant" || !hasComposer(turn.content)) continue;
+      let items = emailItemsFromTurn(turn.content, activeItem.id);
+      if (!items.length) {
+        const earlier = earlierDraftResults(activeItem.messages, index);
+        if (earlier) items = emailItemsFromTurn(earlier.content, activeItem.id);
+      }
+      result.set(turn.id, items);
+    }
+    return result;
+  // A document can hydrate or change without the saved program changing.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeItem, docsVersion]);
+  const [richDraftScope, setRichDraftScope] = useState({ chatId: activeChatId, account: gmailAccountEmail });
+  if (richDraftScope.chatId !== activeChatId || richDraftScope.account !== gmailAccountEmail) {
+    setRichDraftScope({ chatId: activeChatId, account: gmailAccountEmail });
+    if (pendingSend) setPendingSend(null);
+  }
   useEffect(() => {
     activeChatIdRef.current = activeChatId;
-  }, [activeChatId]);
+    currentGmailAccount.current = gmailAccountEmail;
+    guards.exportBuild.cancel();
+    if (!richDraftInScope(savedRichDraft.current, activeChatId, gmailAccountEmail)) savedRichDraft.current = null;
+  }, [activeChatId, gmailAccountEmail, guards]);
 
   // Opening an email in the drawer selects it (IDs and subject only).
   const drawerSource = drawer ? drawer.sources[drawer.index] : null;
@@ -2186,12 +2230,18 @@ function OpenUIWorkspace({
         draftSessionRef.current = session;
         return SAMPLE_DRAFT_TEXT;
       }
+      if (entry.chatId !== activeChatId || (entry.account && gmailAccountEmail && entry.account !== gmailAccountEmail.toLowerCase())) {
+        return "Open the draft in its original chat and Gmail account.";
+      }
       draftSessionRef.current = setActiveDraft(session, entry.chatId, draftId);
       if (opts.toSelf && !entry.account) {
         return gmailState === "expired" ? GMAIL_EXPIRED_TEXT : GMAIL_NOT_CONNECTED_TEXT;
       }
-      const decision = sendOpenDecision(entry, sendStatusInput);
+      const email = buildDraftEmail(entry.body, draftItemsByTurn.get(entry.turnId));
+      const outgoing = { ...entry, body: email.text };
+      const decision = sendOpenDecision({ ...outgoing, verified: isVerifiable(outgoing) }, sendStatusInput);
       if (decision.kind === "reply") return decision.block.label;
+      if (email.html.length > 200_000 || email.text.length > 50_000) return "This draft is too large to send. Shorten the message or select fewer results.";
       setSendError(null);
       setPendingSend({
         preview: {
@@ -2200,7 +2250,8 @@ function OpenUIWorkspace({
           to: entry.to,
           ...(entry.cc.length ? { cc: entry.cc } : {}),
           subject: entry.subject,
-          body: entry.body,
+          body: email.text,
+          html: email.html,
         },
         idempotencyKey: entry.idempotencyKey,
         draft: {
@@ -2216,80 +2267,120 @@ function OpenUIWorkspace({
       conversationContext.dispatch(entry.chatId, { type: "pending", pending: { kind: "send", turnId: entry.turnId } });
       return null;
     },
-    [gmailAccountEmail, gmailState, sendStatusInput],
+    [activeChatId, draftItemsByTurn, gmailAccountEmail, gmailState, sendStatusInput],
   );
 
-  /** "Email me these places": exports the latest place results to the user's own address. */
+  const openRichDraft = useCallback((draft: RichDraft) => {
+    savedRichDraft.current = draft;
+    setSendError(null);
+    setPendingSend({ richDraft: draft, idempotencyKey: draft.id });
+  }, []);
+
   const startExport = useCallback(
     async (typed: string, resultsTurnId?: string) => {
       const reply = (text: string) => appendLocalExchange(typed, text, true);
-      const turns = activeItem?.messages ?? [];
-      let program: string | null = null;
-      let sourceTurnId: string | null = null;
-      for (let i = turns.length - 1; i >= 0; i--) {
-        const t = turns[i];
-        if (t.role !== "assistant") continue;
-        // The selected results turn from conversation context, when given.
-        if (resultsTurnId && t.id !== resultsTurnId) continue;
-        const content = splitLookupAnnouncement(t.content).content || t.content;
-        if (EMAIL_RESULTS_RE.test(content)) {
-          program = splitLeadingProse(cleanOpenUIResponse(content, false)).program;
-          sourceTurnId = t.id;
-          break;
+      const chatId = activeItem?.id;
+      const self = gmailAccountEmail;
+      if (!self) return reply(gmailState === "expired" ? GMAIL_EXPIRED_TEXT : GMAIL_NOT_CONNECTED_TEXT);
+      if (!chatId || sendBusyRef.current) return;
+      const stale = guards.exportBuild.begin(chatId);
+      const changed = () => stale(activeChatIdRef.current) || currentGmailAccount.current !== self;
+      const count = emailResultCount(typed);
+      const target = emailResultTarget(typed);
+      const existing = savedRichDraft.current;
+      if (!resultsTurnId && richDraftInScope(existing, chatId, self) &&
+          ((count && target === "any") || RICH_DRAFT_FOLLOW_UP.test(typed))) {
+        const intro = /short/i.test(typed) ? existing.intro.match(/^[^.!?]*[.!?]?/)?.[0].slice(0, 160) ?? "" : existing.intro;
+        openRichDraft(editRichDraft(existing, { intro, ...(count ? { count } : {}) }));
+        setCommandInput("");
+        return;
+      }
+
+      const componentPattern = {
+        places: /\b(?:DecisionCard|ReviewRankCard)\s*\(/,
+        movies: /\b(?:DecisionCard|ReviewRankCard)\s*\(/,
+        profile: /\bEntityDeepDiveCard\s*\(/,
+        github: /\bGithubPullRequests\s*\(/,
+        data: /\b(?:(?:Data)?(?:Chart|Table)|DataKpi)\s*\(/,
+        calendar: /\bCalendarPlan\s*\(/,
+        any: EMAIL_RESULTS_RE,
+      }[target];
+      const matching = activeItem.messages.filter((turn) =>
+        turn.role === "assistant" && (!resultsTurnId || turn.id === resultsTurnId) && componentPattern.test(turn.content)).reverse();
+      const multiple = !resultsTurnId && /\b(?:both|last (?:two|2)) (?:result sets|results|reports)\b/i.test(typed);
+      const chosen = matching.slice(0, multiple ? 2 : 1).reverse();
+      if (chosen.length < (multiple ? 2 : 1)) return reply("I couldn't find those structured results in this chat. Open the result you want to email and try again.");
+      if (target !== "github" && richDraftInScope(existing, chatId, self) &&
+          existing.sourceTurnIds.length === chosen.length &&
+          chosen.every((turn, index) => turn.id === existing.sourceTurnIds[index]) &&
+          !/\b(?:new|another) (?:rich )?(?:email|draft)\b/i.test(typed)) {
+        openRichDraft(count ? editRichDraft(existing, { count }) : existing);
+        setCommandInput("");
+        return;
+      }
+
+      try {
+        const [{ extractEmailItems, githubReportItem, resolveEmailPhotos, probeEmailPhoto }, spec] = await Promise.all([
+          import("@/lib/gmail/export-email"),
+          import("@/generated/spec.json"),
+        ]);
+        if (changed()) return;
+        if (chosen.some((turn) => /\bData(?:Chart|Table|Kpi)\s*\(/.test(turn.content))) await docsReady();
+        if (changed()) return;
+        const schema = (spec as unknown as { schema: Parameters<typeof extractEmailItems>[1] }).schema;
+        const groups = [];
+        let title = multiple ? "Selected results" : "Your results";
+        for (const turn of chosen) {
+          const content = splitLookupAnnouncement(turn.content).content || turn.content;
+          const program = splitLeadingProse(cleanOpenUIResponse(content, false)).program;
+          const items = extractEmailItems(program, schema, {
+            target,
+            getDocument: (id) => {
+              const doc = getDoc(id);
+              return doc?.chatId === chatId ? doc : undefined;
+            },
+          });
+          if (!multiple) title = exportTitle(program) ?? title;
+          if (items.length === 0 && (target === "github" || target === "any") && /\bGithubPullRequests\s*\(/.test(program)) {
+            const prTarget = conversationContext.get(chatId).github?.pr;
+            if (!prTarget || multiple) return reply("Open the pull request you want to email in this chat first.");
+            const params = new URLSearchParams({ owner: prTarget.owner, repo: prTarget.repo, number: String(prTarget.number) });
+            const response = await fetch(`/api/github/pull-request?${params}`, { cache: "no-store" });
+            if (changed()) return;
+            const pr = response.ok ? await response.json().catch(() => null) as PrDetail | null : null;
+            if (changed()) return;
+            if (!pr?.title) return reply("I couldn't load that pull request. Check your GitHub connection and try again.");
+            title = "GitHub pull request report";
+            items.push(githubReportItem(pr));
+          }
+          if (!items.length) return reply("I couldn't read the selected results for this email. If they use a document, make sure it is still available in this chat.");
+          // Only use a runtime photo from this exact, mounted source turn.
+          // The card marks a fallback only when its source identifies the entity.
+          const host = scrollContainerRef.current?.querySelector(`[data-email-result-turn="${CSS.escape(turn.id)}"]`);
+          const shown = Array.from(host?.querySelectorAll<HTMLImageElement>("img[data-email-photo]") ?? []);
+          groups.push(items.map((item) => {
+            if (item.imageUrl) return item;
+            const matches = shown.filter((photo) => photo.dataset.emailPhoto === item.name && photo.naturalWidth > 0);
+            return matches.length === 1 ? { ...item, imageUrl: matches[0].currentSrc } : item;
+          }));
         }
-      }
-      if (!program) return reply("I couldn't find structured results in this chat to email.");
-      const self = gmail.status?.state === "connected" ? gmail.status.email ?? "" : "";
-      if (!self) {
-        return reply(gmailState === "expired" ? GMAIL_EXPIRED_TEXT : GMAIL_NOT_CONNECTED_TEXT);
-      }
-      const stale = guards.exportBuild.begin(activeItem?.id ?? null);
-      // Loaded on demand to keep the schema and export builder out of the main chunk.
-      const [{ extractEmailItems, buildResultsEmail, safeUrl }, spec] = await Promise.all([
-        import("@/lib/gmail/export-email"),
-        import("@/generated/spec.json"),
-      ]);
-      if (stale(activeChatIdRef.current)) return;
-      const schema = (spec as unknown as { schema: Parameters<typeof extractEmailItems>[1] }).schema;
-      const exportItems = extractEmailItems(program, schema);
-      let title = exportTitle(program) ?? "Your results";
-      if (exportItems.length === 0 && /\bGithubPullRequests\s*\(/.test(program)) {
-        const target = conversationContext.get(activeItem?.id).github?.pr;
-        if (!target) return reply("Open a pull request in this chat before emailing its report.");
-        const params = new URLSearchParams({ owner: target.owner, repo: target.repo, number: String(target.number) });
-        const response = await fetch(`/api/github/pull-request?${params}`, { cache: "no-store" }).catch(() => null);
-        if (stale(activeChatIdRef.current)) return;
-        const pr = response?.ok ? await response.json().catch(() => null) as PrDetail | null : null;
-        if (stale(activeChatIdRef.current)) return;
-        if (!pr?.title) return reply("I couldn't load that pull request. Check your GitHub connection and try again.");
-        const url = safeUrl(pr.url);
-        title = "GitHub pull request report";
-        exportItems.push({
-          name: pr.title,
-          subtitle: `${pr.owner}/${pr.repo} #${pr.number} · ${pr.state}`,
-          summary: [pr.author && `Author: ${pr.author}`, pr.reviewDecision && `Review: ${pr.reviewDecision}`, pr.mergedAt && `Merged: ${pr.mergedAt.slice(0, 10)}`].filter(Boolean).join(" · "),
-          sourceUrls: url ? [{ label: "Open pull request", url }] : [],
+        const items = await resolveEmailPhotos(groups.flat().slice(0, 30), (url) => changed() ? Promise.resolve(false) : probeEmailPhoto(url));
+        if (changed()) return;
+        const draft = createRichDraft({
+          id: newUuid(), chatId, account: self, sourceTurnIds: chosen.map((turn) => turn.id), title, items, count,
         });
-      }
-      if (exportItems.length === 0) return reply("I couldn't find structured results in this chat to email.");
-      const email = buildResultsEmail(exportItems, { title });
-      if (activeItem) setItems((prev) => appendThreadTurn(prev, activeItem.id, localUserTurn(typed)));
-      setCommandInput("");
-      setSendError(null);
-      setPendingSend({
-        preview: { mode: "export", from: self, to: [self], subject: email.subject, body: email.text, html: email.html },
-        idempotencyKey: newUuid(),
-        richDraft: {
-          subject: email.subject,
-          intro: "",
-          render: (subject, intro) => buildResultsEmail(exportItems, { title, subject, intro }),
-        },
-      });
-      if (activeItem && sourceTurnId) {
-        conversationContext.dispatch(activeItem.id, { type: "pending", pending: { kind: "export", turnId: sourceTurnId } });
+        if (draft.content.html.length > 200_000 || draft.content.text.length > 50_000) {
+          return reply("These results exceed Gmail's draft size limit here. Try selecting a smaller set.");
+        }
+        setItems((prev) => appendThreadTurn(prev, chatId, localUserTurn(typed)));
+        setCommandInput("");
+        openRichDraft(draft);
+        conversationContext.dispatch(chatId, { type: "pending", pending: { kind: "export", turnId: chosen[0].id } });
+      } catch {
+        if (!changed()) reply("I couldn't prepare this rich email. Your current draft is still available.");
       }
     },
-    [activeItem, appendLocalExchange, gmail.status, gmailState, guards],
+    [activeItem, appendLocalExchange, gmailAccountEmail, gmailState, guards, openRichDraft],
   );
 
   /**
@@ -2335,7 +2426,14 @@ function OpenUIWorkspace({
   const confirmSend = useCallback(async () => {
     const p = pendingSend;
     if (!p || sendBusyRef.current) return;
-    if (p.richDraft && !p.preview.subject) return;
+    const richDraft = p.richDraft;
+    if (richDraft && (!richDraftInScope(richDraft, activeChatIdRef.current, currentGmailAccount.current) ||
+        !richDraft.content.subject || !validRichRecipient(richDraft.recipient))) return;
+    if (richDraft && (richDraft.content.html.length > 200_000 || richDraft.content.text.length > 50_000)) {
+      setSendError("This draft is too large. Shorten the introduction or select fewer results.");
+      return;
+    }
+    const preview = richDraft ? richDraftPreview(richDraft) : p.preview;
     if (p.draft && draftSessionRef.current.drafts[p.draft.draftId]?.status === "sent") {
       setPendingSend(null);
       showToast("This draft was already sent.");
@@ -2344,6 +2442,11 @@ function OpenUIWorkspace({
     sendBusyRef.current = true;
     setSendBusy(true);
     setSendError(null);
+    if (richDraft) {
+      const sendingDraft: RichDraft = { ...richDraft, status: "sending" };
+      savedRichDraft.current = sendingDraft;
+      setPendingSend({ richDraft: sendingDraft, idempotencyKey: p.idempotencyKey });
+    }
     const setStatus = (status: "sending" | "error" | "editing") => {
       if (!p.draft) return;
       draftSessionRef.current = setDraftStatus(draftSessionRef.current, p.draft.draftId, status);
@@ -2351,14 +2454,16 @@ function OpenUIWorkspace({
     };
     setStatus("sending");
     let sent = false;
+    let uncertain = true;
     const payload =
-      p.preview.mode === "export"
-        ? { to: p.preview.to, subject: p.preview.subject, body: p.preview.body, html: p.preview.html, idempotencyKey: p.idempotencyKey }
+      preview.mode === "export"
+        ? { to: preview.to, subject: preview.subject, body: preview.body, html: preview.html, idempotencyKey: p.idempotencyKey }
         : {
-          to: p.preview.to,
-          ...(p.preview.cc?.length ? { cc: p.preview.cc } : {}),
-          subject: p.preview.subject,
-          body: p.preview.body,
+          to: preview.to,
+          ...(preview.cc?.length ? { cc: preview.cc } : {}),
+          subject: preview.subject,
+          body: preview.body,
+          ...(preview.html ? { html: preview.html } : {}),
           ...(p.draft?.threadId ? { threadId: p.draft.threadId } : {}),
           ...(p.draft?.messageId ? { inReplyToMessageId: p.draft.messageId } : {}),
           idempotencyKey: p.idempotencyKey,
@@ -2378,8 +2483,9 @@ function OpenUIWorkspace({
       } | null;
       // Success only from Gmail's response: ok plus the new message ID.
       if (res.ok && data?.ok === true && typeof data.id === "string" && data.id) {
+        if (richDraft && savedRichDraft.current?.id === richDraft.id) savedRichDraft.current = null;
         setPendingSend(null);
-        showToast(`\u2705 Sent to ${p.preview.to.join(", ")}`);
+        showToast(`\u2705 Sent to ${preview.to.join(", ")}`);
         sent = true;
         conversationContext.dispatch(activeChatIdRef.current, { type: "pending", pending: null });
         if (p.draft) {
@@ -2392,17 +2498,17 @@ function OpenUIWorkspace({
         const selfEmail = gmailAccountEmail.trim().toLowerCase();
         const sentToSelf =
           Boolean(selfEmail) &&
-          p.preview.to.some((addr) => addr.trim().toLowerCase() === selfEmail);
+          preview.to.some((addr) => addr.trim().toLowerCase() === selfEmail);
         if (sentToSelf) {
           const seen = readSeenGmailIds(gmailAccountEmail) ?? new Set<string>();
           seen.add(data.id);
           writeSeenGmailIds(gmailAccountEmail, seen);
-          const snippetPreview = cleanSnippet(p.preview.body.replace(/\s+/g, " ").slice(0, 220));
+          const snippetPreview = cleanSnippet(preview.body.replace(/\s+/g, " ").slice(0, 220));
           appendEmailEventTurn({
             kind: "sent_to_self",
             messageId: data.id,
             threadId: p.draft?.threadId || data.id,
-            subject: p.preview.subject || "(no subject)",
+            subject: preview.subject || "(no subject)",
             fromName: assistantLabel,
             fromEmail: gmailAccountEmail,
             snippet: snippetPreview,
@@ -2417,12 +2523,20 @@ function OpenUIWorkspace({
         message = `${message} (${data.recipients.filter((r) => typeof r === "string").join(", ")})`;
       }
       if (res.status === 401) message = GMAIL_EXPIRED_TEXT;
+      uncertain = res.status >= 500 || res.ok;
       setSendError(message);
     } catch {
       setSendError("Couldn't confirm the send. Check your Gmail Sent folder before trying again.");
     } finally {
       // A failure keeps the same idempotency key, so "Try again" can't send twice.
       if (!sent) setStatus("error");
+      if (!sent && richDraft && savedRichDraft.current?.id === richDraft.id) {
+        const retryDraft: RichDraft = { ...richDraft, status: uncertain ? "uncertain" : "editing" };
+        savedRichDraft.current = retryDraft;
+        setPendingSend((current) => current?.richDraft?.id === retryDraft.id
+          ? { richDraft: retryDraft, idempotencyKey: current.idempotencyKey }
+          : current);
+      }
       sendBusyRef.current = false;
       setSendBusy(false);
     }
@@ -2554,8 +2668,17 @@ function OpenUIWorkspace({
       // "send it" is checked first, before naming, Gmail search, and digests.
       const action = typed && !(attachments && attachments.length > 0) ? detectActionIntent(typed) : null;
       if (action?.kind === "send") {
+        const draft = savedRichDraft.current;
+        if (richDraftInScope(draft, activeItem?.id ?? null, gmailAccountEmail)) {
+          openRichDraft(draft);
+          setCommandInput("");
+          return;
+        }
         handleTypedAction(action, typed);
         return;
+      }
+      if (action?.kind === "export" || (typed && !attachments?.length && RICH_DRAFT_FOLLOW_UP.test(typed))) {
+        return startExport(typed);
       }
       if (typed && handleNameIntent(typed)) return;
 
@@ -2650,10 +2773,12 @@ function OpenUIWorkspace({
       activeItem,
       appendLocalExchange,
       commandInput,
+      gmailAccountEmail,
       gmailState,
       handleNameIntent,
       handleTypedAction,
       isRunning,
+      openRichDraft,
       runDigest,
       sendCommand,
       startCalendarFromResults,
@@ -3433,6 +3558,7 @@ function OpenUIWorkspace({
 
                         <div
                           className="oui-renderer-host"
+                          data-email-result-turn={!isLiveTurn ? turn.id : undefined}
                           aria-hidden={hostHidden || undefined}
                           style={hostHidden ? HIDDEN_HOST_STYLE : undefined}
                         >
@@ -3440,6 +3566,7 @@ function OpenUIWorkspace({
                             value={isLiveTurn ? { chatId: activeItem.id, turnId: turn.id } : {
                               chatId: activeItem.id,
                               turnId: turn.id,
+                              emailItems: draftItemsByTurn.get(turn.id),
                               ...(turn.gmailDraft ? { hostDraftId: turn.gmailDraft.draftId } : {}),
                             }}
                           >
@@ -3459,7 +3586,7 @@ function OpenUIWorkspace({
                           </DraftTurnContext.Provider>
                         </div>
 
-                        {/* Floating 3-Action Hover Pill: React, Copy, Star */}
+                        {/* Floating message actions */}
                         {!isLiveTurn && (
                           <div
                             className="oui-hover-pill"
@@ -3479,6 +3606,20 @@ function OpenUIWorkspace({
                               boxShadow: "0 6px 20px rgba(0, 0, 0, 0.09)",
                             }}
                           >
+                            {EMAIL_RESULTS_RE.test(bodyContent) && (
+                              <button
+                                type="button"
+                                title="Draft an email with this result"
+                                aria-label="Draft an email with this result"
+                                onClick={() => void startExport("Draft an email with this result", turn.id)}
+                                style={{ width: 26, height: 24, borderRadius: 8, border: "none", background: "transparent", color: "#52525b", cursor: "pointer", display: "inline-grid", placeItems: "center" }}
+                              >
+                                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                                  <rect x="3" y="5" width="18" height="14" rx="2" />
+                                  <path d="m3 7 9 6 9-6" />
+                                </svg>
+                              </button>
+                            )}
                             <button
                               type="button"
                               title="Add reaction"
@@ -3856,15 +3997,14 @@ function OpenUIWorkspace({
       />
 
       <GmailSendModal
-        preview={pendingSend?.preview ?? null}
+        preview={pendingSend?.richDraft
+          ? richDraftInScope(pendingSend.richDraft, activeChatId, gmailAccountEmail) ? richDraftPreview(pendingSend.richDraft) : null
+          : pendingSend?.preview ?? null}
         richDraft={pendingSend?.richDraft}
         onEditRichDraft={(edit) => {
-          setPendingSend((current) => {
-            if (!current?.richDraft || sendBusyRef.current) return current;
-            const richDraft = { ...current.richDraft, ...edit };
-            const email = richDraft.render(richDraft.subject, richDraft.intro);
-            return { ...current, richDraft, preview: { ...current.preview, subject: email.subject, body: email.text, html: email.html } };
-          });
+          const current = savedRichDraft.current;
+          if (!richDraftInScope(current, activeChatId, gmailAccountEmail) || sendBusyRef.current) return;
+          openRichDraft(editRichDraft(current, edit));
         }}
         canSend={gmailCanSend}
         busy={sendBusy}
