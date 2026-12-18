@@ -199,7 +199,11 @@ function statusPill(status?: "needs_reply" | "sent" | "archived") {
   if (status === "archived") {
     return { text: "archived", bg: "#f4f4f2", color: "#6b6b70" };
   }
-  return { text: "needs reply", bg: "#faf6ea", color: "#8a6d1b" };
+  if (status === "needs_reply") {
+    return { text: "needs reply", bg: "#faf6ea", color: "#8a6d1b" };
+  }
+  // No status supplied: show no pill rather than inventing one.
+  return null;
 }
 
 export function ChannelFrame({
@@ -224,7 +228,10 @@ export function ChannelFrame({
 
   const safeChannel: ChannelType = channel in CHANNEL_THEMES ? channel : "gmail";
   const theme = CHANNEL_THEMES[safeChannel];
-  const statusInfo = statusPill(status);
+  // Gmail cards are drafts or real mail: no invented "needs reply" pill and no
+  // PNG export (Requirement 17.6). Other channels keep both.
+  const isGmail = safeChannel === "gmail";
+  const statusInfo = isGmail ? null : statusPill(status);
 
   const handleSaveImage = async () => {
     if (!cardRef.current || snapBusy) return;
@@ -314,40 +321,44 @@ export function ChannelFrame({
         </div>
 
         <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-          <span
-            style={{
-              fontSize: 11,
-              fontWeight: 600,
-              padding: "3px 9px",
-              borderRadius: 9999,
-              background: statusInfo.bg,
-              color: statusInfo.color,
-            }}
-          >
-            {statusInfo.text}
-          </span>
+          {statusInfo && (
+            <span
+              style={{
+                fontSize: 11,
+                fontWeight: 600,
+                padding: "3px 9px",
+                borderRadius: 9999,
+                background: statusInfo.bg,
+                color: statusInfo.color,
+              }}
+            >
+              {statusInfo.text}
+            </span>
+          )}
 
-          <button
-            type="button"
-            data-snap-hide="true"
-            data-snap-button="true"
-            onClick={handleSaveImage}
-            disabled={snapBusy}
-            style={{
-              border: "1px solid #e7e7e5",
-              background: snapDone ? "#e8f7ee" : "#ffffff",
-              color: snapDone ? "#166534" : "#3a3a3e",
-              borderRadius: 9999,
-              padding: "4px 10px",
-              fontSize: 11.5,
-              fontWeight: 600,
-              cursor: snapBusy ? "wait" : "pointer",
-              whiteSpace: "nowrap",
-            }}
-          >
-            {snapBusy ? "Saving..." : snapDone ? "Saved PNG" : "Save PNG"}
-          </button>
-          {snapError && <span role="alert" className="oui-snapshot-error">{snapError}</span>}
+          {!isGmail && (
+            <button
+              type="button"
+              data-snap-hide="true"
+              data-snap-button="true"
+              onClick={handleSaveImage}
+              disabled={snapBusy}
+              style={{
+                border: "1px solid #e7e7e5",
+                background: snapDone ? "#e8f7ee" : "#ffffff",
+                color: snapDone ? "#166534" : "#3a3a3e",
+                borderRadius: 9999,
+                padding: "4px 10px",
+                fontSize: 11.5,
+                fontWeight: 600,
+                cursor: snapBusy ? "wait" : "pointer",
+                whiteSpace: "nowrap",
+              }}
+            >
+              {snapBusy ? "Saving..." : snapDone ? "Saved PNG" : "Save PNG"}
+            </button>
+          )}
+          {!isGmail && snapError && <span role="alert" className="oui-snapshot-error">{snapError}</span>}
         </div>
       </header>
 

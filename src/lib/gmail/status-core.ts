@@ -8,6 +8,7 @@ import { deriveKey } from "./cookie-crypto.ts";
 import { isConfigError, type GmailConfig, type GmailConfigError } from "./config.ts";
 import { clearAll, readSession, sameOrigin, toPublicStatus, type CookieJar } from "./session-core.ts";
 import { isErrorCode, type PublicStatus } from "./types.ts";
+import { readAppSession } from "../session/app-session.ts";
 
 export const NO_STORE_HEADERS: Readonly<Record<string, string>> = Object.freeze({
   "Cache-Control": "no-store",
@@ -26,6 +27,8 @@ function sanitizeStatus(s: PublicStatus): PublicStatus {
   if (s.email !== undefined) out.email = s.email;
   if (s.connectedAt !== undefined) out.connectedAt = s.connectedAt;
   if (s.scopes !== undefined) out.scopes = [...s.scopes];
+  if (s.calendar !== undefined) out.calendar = s.calendar === true;
+  if (s.canSend !== undefined) out.canSend = s.canSend === true;
   if (s.error !== undefined) out.error = s.error;
   return out;
 }
@@ -38,7 +41,9 @@ export function handleStatus(
   if (isConfigError(cfg)) {
     return { status: 200, body: { state: "error", error: cfg.error } };
   }
-  const session = readSession(jar, deriveKey(cfg.sessionSecret));
+  const key = deriveKey(cfg.sessionSecret);
+  // No app session, or cookies sealed for another one: not connected.
+  const session = readSession(jar, key, readAppSession(jar, key));
   const raw = requestUrl.searchParams.get("error");
   const error = isErrorCode(raw) ? raw : undefined;
   return { status: 200, body: sanitizeStatus(toPublicStatus(session, error)) };
@@ -62,7 +67,8 @@ export async function handleDisconnect(
       body: { error: { code: "forbidden_origin", message: "Cross-origin request rejected." } },
     };
   }
-  const session = readSession(jar, deriveKey(cfg.sessionSecret));
+  const key = deriveKey(cfg.sessionSecret);
+  const session = readSession(jar, key, readAppSession(jar, key));
   if (session) {
     try {
       await deps.revoke(session.refreshToken); // best effort

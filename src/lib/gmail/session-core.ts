@@ -4,7 +4,8 @@
 // Holds no module-level token state and never logs token values.
 
 import { seal, unseal } from "./cookie-crypto.ts";
-import { needsRefresh } from "./oauth-checks.ts";
+import { boundAad } from "../session/app-session.ts";
+import { CALENDAR_SCOPE, SEND_SCOPE, needsRefresh } from "./oauth-checks.ts";
 import type {
   AccessState,
   ErrorCode,
@@ -102,21 +103,32 @@ function isTransaction(v: unknown): v is OAuthTransaction {
     isNonEmptyString(t.state) &&
     isNonEmptyString(t.nonce) &&
     isNonEmptyString(t.verifier) &&
-    isFiniteNumber(t.createdAt)
+    isFiniteNumber(t.createdAt) &&
+    (t.mode === undefined || t.mode === "read" || t.mode === "calendar" || t.mode === "send")
   );
 }
 
-/** Unseal a cookie (AAD = cookie name). Deletes it when present but invalid. */
+/**
+ * Unseal a connector cookie bound to an app session (AAD = `${name}:${uid}`).
+ * A missing uid means "not connected". A cookie present without a uid, or one
+ * that does not decrypt for this uid (tampered, or sealed for another
+ * browser), is deleted.
+ */
 function readSealed<T>(
   jar: CookieJar,
   key: Buffer,
+  uid: string | null,
   name: string,
   path: string,
   valid: (v: unknown) => v is T,
 ): T | null {
   const raw = jar.get(name)?.value;
   if (!raw) return null;
-  const value = unseal<unknown>(raw, key, name);
+  if (!uid) {
+    jar.delete({ name, path });
+    return null;
+  }
+  const value = unseal<unknown>(raw, key, boundAad(name, uid));
   if (value === null || !valid(value)) {
     jar.delete({ name, path });
     return null;
@@ -126,13 +138,14 @@ function readSealed<T>(
 
 // ---------- session ----------
 
-export function readSession(jar: CookieJar, key: Buffer): GmailSession | null {
-  return readSealed(jar, key, SESSION_COOKIE, ROOT_PATH, isSession);
+export function readSession(jar: CookieJar, key: Buffer, uid: string | null): GmailSession | null {
+  return readSealed(jar, key, uid, SESSION_COOKIE, ROOT_PATH, isSession);
 }
 
 export function writeSession(
   jar: CookieJar,
   key: Buffer,
+  uid: string,
   s: GmailSession,
   secure: boolean,
 ): void {
@@ -148,15 +161,20 @@ export function writeSession(
   };
   jar.set(
     SESSION_COOKIE,
-    seal(value, key, SESSION_COOKIE),
+    seal(value, key, boundAad(SESSION_COOKIE, uid)),
     cookieOpts(ROOT_PATH, SESSION_MAX_AGE, secure),
   );
 }
 
 // ---------- access ----------
 
-export function readAccess(jar: CookieJar, key: Buffer, sub: string): AccessState | null {
-  const a = readSealed(jar, key, ACCESS_COOKIE, ROOT_PATH, isAccess);
+export function readAccess(
+  jar: CookieJar,
+  key: Buffer,
+  uid: string | null,
+  sub: string,
+): AccessState | null {
+  const a = readSealed(jar, key, uid, ACCESS_COOKIE, ROOT_PATH, isAccess);
   if (!a || a.sub !== sub) return null;
   return a;
 }
@@ -164,6 +182,7 @@ export function readAccess(jar: CookieJar, key: Buffer, sub: string): AccessStat
 export function writeAccess(
   jar: CookieJar,
   key: Buffer,
+  uid: string,
   a: AccessState,
   secure: boolean,
   now: number = Date.now(),
@@ -177,7 +196,7 @@ export function writeAccess(
   const maxAge = Math.max(MIN_ACCESS_MAX_AGE, Math.floor((a.expiresAt - now) / 1000));
   jar.set(
     ACCESS_COOKIE,
-    seal(value, key, ACCESS_COOKIE),
+    seal(value, key, boundAad(ACCESS_COOKIE, uid)),
     cookieOpts(ROOT_PATH, maxAge, secure),
   );
 }
@@ -187,6 +206,7 @@ export function writeAccess(
 export function writeTransaction(
   jar: CookieJar,
   key: Buffer,
+  uid: string,
   tx: OAuthTransaction,
   secure: boolean,
 ): void {
@@ -195,17 +215,19 @@ export function writeTransaction(
     nonce: tx.nonce,
     verifier: tx.verifier,
     createdAt: tx.createdAt,
+    ...(tx.mode === "calendar" || tx.mode === "send" ? { mode: tx.mode } : {}),
   };
-  jar.set(TX_COOKIE, seal(value, key, TX_COOKIE), cookieOpts(TX_PATH, TX_MAX_AGE, secure));
+  jar.set(TX_COOKIE, seal(value, key, boundAad(TX_COOKIE, uid)), cookieOpts(TX_PATH, TX_MAX_AGE, secure));
 }
 
 /** Returns the transaction, or null when absent, invalid, or older than 10 minutes. */
 export function readTransaction(
   jar: CookieJar,
   key: Buffer,
+  uid: string | null,
   now: number = Date.now(),
 ): OAuthTransaction | null {
-  const tx = readSealed(jar, key, TX_COOKIE, TX_PATH, isTransaction);
+  const tx = readSealed(jar, key, uid, TX_COOKIE, TX_PATH, isTransaction);
   if (!tx) return null;
   const age = now - tx.createdAt;
   if (age < 0 || age > TX_MAX_AGE_MS) return null;
@@ -226,7 +248,13 @@ export function clearAll(jar: CookieJar): void {
 
 export function toPublicStatus(s: GmailSession | null, error?: ErrorCode): PublicStatus {
   if (s) {
-    const base = { email: s.email, connectedAt: s.connectedAt, scopes: [...s.scopes] };
+    const base = {
+      email: s.email,
+      connectedAt: s.connectedAt,
+      scopes: [...s.scopes],
+      calendar: s.scopes.includes(CALENDAR_SCOPE),
+      canSend: s.scopes.includes(SEND_SCOPE),
+    };
     return s.expired ? { state: "expired", ...base } : { state: "connected", ...base };
   }
   if (error) return { state: "error", error };
@@ -245,15 +273,16 @@ export function sameOrigin(req: Request, appOrigin: string): boolean {
 export async function getAccessToken(
   jar: CookieJar,
   key: Buffer,
+  uid: string | null,
   cfg: { clientId: string; clientSecret: string },
   deps: { refresh: RefreshFn; now?: number; secure: boolean },
 ): Promise<{ token: string; session: GmailSession } | { state: "disconnected" | "expired" }> {
   const now = deps.now ?? Date.now();
-  const session = readSession(jar, key);
-  if (!session) return { state: "disconnected" };
+  const session = readSession(jar, key, uid);
+  if (!session || !uid) return { state: "disconnected" };
   if (session.expired) return { state: "expired" };
 
-  const access = readAccess(jar, key, session.sub);
+  const access = readAccess(jar, key, uid, session.sub);
   if (access && !needsRefresh(access.expiresAt, now)) {
     return { token: access.accessToken, session };
   }
@@ -269,6 +298,7 @@ export async function getAccessToken(
     writeAccess(
       jar,
       key,
+      uid,
       { v: 1, sub: session.sub, accessToken: result.accessToken, expiresAt: result.expiresAt },
       deps.secure,
       now,
@@ -276,7 +306,7 @@ export async function getAccessToken(
     return { token: result.accessToken, session };
   }
   if (result.invalidGrant) {
-    writeSession(jar, key, { ...session, expired: true }, deps.secure);
+    writeSession(jar, key, uid, { ...session, expired: true }, deps.secure);
     jar.delete({ name: ACCESS_COOKIE, path: ROOT_PATH });
     return { state: "expired" };
   }

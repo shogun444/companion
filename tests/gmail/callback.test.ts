@@ -10,6 +10,7 @@ import {
 } from "../../src/lib/gmail/oauth-flow.ts";
 import { deriveKey } from "../../src/lib/gmail/cookie-crypto.ts";
 import { readSession, readAccess } from "../../src/lib/gmail/session-core.ts";
+import { readAppSession } from "../../src/lib/session/app-session.ts";
 import { REVOKE_ENDPOINT, TOKEN_ENDPOINT } from "../../src/lib/gmail/google-core.ts";
 
 const CLIENT_ID = "test-client.apps.googleusercontent.com";
@@ -120,6 +121,9 @@ async function flow(opts: {
   assertNoStore(startRes);
   const txCookie = cookieNamed(startRes, "si_gmail_tx");
   assert.ok(txCookie);
+  // startAuth creates the app session that the transaction is bound to.
+  const appCookie = cookieNamed(startRes, "si_app");
+  assert.ok(appCookie);
   const location = new URL(startRes.headers.get("location")!);
   const state = location.searchParams.get("state")!;
   const nonce = location.searchParams.get("nonce")!;
@@ -135,7 +139,7 @@ async function flow(opts: {
     ? opts.callbackUrl(state)
     : `${REDIRECT}?state=${encodeURIComponent(state)}&code=fake-auth-code`;
   const req = new Request(url, {
-    headers: { cookie: `si_gmail_tx=${cookieValue(txCookie)}` },
+    headers: { cookie: `si_gmail_tx=${cookieValue(txCookie)}; si_app=${cookieValue(appCookie)}` },
   });
   const jar = requestCookieJar(req);
   const res = applyCookies(
@@ -143,7 +147,7 @@ async function flow(opts: {
     jar,
   );
   assertNoStore(res);
-  return { res, net, verifier, state, nonce, location };
+  return { res, net, verifier, state, nonce, location, appCookie: cookieValue(appCookie) };
 }
 
 function errorOf(res: Response): string | null {
@@ -281,7 +285,7 @@ test("empty allowlist and short secret refuse start and callback", async () => {
 });
 
 test("successful connect sets encrypted session and access cookies", async () => {
-  const { res, net, location } = await flow({});
+  const { res, net, location, appCookie } = await flow({});
   assert.equal(res.status, 302);
   assert.equal(res.headers.get("location"), "http://localhost:3000/connectors?connected=1");
   assertTxDeleted(res);
@@ -321,17 +325,19 @@ test("successful connect sets encrypted session and access cookies", async () =>
   const jar = requestCookieJar(
     new Request(REDIRECT, {
       headers: {
-        cookie: `si_gmail_session=${cookieValue(session)}; si_gmail_access=${cookieValue(access)}`,
+        cookie: `si_app=${appCookie}; si_gmail_session=${cookieValue(session)}; si_gmail_access=${cookieValue(access)}`,
       },
     }),
   );
-  const s = readSession(jar, key);
+  const uid = readAppSession(jar, key);
+  assert.ok(uid);
+  const s = readSession(jar, key, uid);
   assert.ok(s);
   assert.equal(s.email, "allowed@example.com");
   assert.equal(s.refreshToken, REFRESH_TOKEN);
   assert.ok(!("idToken" in s));
   assert.ok(!JSON.stringify(s).includes(ID_TOKEN));
-  const a = readAccess(jar, key, s.sub);
+  const a = readAccess(jar, key, uid, s.sub);
   assert.ok(a);
   assert.equal(a.accessToken, ACCESS_TOKEN);
 });

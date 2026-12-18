@@ -1,10 +1,19 @@
 "use client";
 
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
+import { sendBlockReason, type SendBlockAction } from "@/lib/gmail/draft-session";
+import { useDraftTurn, useGmailSendStatus } from "@/lib/gmail/status-store";
 
 export type EmailTone = "Concise" | "Warm" | "Formal" | "Casual";
 
+const DRAFT_EDIT_DEBOUNCE_MS = 250;
+
 export interface EmailComposerCardProps {
+  /**
+   * Draft ID written in the program. Ignored: the card takes its draft ID
+   * only from the host (DraftTurnContext / the host's turn mapping).
+   */
+  draftId?: string;
   recipients: string[];
   subject: string;
   draft: string;
@@ -18,6 +27,15 @@ export interface EmailComposerCardProps {
 }
 
 const TONES: EmailTone[] = ["Concise", "Warm", "Formal", "Casual"];
+
+function dispatchHostAction(type: string, params: Record<string, unknown>) {
+  if (typeof window === "undefined") return;
+  window.dispatchEvent(
+    new CustomEvent("smart-inbox:host-action", {
+      detail: { type, params },
+    }),
+  );
+}
 
 function adaptDraftTone(
   baseDraft: string,
@@ -63,9 +81,26 @@ export function EmailComposerCard({
   defaultTone = "Concise",
   toneVariants,
 }: EmailComposerCardProps) {
+  // The draft ID comes only from the host: its own drafts via context, and
+  // adopted model cards via the turn mapping in the send-status store.
+  const turn = useDraftTurn();
+  const sendStatus = useGmailSendStatus();
+  const turnDraft = turn ? sendStatus.turnDrafts[turn.turnId] : undefined;
+  const draftId = turn?.hostDraftId ?? turnDraft?.draftId;
+
   const [recipients, setRecipients] = useState<string[]>(
-    () => (initialRecipients ?? []).filter(Boolean),
+    () => turnDraft?.to ?? (initialRecipients ?? []).filter(Boolean),
   );
+  // Recipients follow the host when it normalizes them ("me" → the account) or
+  // rewrites them ("send it to me"). Adjusted during render, not in an effect.
+  const [syncedRev, setSyncedRev] = useState<string | null>(
+    () => (turnDraft ? `${turnDraft.draftId}:${turnDraft.rev}` : null),
+  );
+  const hostRev = turnDraft ? `${turnDraft.draftId}:${turnDraft.rev}` : null;
+  if (hostRev !== null && hostRev !== syncedRev) {
+    setSyncedRev(hostRev);
+    setRecipients(turnDraft!.to);
+  }
   const [recipientInput, setRecipientInput] = useState("");
   const [subject, setSubject] = useState(initialSubject ?? "");
   const [tone, setTone] = useState<EmailTone>(defaultTone);
@@ -73,6 +108,7 @@ export function EmailComposerCard({
   const [copied, setCopied] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const draftRef = useRef<HTMLTextAreaElement>(null);
+  const recipientInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     const el = draftRef.current;
@@ -81,6 +117,55 @@ export function EmailComposerCard({
     el.style.height = `${Math.max(el.scrollHeight, 168)}px`;
   }, [draft]);
 
+  // A model card in a saved turn asks the host to adopt it (validate it and
+  // assign a draft ID). The host reads the turn's own program, not these props.
+  const turnChatId = turn?.chatId;
+  const turnId = turn?.turnId;
+  const needsAdoption = Boolean(turn && !turn.hostDraftId && !turnDraft);
+  useEffect(() => {
+    if (!needsAdoption || !turnId) return;
+    dispatchHostAction("DraftGenerated", { chatId: turnChatId, turnId });
+  }, [needsAdoption, turnChatId, turnId]);
+
+  const draftStatus = draftId ? sendStatus.statuses[draftId] : undefined;
+  const isSent = Boolean(draftId && (sendStatus.sent.has(draftId) || draftStatus === "sent"));
+  const pendingRecipient = recipientInput.trim().replace(/,$/, "").trim();
+  const block = sendBlockReason(
+    draftId
+      ? {
+          to: pendingRecipient && !recipients.includes(pendingRecipient) ? [...recipients, pendingRecipient] : recipients,
+          body: draft,
+          status: isSent ? "sent" : (draftStatus ?? "editing"),
+          verified: true,
+        }
+      : null,
+    { state: sendStatus.state, canSend: sendStatus.canSend },
+  );
+  // A failed send can be retried from the Send button itself.
+  const canSendHere = Boolean(draftId) && (!block || block.code === "error");
+  const sendTitle = block ? block.label : "Review and send via Gmail";
+
+  const runBlockAction = (action: SendBlockAction) => {
+    if (action.focus === "recipient") recipientInputRef.current?.focus();
+    else if (action.focus === "body") draftRef.current?.focus();
+    else if (action.retry) handleSend();
+  };
+
+  // Reports the current fields to the host: once on mount, then debounced.
+  const reportedRef = useRef(false);
+  useEffect(() => {
+    if (!draftId) return;
+    const report = () =>
+      dispatchHostAction("DraftEdited", { draftId, to: recipients, subject, body: draft, tone });
+    if (!reportedRef.current) {
+      reportedRef.current = true;
+      report();
+      return;
+    }
+    const timer = window.setTimeout(report, DRAFT_EDIT_DEBOUNCE_MS);
+    return () => window.clearTimeout(timer);
+  }, [draftId, recipients, subject, draft, tone]);
+
   const hasSummaryStrip = Boolean(
     summaryLeftLabel ||
       summaryLeftValue ||
@@ -88,8 +173,6 @@ export function EmailComposerCard({
       summaryRightValue ||
       helperText,
   );
-
-  const toStringList = useMemo(() => recipients.join(", "), [recipients]);
 
   const addRecipient = (raw: string) => {
     const cleaned = raw.trim().replace(/,$/, "").trim();
@@ -109,37 +192,50 @@ export function EmailComposerCard({
     setDraft((prev) => adaptDraftTone(prev, nextTone, toneVariants));
   };
 
-  const dispatchHostAction = (type: string, params: Record<string, unknown>) => {
-    if (typeof window === "undefined") return;
-    window.dispatchEvent(
-      new CustomEvent("smart-inbox:host-action", {
-        detail: { type, params },
-      }),
+  // Writes to the clipboard once here; the host is told whether that worked so
+  // it only shows a toast (alreadyCopied) or retries / reports a failure.
+  const copyAndNotify = async (text: string): Promise<boolean> => {
+    let alreadyCopied = false;
+    try {
+      if (typeof navigator !== "undefined" && navigator.clipboard) {
+        await navigator.clipboard.writeText(text);
+        alreadyCopied = true;
+      }
+    } catch {
+      alreadyCopied = false;
+    }
+    dispatchHostAction(
+      "CopyDraft",
+      alreadyCopied ? { text, alreadyCopied: true } : { text },
     );
+    return alreadyCopied;
+  };
+
+  const currentRecipients = (): string[] => {
+    const pending = recipientInput.trim().replace(/,$/, "").trim();
+    return pending && !recipients.includes(pending)
+      ? [...recipients, pending]
+      : recipients;
   };
 
   const handleCopy = async () => {
-    if (typeof navigator !== "undefined" && navigator.clipboard) {
-      await navigator.clipboard.writeText(draft);
+    const ok = await copyAndNotify(draft);
+    if (ok) {
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1600);
     }
-    dispatchHostAction("CopyDraft", { text: draft });
-    setCopied(true);
-    window.setTimeout(() => setCopied(false), 1600);
+  };
+
+  const handleCopyFull = async () => {
+    const full = `To: ${currentRecipients().join(", ")}\nSubject: ${subject}\n\n${draft}`;
+    setMenuOpen(false);
+    await copyAndNotify(full);
   };
 
   const handleSend = () => {
-    const finalRecipients = recipientInput.trim()
-      ? [...recipients, recipientInput.trim()]
-      : recipients;
-    if (recipientInput.trim()) {
-      addRecipient(recipientInput);
-    }
-    dispatchHostAction("SendEmail", {
-      to: finalRecipients.join(", "),
-      subject,
-      body: draft,
-    });
     setMenuOpen(false);
+    if (!canSendHere || !draftId) return;
+    dispatchHostAction("SendEmail", { draftId, to: currentRecipients(), subject, body: draft });
   };
 
   return (
@@ -319,6 +415,7 @@ export function EmailComposerCard({
           ))}
 
           <input
+            ref={recipientInputRef}
             type="text"
             value={recipientInput}
             onChange={(e) => setRecipientInput(e.target.value)}
@@ -520,7 +617,11 @@ export function EmailComposerCard({
         >
           <button
             type="button"
+            disabled={!canSendHere}
+            aria-disabled={!canSendHere}
+            title={sendTitle}
             onClick={handleSend}
+            className={canSendHere ? "oui-press" : undefined}
             style={{
               display: "inline-flex",
               alignItems: "center",
@@ -532,7 +633,8 @@ export function EmailComposerCard({
               fontSize: 13,
               fontWeight: 600,
               letterSpacing: "-0.01em",
-              cursor: "pointer",
+              cursor: canSendHere ? "pointer" : "not-allowed",
+              opacity: canSendHere ? 1 : 0.55,
             }}
           >
             <span
@@ -554,7 +656,7 @@ export function EmailComposerCard({
                 <path fill="#C5221F" d="M2 8.5V5.82a1.2 1.2 0 0 1 1.92-.96L6.5 6.8v5.1L2 8.5Z" />
               </svg>
             </span>
-            Send via Gmail
+            {isSent ? "Sent" : "Send via Gmail"}
           </button>
 
           <button
@@ -593,6 +695,9 @@ export function EmailComposerCard({
             >
               <button
                 type="button"
+                disabled={!canSendHere}
+                aria-disabled={!canSendHere}
+                title={sendTitle}
                 onClick={handleSend}
                 style={{
                   textAlign: "left",
@@ -603,7 +708,8 @@ export function EmailComposerCard({
                   borderRadius: 8,
                   fontSize: 12.5,
                   fontWeight: 500,
-                  cursor: "pointer",
+                  cursor: canSendHere ? "pointer" : "not-allowed",
+                  opacity: canSendHere ? 1 : 0.55,
                 }}
               >
                 Send to {recipients.length || 1} recipient
@@ -611,12 +717,7 @@ export function EmailComposerCard({
               </button>
               <button
                 type="button"
-                onClick={() => {
-                  const full = `To: ${toStringList}\nSubject: ${subject}\n\n${draft}`;
-                  if (navigator.clipboard) void navigator.clipboard.writeText(full);
-                  dispatchHostAction("CopyDraft", { text: full });
-                  setMenuOpen(false);
-                }}
+                onClick={() => void handleCopyFull()}
                 style={{
                   textAlign: "left",
                   border: "none",
@@ -635,6 +736,47 @@ export function EmailComposerCard({
           )}
         </div>
       </div>
+
+      {/* Why Send is unavailable, with the next step (Requirement 17.5). */}
+      {block && block.code !== "sent" && (
+        <div
+          role="status"
+          style={{
+            display: "flex",
+            justifyContent: "flex-end",
+            alignItems: "baseline",
+            gap: 8,
+            flexWrap: "wrap",
+            marginTop: -6,
+            fontSize: 12,
+            color: "#6b6b70",
+            letterSpacing: "-0.005em",
+          }}
+        >
+          <span>{block.label}</span>
+          {block.action?.href ? (
+            <a href={block.action.href} style={{ color: "#007aff", fontWeight: 600, textDecoration: "none" }}>
+              {block.action.label}
+            </a>
+          ) : block.action ? (
+            <button
+              type="button"
+              onClick={() => runBlockAction(block.action!)}
+              style={{
+                border: "none",
+                background: "transparent",
+                padding: 0,
+                color: "#007aff",
+                fontSize: 12,
+                fontWeight: 600,
+                cursor: "pointer",
+              }}
+            >
+              {block.action.label}
+            </button>
+          ) : null}
+        </div>
+      )}
     </div>
   );
 }

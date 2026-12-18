@@ -3,12 +3,30 @@
 // stripping can load this module directly in tests.
 
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
-import type { OAuthTransaction } from "./types";
+import type { AuthMode, OAuthTransaction } from "./types";
 
 export const READ_SCOPES = [
   "openid",
   "https://www.googleapis.com/auth/userinfo.email",
   "https://www.googleapis.com/auth/gmail.readonly",
+] as const;
+
+export const CALENDAR_SCOPE = "https://www.googleapis.com/auth/calendar.events";
+
+/** Incremental Calendar request. Gmail scopes come back via include_granted_scopes. */
+export const CALENDAR_SCOPES = [
+  "openid",
+  "https://www.googleapis.com/auth/userinfo.email",
+  CALENDAR_SCOPE,
+] as const;
+
+export const SEND_SCOPE = "https://www.googleapis.com/auth/gmail.send";
+
+/** Incremental Gmail send request. Earlier scopes come back via include_granted_scopes. */
+export const SEND_SCOPES = [
+  "openid",
+  "https://www.googleapis.com/auth/userinfo.email",
+  SEND_SCOPE,
 ] as const;
 
 const GOOGLE_AUTH_ENDPOINT = "https://accounts.google.com/o/oauth2/v2/auth";
@@ -31,12 +49,16 @@ function randomToken(): string {
   return randomBytes(32).toString("base64url");
 }
 
-export function createTransaction(now: number = Date.now()): OAuthTransaction {
+export function createTransaction(
+  now: number = Date.now(),
+  mode: AuthMode = "read",
+): OAuthTransaction {
   return {
     state: randomToken(),
     nonce: randomToken(),
     verifier: randomToken(),
     createdAt: now,
+    ...(mode === "calendar" || mode === "send" ? { mode } : {}),
   };
 }
 
@@ -54,7 +76,9 @@ export function buildAuthUrl(
   p.set("client_id", cfg.clientId);
   p.set("redirect_uri", cfg.redirectUri.toString());
   p.set("response_type", "code");
-  p.set("scope", READ_SCOPES.join(" "));
+  const scopes =
+    tx.mode === "calendar" ? CALENDAR_SCOPES : tx.mode === "send" ? SEND_SCOPES : READ_SCOPES;
+  p.set("scope", scopes.join(" "));
   p.set("access_type", "offline");
   p.set("prompt", "consent");
   p.set("include_granted_scopes", "true");

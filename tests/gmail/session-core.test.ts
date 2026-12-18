@@ -27,6 +27,7 @@ import type { AccessState, GmailSession } from "../../src/lib/gmail/types.ts";
 const KEY = deriveKey("fake-session-secret-0123456789-abcdefgh");
 const CFG = { clientId: "fake-client.apps.example", clientSecret: "fake-client-secret" };
 const NOW = 1_700_000_000_000;
+const UID = "uid-browser-A_00000000"; // app session uid that owns the connector cookies
 
 interface Stored {
   value: string;
@@ -81,7 +82,7 @@ function serializeSetCookie(name: string, s: Stored): string {
 
 test("session round trip uses HttpOnly, SameSite=Lax, Path=/, 30-day Max-Age", () => {
   const jar = new MemoryJar();
-  writeSession(jar, KEY, session(), true);
+  writeSession(jar, KEY, UID, session(), true);
   const c = jar.store.get(SESSION_COOKIE)!;
   assert.deepEqual(c.opts, {
     httpOnly: true,
@@ -90,60 +91,60 @@ test("session round trip uses HttpOnly, SameSite=Lax, Path=/, 30-day Max-Age", (
     secure: true,
     maxAge: 30 * 24 * 60 * 60,
   });
-  assert.deepEqual(readSession(jar, KEY), session());
+  assert.deepEqual(readSession(jar, KEY, UID), session());
 });
 
 test("writeSession never persists extra fields such as an ID token", () => {
   const jar = new MemoryJar();
   const withIdToken = { ...session(), idToken: "eyJ.fake-id-token" } as GmailSession;
-  writeSession(jar, KEY, withIdToken, false);
-  const read = readSession(jar, KEY) as unknown as Record<string, unknown>;
+  writeSession(jar, KEY, UID, withIdToken, false);
+  const read = readSession(jar, KEY, UID) as unknown as Record<string, unknown>;
   assert.equal("idToken" in read, false);
 });
 
 test("tampered session cookie is deleted and returns null", () => {
   const jar = new MemoryJar();
-  writeSession(jar, KEY, session(), false);
+  writeSession(jar, KEY, UID, session(), false);
   const c = jar.store.get(SESSION_COOKIE)!;
   const flipped = (c.value[5] === "A" ? "B" : "A");
   c.value = c.value.slice(0, 5) + flipped + c.value.slice(6);
-  assert.equal(readSession(jar, KEY), null);
+  assert.equal(readSession(jar, KEY, UID), null);
   assert.equal(jar.store.has(SESSION_COOKIE), false);
   assert.deepEqual(jar.deleted, [{ name: SESSION_COOKIE, path: "/" }]);
 });
 
 test("a sealed access cookie placed under the session name is rejected (AAD binding)", () => {
   const jar = new MemoryJar();
-  writeAccess(jar, KEY, access(), false, NOW);
+  writeAccess(jar, KEY, UID, access(), false, NOW);
   jar.store.set(SESSION_COOKIE, jar.store.get(ACCESS_COOKIE)!);
-  assert.equal(readSession(jar, KEY), null);
+  assert.equal(readSession(jar, KEY, UID), null);
   assert.equal(jar.store.has(SESSION_COOKIE), false);
 });
 
 test("access cookie with mismatched sub is ignored", () => {
   const jar = new MemoryJar();
-  writeAccess(jar, KEY, access({ sub: "999" }), false, NOW);
-  assert.equal(readAccess(jar, KEY, "111222333444555666777"), null);
-  assert.deepEqual(readAccess(jar, KEY, "999"), access({ sub: "999" }));
+  writeAccess(jar, KEY, UID, access({ sub: "999" }), false, NOW);
+  assert.equal(readAccess(jar, KEY, UID, "111222333444555666777"), null);
+  assert.deepEqual(readAccess(jar, KEY, UID, "999"), access({ sub: "999" }));
 });
 
 test("writeAccess Max-Age follows token lifetime with a 60s floor", () => {
   const jar = new MemoryJar();
-  writeAccess(jar, KEY, access({ expiresAt: NOW + 3599_500 }), false, NOW);
+  writeAccess(jar, KEY, UID, access({ expiresAt: NOW + 3599_500 }), false, NOW);
   assert.equal(jar.store.get(ACCESS_COOKIE)!.opts.maxAge, 3599);
-  writeAccess(jar, KEY, access({ expiresAt: NOW + 5_000 }), false, NOW);
+  writeAccess(jar, KEY, UID, access({ expiresAt: NOW + 5_000 }), false, NOW);
   assert.equal(jar.store.get(ACCESS_COOKIE)!.opts.maxAge, 60);
 });
 
 test("transaction cookie uses /api/gmail path and expires after 10 minutes", () => {
   const jar = new MemoryJar();
   const tx = { state: "s", nonce: "n", verifier: "v", createdAt: NOW };
-  writeTransaction(jar, KEY, tx, false);
+  writeTransaction(jar, KEY, UID, tx, false);
   const c = jar.store.get(TX_COOKIE)!;
   assert.equal(c.opts.path, "/api/gmail");
   assert.equal(c.opts.maxAge, 600);
-  assert.deepEqual(readTransaction(jar, KEY, NOW + 599_000), tx);
-  assert.equal(readTransaction(jar, KEY, NOW + 600_001), null);
+  assert.deepEqual(readTransaction(jar, KEY, UID, NOW + 599_000), tx);
+  assert.equal(readTransaction(jar, KEY, UID, NOW + 600_001), null);
 });
 
 test("clearAll deletes session, access, and transaction cookies with their paths", () => {
@@ -165,7 +166,7 @@ test("toPublicStatus exposes only whitelisted keys and no token values", () => {
     toPublicStatus(null, "account_not_allowed"),
     toPublicStatus(null),
   ];
-  const allowed = new Set(["state", "email", "connectedAt", "scopes", "error"]);
+  const allowed = new Set(["state", "email", "connectedAt", "scopes", "calendar", "canSend", "error"]);
   for (const status of cases) {
     const json = JSON.stringify(status);
     assert.equal(json.includes(s.refreshToken), false);
@@ -197,30 +198,30 @@ test("sameOrigin requires an exact Origin header", () => {
 test("getAccessToken: disconnected without session, expired with expired session", async () => {
   const refresh: RefreshFn = async () => assert.fail("refresh must not be called");
   assert.deepEqual(
-    await getAccessToken(new MemoryJar(), KEY, CFG, { refresh, now: NOW, secure: false }),
+    await getAccessToken(new MemoryJar(), KEY, UID, CFG, { refresh, now: NOW, secure: false }),
     { state: "disconnected" },
   );
   const jar = new MemoryJar();
-  writeSession(jar, KEY, session({ expired: true }), false);
-  assert.deepEqual(await getAccessToken(jar, KEY, CFG, { refresh, now: NOW, secure: false }), {
+  writeSession(jar, KEY, UID, session({ expired: true }), false);
+  assert.deepEqual(await getAccessToken(jar, KEY, UID, CFG, { refresh, now: NOW, secure: false }), {
     state: "expired",
   });
 });
 
 test("getAccessToken returns a valid access cookie without refreshing", async () => {
   const jar = new MemoryJar();
-  writeSession(jar, KEY, session(), false);
-  writeAccess(jar, KEY, access(), false, NOW);
+  writeSession(jar, KEY, UID, session(), false);
+  writeAccess(jar, KEY, UID, access(), false, NOW);
   const refresh: RefreshFn = async () => assert.fail("refresh must not be called");
-  const r = await getAccessToken(jar, KEY, CFG, { refresh, now: NOW, secure: false });
+  const r = await getAccessToken(jar, KEY, UID, CFG, { refresh, now: NOW, secure: false });
   assert.ok("token" in r);
   assert.equal(r.token, access().accessToken);
 });
 
 test("getAccessToken refreshes near expiry and rewrites the access cookie", async () => {
   const jar = new MemoryJar();
-  writeSession(jar, KEY, session(), false);
-  writeAccess(jar, KEY, access({ expiresAt: NOW + 30_000 }), false, NOW);
+  writeSession(jar, KEY, UID, session(), false);
+  writeAccess(jar, KEY, UID, access({ expiresAt: NOW + 30_000 }), false, NOW);
   let calls = 0;
   const refresh: RefreshFn = async (args) => {
     calls++;
@@ -228,32 +229,32 @@ test("getAccessToken refreshes near expiry and rewrites the access cookie", asyn
     assert.equal(args.clientId, CFG.clientId);
     return { ok: true, accessToken: "ya29.fake-new-access", expiresAt: NOW + 3600_000 };
   };
-  const r = await getAccessToken(jar, KEY, CFG, { refresh, now: NOW, secure: true });
+  const r = await getAccessToken(jar, KEY, UID, CFG, { refresh, now: NOW, secure: true });
   assert.equal(calls, 1);
   assert.ok("token" in r);
   assert.equal(r.token, "ya29.fake-new-access");
-  const rewritten = readAccess(jar, KEY, session().sub);
+  const rewritten = readAccess(jar, KEY, UID, session().sub);
   assert.equal(rewritten?.accessToken, "ya29.fake-new-access");
   assert.equal(jar.store.get(ACCESS_COOKIE)!.opts.secure, true);
 });
 
 test("getAccessToken on invalid_grant marks session expired and drops access cookie", async () => {
   const jar = new MemoryJar();
-  writeSession(jar, KEY, session(), false);
+  writeSession(jar, KEY, UID, session(), false);
   const refresh: RefreshFn = async () => ({ ok: false, invalidGrant: true });
-  const r = await getAccessToken(jar, KEY, CFG, { refresh, now: NOW, secure: false });
+  const r = await getAccessToken(jar, KEY, UID, CFG, { refresh, now: NOW, secure: false });
   assert.deepEqual(r, { state: "expired" });
-  assert.equal(readSession(jar, KEY)?.expired, true);
+  assert.equal(readSession(jar, KEY, UID)?.expired, true);
   assert.equal(jar.store.has(ACCESS_COOKIE), false);
-  assert.equal(toPublicStatus(readSession(jar, KEY)).state, "expired");
+  assert.equal(toPublicStatus(readSession(jar, KEY, UID)).state, "expired");
 });
 
 test("getAccessToken throws refresh_failed on other errors without token data", async () => {
   const jar = new MemoryJar();
-  writeSession(jar, KEY, session(), false);
+  writeSession(jar, KEY, UID, session(), false);
   const refresh: RefreshFn = async () => ({ ok: false, error: "server_error" });
   await assert.rejects(
-    getAccessToken(jar, KEY, CFG, { refresh, now: NOW, secure: false }),
+    getAccessToken(jar, KEY, UID, CFG, { refresh, now: NOW, secure: false }),
     (err: Error) => err.message === "refresh_failed",
   );
 });
@@ -266,6 +267,7 @@ test("worst-case Set-Cookie headers stay within 4,000 bytes", (t) => {
   writeSession(
     jar,
     KEY,
+    UID,
     {
       v: 1,
       sub,
@@ -280,7 +282,7 @@ test("worst-case Set-Cookie headers stay within 4,000 bytes", (t) => {
     },
     true,
   );
-  writeAccess(jar, KEY, { v: 1, sub, accessToken: "a".repeat(2048), expiresAt: NOW + 3600_000 }, true, NOW);
+  writeAccess(jar, KEY, UID, { v: 1, sub, accessToken: "a".repeat(2048), expiresAt: NOW + 3600_000 }, true, NOW);
 
   for (const name of [SESSION_COOKIE, ACCESS_COOKIE]) {
     const header = serializeSetCookie(name, jar.store.get(name)!);

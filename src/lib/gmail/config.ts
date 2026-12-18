@@ -10,7 +10,13 @@ export interface GmailConfig {
   /** `redirectUri.origin`, the canonical app origin. */
   appOrigin: string;
   sessionSecret: string;
+  /** Empty when `allowAny` is true. */
   allowlist: string[];
+  /**
+   * True only when GMAIL_ALLOWED_ACCOUNTS is unset and GMAIL_ALLOW_ANY_ACCOUNT=1:
+   * any verified Google account the OAuth client permits may connect.
+   */
+  allowAny?: boolean;
 }
 
 export type GmailConfigError = {
@@ -29,6 +35,11 @@ function parseAllowlist(raw: string | undefined): string[] {
     .split(",")
     .map((entry) => entry.trim().toLowerCase())
     .filter((entry) => entry.length > 0);
+}
+
+/** Opt-in flag: exactly "1" (whitespace trimmed). */
+function allowAnyAccount(env: Env): boolean {
+  return env.GMAIL_ALLOW_ANY_ACCOUNT?.trim() === "1";
 }
 
 function nonEmpty(value: string | undefined): string | undefined {
@@ -72,7 +83,7 @@ export function configMissingNames(env: Env = process.env): string[] {
   if (!readClientSecret(env)) missing.push("GOOGLE_CLIENT_SECRET");
   if (!readRedirectUri(env)) missing.push("GOOGLE_REDIRECT_URI");
   if (!readSessionSecret(env)) missing.push("GMAIL_SESSION_SECRET");
-  if (parseAllowlist(env.GMAIL_ALLOWED_ACCOUNTS).length === 0) {
+  if (parseAllowlist(env.GMAIL_ALLOWED_ACCOUNTS).length === 0 && !allowAnyAccount(env)) {
     missing.push("GMAIL_ALLOWED_ACCOUNTS");
   }
   return missing;
@@ -89,8 +100,10 @@ export function loadGmailConfig(
     return { error: "server_misconfigured" };
   }
 
+  // A configured allowlist always wins over GMAIL_ALLOW_ANY_ACCOUNT.
   const allowlist = parseAllowlist(env.GMAIL_ALLOWED_ACCOUNTS);
-  if (allowlist.length === 0) return { error: "allowlist_unconfigured" };
+  const allowAny = allowlist.length === 0 && allowAnyAccount(env);
+  if (allowlist.length === 0 && !allowAny) return { error: "allowlist_unconfigured" };
 
   return {
     clientId,
@@ -99,6 +112,7 @@ export function loadGmailConfig(
     appOrigin: redirectUri.origin,
     sessionSecret,
     allowlist,
+    ...(allowAny ? { allowAny: true } : {}),
   };
 }
 

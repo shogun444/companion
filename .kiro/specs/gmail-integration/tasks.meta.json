@@ -249,6 +249,11 @@
         "executionId": "ff65b1d4-c338-4006-a2ee-ef9793a9af3e",
         "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
         "timestamp": 1797488426378
+      },
+      {
+        "executionId": "3fe29564-2e26-4b02-9623-770effc2d522",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797566575795
       }
     ],
     "4.1 Implement `src/lib/gmail/mime.ts` (`decodeBase64Url`, `extractBody`, `htmlToText`) and `src/lib/gmail/addresses.ts`": [
@@ -256,6 +261,16 @@
         "executionId": "ff65b1d4-c338-4006-a2ee-ef9793a9af3e",
         "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
         "timestamp": 1797487464132
+      },
+      {
+        "executionId": "3fe29564-2e26-4b02-9623-770effc2d522",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797566598607
+      },
+      {
+        "executionId": "3fe29564-2e26-4b02-9623-770effc2d522",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797566782824
       }
     ],
     "4.2 Implement `src/lib/gmail/gmail-api.ts` with `listThreads`, `getThread`, `toThreadSummary`, `toThreadDetail`, and `isValidThreadId`": [
@@ -263,6 +278,16 @@
         "executionId": "ff65b1d4-c338-4006-a2ee-ef9793a9af3e",
         "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
         "timestamp": 1797487464193
+      },
+      {
+        "executionId": "3fe29564-2e26-4b02-9623-770effc2d522",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797566937838
+      },
+      {
+        "executionId": "3fe29564-2e26-4b02-9623-770effc2d522",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797567077165
       }
     ],
     "4.3 Implement `GET /api/gmail/threads` and `GET /api/gmail/threads/[threadId]`": [
@@ -270,6 +295,16 @@
         "executionId": "ff65b1d4-c338-4006-a2ee-ef9793a9af3e",
         "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
         "timestamp": 1797487464281
+      },
+      {
+        "executionId": "3fe29564-2e26-4b02-9623-770effc2d522",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797567103751
+      },
+      {
+        "executionId": "3fe29564-2e26-4b02-9623-770effc2d522",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797567431444
       }
     ],
     "4.4 Write decoding and route tests in `tests/gmail/gmail-data.test.ts`": [
@@ -277,6 +312,16 @@
         "executionId": "ff65b1d4-c338-4006-a2ee-ef9793a9af3e",
         "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
         "timestamp": 1797487464345
+      },
+      {
+        "executionId": "3fe29564-2e26-4b02-9623-770effc2d522",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797567450411
+      },
+      {
+        "executionId": "3fe29564-2e26-4b02-9623-770effc2d522",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797567571823
       }
     ],
     "4.5 Extend `InboxItem` with `source` and `gmail` metadata, label fixtures as demo, and exclude `source === \"gmail\"` from `localStorage` persistence": [
@@ -284,6 +329,16 @@
         "executionId": "ff65b1d4-c338-4006-a2ee-ef9793a9af3e",
         "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
         "timestamp": 1797487464405
+      },
+      {
+        "executionId": "3fe29564-2e26-4b02-9623-770effc2d522",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797566819968
+      },
+      {
+        "executionId": "3fe29564-2e26-4b02-9623-770effc2d522",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797566915044
       }
     ],
     "4.6 Implement `src/hooks/use-gmail.ts` and show Gmail_Items in the existing sidebar list": [
@@ -291,6 +346,16 @@
         "executionId": "ff65b1d4-c338-4006-a2ee-ef9793a9af3e",
         "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
         "timestamp": 1797487464466
+      },
+      {
+        "executionId": "3fe29564-2e26-4b02-9623-770effc2d522",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797567122680
+      },
+      {
+        "executionId": "3fe29564-2e26-4b02-9623-770effc2d522",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797567431615
       }
     ],
     "5. Checkpoint — Phase 3": [
@@ -298,6 +363,16 @@
         "executionId": "ff65b1d4-c338-4006-a2ee-ef9793a9af3e",
         "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
         "timestamp": 1797487464531
+      },
+      {
+        "executionId": "3fe29564-2e26-4b02-9623-770effc2d522",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797567586586
+      },
+      {
+        "executionId": "fbb4b59b-42d4-4454-bca3-782383ed6fdc",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797568827176
       }
     ],
     "6.1 Implement `src/lib/gmail/draft-builder.ts` (`buildReplyContext`, `buildThreadProgram`, `toOpenUIString`)": [
@@ -340,6 +415,21 @@
         "executionId": "ff65b1d4-c338-4006-a2ee-ef9793a9af3e",
         "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
         "timestamp": 1797487464916
+      },
+      {
+        "executionId": "fbb4b59b-42d4-4454-bca3-782383ed6fdc",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797568993603
+      },
+      {
+        "executionId": "fbb4b59b-42d4-4454-bca3-782383ed6fdc",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797569890368
+      },
+      {
+        "executionId": "c42de49b-6dfb-4b50-9b50-af8eeaf8965f",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797571106334
       }
     ],
     "8.1 Run `npm run typecheck`, `npm run build`, and `npm test`": [
@@ -347,6 +437,16 @@
         "executionId": "ff65b1d4-c338-4006-a2ee-ef9793a9af3e",
         "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
         "timestamp": 1797487465003
+      },
+      {
+        "executionId": "fbb4b59b-42d4-4454-bca3-782383ed6fdc",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797568993671
+      },
+      {
+        "executionId": "64d808cb-475c-4535-b8aa-6d622526a376",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797582392463
       }
     ],
     "8.2 Run the secret-protection checks": [
@@ -354,6 +454,16 @@
         "executionId": "ff65b1d4-c338-4006-a2ee-ef9793a9af3e",
         "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
         "timestamp": 1797487465062
+      },
+      {
+        "executionId": "fbb4b59b-42d4-4454-bca3-782383ed6fdc",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797568993715
+      },
+      {
+        "executionId": "64d808cb-475c-4535-b8aa-6d622526a376",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797582392819
       }
     ],
     "8.3 Add the manual verification checklist to `README.md` and walk the user through it": [
@@ -361,6 +471,16 @@
         "executionId": "ff65b1d4-c338-4006-a2ee-ef9793a9af3e",
         "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
         "timestamp": 1797487465124
+      },
+      {
+        "executionId": "fbb4b59b-42d4-4454-bca3-782383ed6fdc",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797568993761
+      },
+      {
+        "executionId": "9b1d6578-3fe5-409f-83c2-85dfeba39be8",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797601139225
       }
     ],
     "1. Phase 1 — Connectors navigation and page": [
@@ -375,6 +495,943 @@
         "executionId": "ff65b1d4-c338-4006-a2ee-ef9793a9af3e",
         "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
         "timestamp": 1797488408390
+      }
+    ],
+    "4. Phase 3 — Real Gmail data": [
+      {
+        "executionId": "3fe29564-2e26-4b02-9623-770effc2d522",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797567571870
+      }
+    ],
+    "6.1 Remove Gmail threads from the sidebar and add guards": [
+      {
+        "executionId": "fbb4b59b-42d4-4454-bca3-782383ed6fdc",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797568993098
+      },
+      {
+        "executionId": "fbb4b59b-42d4-4454-bca3-782383ed6fdc",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797569020248
+      },
+      {
+        "executionId": "fbb4b59b-42d4-4454-bca3-782383ed6fdc",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797569230136
+      }
+    ],
+    "6.2 Add `limit` to the threads list route and `fetchLatest(n)` to `useGmail`": [
+      {
+        "executionId": "fbb4b59b-42d4-4454-bca3-782383ed6fdc",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797568993149
+      },
+      {
+        "executionId": "fbb4b59b-42d4-4454-bca3-782383ed6fdc",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797569031271
+      },
+      {
+        "executionId": "fbb4b59b-42d4-4454-bca3-782383ed6fdc",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797569231139
+      }
+    ],
+    "6.3 Implement `src/lib/gmail/draft-builder.ts` with tests": [
+      {
+        "executionId": "fbb4b59b-42d4-4454-bca3-782383ed6fdc",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797568993200
+      },
+      {
+        "executionId": "fbb4b59b-42d4-4454-bca3-782383ed6fdc",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797569046027
+      },
+      {
+        "executionId": "fbb4b59b-42d4-4454-bca3-782383ed6fdc",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797569232180
+      }
+    ],
+    "6.4 Implement `src/lib/gmail/summary-context.ts` with tests": [
+      {
+        "executionId": "fbb4b59b-42d4-4454-bca3-782383ed6fdc",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797568993263
+      },
+      {
+        "executionId": "fbb4b59b-42d4-4454-bca3-782383ed6fdc",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797569060042
+      },
+      {
+        "executionId": "fbb4b59b-42d4-4454-bca3-782383ed6fdc",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797569233139
+      }
+    ],
+    "6.5 Add the Check Gmail entry to `InlineComposer`": [
+      {
+        "executionId": "fbb4b59b-42d4-4454-bca3-782383ed6fdc",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797568993310
+      },
+      {
+        "executionId": "fbb4b59b-42d4-4454-bca3-782383ed6fdc",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797569068735
+      },
+      {
+        "executionId": "fbb4b59b-42d4-4454-bca3-782383ed6fdc",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797569233555
+      }
+    ],
+    "6.6 Implement `src/components/gmail-share-dialog.tsx`": [
+      {
+        "executionId": "fbb4b59b-42d4-4454-bca3-782383ed6fdc",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797568993367
+      },
+      {
+        "executionId": "fbb4b59b-42d4-4454-bca3-782383ed6fdc",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797569252700
+      },
+      {
+        "executionId": "fbb4b59b-42d4-4454-bca3-782383ed6fdc",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797569345572
+      }
+    ],
+    "6.7 Disable sending and fix copy": [
+      {
+        "executionId": "fbb4b59b-42d4-4454-bca3-782383ed6fdc",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797568993447
+      },
+      {
+        "executionId": "fbb4b59b-42d4-4454-bca3-782383ed6fdc",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797569262006
+      },
+      {
+        "executionId": "fbb4b59b-42d4-4454-bca3-782383ed6fdc",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797569345979
+      }
+    ],
+    "6.8 Wire the Check Gmail flow in `cloud-chat.tsx`": [
+      {
+        "executionId": "fbb4b59b-42d4-4454-bca3-782383ed6fdc",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797568993508
+      },
+      {
+        "executionId": "fbb4b59b-42d4-4454-bca3-782383ed6fdc",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797569369137
+      },
+      {
+        "executionId": "fbb4b59b-42d4-4454-bca3-782383ed6fdc",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797569566215
+      }
+    ],
+    "6.9 Implement the sources popover and right-side email drawer": [
+      {
+        "executionId": "fbb4b59b-42d4-4454-bca3-782383ed6fdc",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797568993553
+      },
+      {
+        "executionId": "fbb4b59b-42d4-4454-bca3-782383ed6fdc",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797569589024
+      },
+      {
+        "executionId": "fbb4b59b-42d4-4454-bca3-782383ed6fdc",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797569872631
+      }
+    ],
+    "6. Phase 4 — Contextual Gmail in conversations": [
+      {
+        "executionId": "fbb4b59b-42d4-4454-bca3-782383ed6fdc",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797569872749
+      }
+    ],
+    "9.1 Sidebar and composer cleanup": [
+      {
+        "executionId": "c42de49b-6dfb-4b50-9b50-af8eeaf8965f",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797571107102
+      },
+      {
+        "executionId": "c42de49b-6dfb-4b50-9b50-af8eeaf8965f",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797571133884
+      },
+      {
+        "executionId": "c42de49b-6dfb-4b50-9b50-af8eeaf8965f",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797571476376
+      }
+    ],
+    "9.2 Implement assistant name logic, storage hook, and tests": [
+      {
+        "executionId": "c42de49b-6dfb-4b50-9b50-af8eeaf8965f",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797571107150
+      },
+      {
+        "executionId": "c42de49b-6dfb-4b50-9b50-af8eeaf8965f",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797571151859
+      },
+      {
+        "executionId": "c42de49b-6dfb-4b50-9b50-af8eeaf8965f",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797571477625
+      }
+    ],
+    "9.3 Implement Gmail message routes and API functions with tests": [
+      {
+        "executionId": "c42de49b-6dfb-4b50-9b50-af8eeaf8965f",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797571107207
+      },
+      {
+        "executionId": "c42de49b-6dfb-4b50-9b50-af8eeaf8965f",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797571171641
+      },
+      {
+        "executionId": "c42de49b-6dfb-4b50-9b50-af8eeaf8965f",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797571477877
+      }
+    ],
+    "9.4 Implement digest state and Gmail intent detection with tests": [
+      {
+        "executionId": "c42de49b-6dfb-4b50-9b50-af8eeaf8965f",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797571107265
+      },
+      {
+        "executionId": "c42de49b-6dfb-4b50-9b50-af8eeaf8965f",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797571185705
+      },
+      {
+        "executionId": "c42de49b-6dfb-4b50-9b50-af8eeaf8965f",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797571479369
+      }
+    ],
+    "9.5 Implement safe email blocks with tests": [
+      {
+        "executionId": "c42de49b-6dfb-4b50-9b50-af8eeaf8965f",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797571107311
+      },
+      {
+        "executionId": "c42de49b-6dfb-4b50-9b50-af8eeaf8965f",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797571212305
+      },
+      {
+        "executionId": "c42de49b-6dfb-4b50-9b50-af8eeaf8965f",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797571479541
+      }
+    ],
+    "9.6 Wire the Personal Assistant conversation in `cloud-chat.tsx`": [
+      {
+        "executionId": "c42de49b-6dfb-4b50-9b50-af8eeaf8965f",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797571107354
+      },
+      {
+        "executionId": "c42de49b-6dfb-4b50-9b50-af8eeaf8965f",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797571508579
+      },
+      {
+        "executionId": "c42de49b-6dfb-4b50-9b50-af8eeaf8965f",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797571893644
+      }
+    ],
+    "9.7 Digest prompt builder and `useGmail().checkDigest`": [
+      {
+        "executionId": "c42de49b-6dfb-4b50-9b50-af8eeaf8965f",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797571107402
+      },
+      {
+        "executionId": "c42de49b-6dfb-4b50-9b50-af8eeaf8965f",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797571535394
+      },
+      {
+        "executionId": "c42de49b-6dfb-4b50-9b50-af8eeaf8965f",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797571894781
+      }
+    ],
+    "9.8 Add the email view to the message detail route": [
+      {
+        "executionId": "c42de49b-6dfb-4b50-9b50-af8eeaf8965f",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797571107466
+      },
+      {
+        "executionId": "c42de49b-6dfb-4b50-9b50-af8eeaf8965f",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797571544024
+      },
+      {
+        "executionId": "c42de49b-6dfb-4b50-9b50-af8eeaf8965f",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797571895045
+      }
+    ],
+    "9.9 Wire natural-language Gmail digests in `cloud-chat.tsx`": [
+      {
+        "executionId": "c42de49b-6dfb-4b50-9b50-af8eeaf8965f",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797571107515
+      },
+      {
+        "executionId": "c42de49b-6dfb-4b50-9b50-af8eeaf8965f",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797571924121
+      },
+      {
+        "executionId": "c42de49b-6dfb-4b50-9b50-af8eeaf8965f",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797571932432
+      },
+      {
+        "executionId": "c42de49b-6dfb-4b50-9b50-af8eeaf8965f",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797572189363
+      }
+    ],
+    "9.10 Rebuild the email drawer with the safe viewer": [
+      {
+        "executionId": "c42de49b-6dfb-4b50-9b50-af8eeaf8965f",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797571107558
+      },
+      {
+        "executionId": "c42de49b-6dfb-4b50-9b50-af8eeaf8965f",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797572223585
+      },
+      {
+        "executionId": "c42de49b-6dfb-4b50-9b50-af8eeaf8965f",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797572520998
+      }
+    ],
+    "10. Checkpoint — P0 regression": [
+      {
+        "executionId": "c42de49b-6dfb-4b50-9b50-af8eeaf8965f",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797571107602
+      },
+      {
+        "executionId": "c42de49b-6dfb-4b50-9b50-af8eeaf8965f",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797572538328
+      },
+      {
+        "executionId": "1c4dc9f5-f265-4b82-8abd-80bcf575c7a0",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797573249499
+      }
+    ],
+    "9. P0 — Personal Assistant, natural-language Gmail digests, safe email viewer": [
+      {
+        "executionId": "c42de49b-6dfb-4b50-9b50-af8eeaf8965f",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797572521083
+      }
+    ],
+    "11.1 Anti-fabrication rules and status cleanup": [
+      {
+        "executionId": "1c4dc9f5-f265-4b82-8abd-80bcf575c7a0",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797573249650
+      },
+      {
+        "executionId": "1c4dc9f5-f265-4b82-8abd-80bcf575c7a0",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797573278667
+      },
+      {
+        "executionId": "1c4dc9f5-f265-4b82-8abd-80bcf575c7a0",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797574029902
+      }
+    ],
+    "11.2 Gmail search query support with tests": [
+      {
+        "executionId": "1c4dc9f5-f265-4b82-8abd-80bcf575c7a0",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797573250391
+      },
+      {
+        "executionId": "1c4dc9f5-f265-4b82-8abd-80bcf575c7a0",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797573294106
+      },
+      {
+        "executionId": "1c4dc9f5-f265-4b82-8abd-80bcf575c7a0",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797574030907
+      }
+    ],
+    "11.3 Job-alert structured extraction with tests": [
+      {
+        "executionId": "1c4dc9f5-f265-4b82-8abd-80bcf575c7a0",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797573250888
+      },
+      {
+        "executionId": "1c4dc9f5-f265-4b82-8abd-80bcf575c7a0",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797573307596
+      },
+      {
+        "executionId": "1c4dc9f5-f265-4b82-8abd-80bcf575c7a0",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797574031779
+      }
+    ],
+    "11.4 Shared presentation primitives": [
+      {
+        "executionId": "1c4dc9f5-f265-4b82-8abd-80bcf575c7a0",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797573251348
+      },
+      {
+        "executionId": "1c4dc9f5-f265-4b82-8abd-80bcf575c7a0",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797573327432
+      },
+      {
+        "executionId": "1c4dc9f5-f265-4b82-8abd-80bcf575c7a0",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797574032890
+      }
+    ],
+    "11.5 Gmail search results UI and model-facing `GmailSearch`": [
+      {
+        "executionId": "1c4dc9f5-f265-4b82-8abd-80bcf575c7a0",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797573251788
+      },
+      {
+        "executionId": "1c4dc9f5-f265-4b82-8abd-80bcf575c7a0",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797574065106
+      },
+      {
+        "executionId": "1c4dc9f5-f265-4b82-8abd-80bcf575c7a0",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797574550474
+      }
+    ],
+    "12.1 GitHub GraphQL client, queries, mappers, themes, bounty evidence with tests": [
+      {
+        "executionId": "1c4dc9f5-f265-4b82-8abd-80bcf575c7a0",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797573252251
+      },
+      {
+        "executionId": "1c4dc9f5-f265-4b82-8abd-80bcf575c7a0",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797573358372
+      },
+      {
+        "executionId": "1c4dc9f5-f265-4b82-8abd-80bcf575c7a0",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797574033116
+      }
+    ],
+    "12.2 GitHub routes with tests": [
+      {
+        "executionId": "1c4dc9f5-f265-4b82-8abd-80bcf575c7a0",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797573252730
+      },
+      {
+        "executionId": "1c4dc9f5-f265-4b82-8abd-80bcf575c7a0",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797574078942
+      },
+      {
+        "executionId": "1c4dc9f5-f265-4b82-8abd-80bcf575c7a0",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797574551353
+      }
+    ],
+    "12.3 GitHub components, PR drawer, library registration, connectors card": [
+      {
+        "executionId": "1c4dc9f5-f265-4b82-8abd-80bcf575c7a0",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797573253214
+      },
+      {
+        "executionId": "1c4dc9f5-f265-4b82-8abd-80bcf575c7a0",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797574583502
+      },
+      {
+        "executionId": "1c4dc9f5-f265-4b82-8abd-80bcf575c7a0",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797574583714
+      },
+      {
+        "executionId": "64d808cb-475c-4535-b8aa-6d622526a376",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797578335113
+      },
+      {
+        "executionId": "64d808cb-475c-4535-b8aa-6d622526a376",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797578335182
+      },
+      {
+        "executionId": "64d808cb-475c-4535-b8aa-6d622526a376",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797578392345
+      }
+    ],
+    "13.1 PDF parsing route with `unpdf` and CSV parsing with tests": [
+      {
+        "executionId": "1c4dc9f5-f265-4b82-8abd-80bcf575c7a0",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797573253301
+      },
+      {
+        "executionId": "1c4dc9f5-f265-4b82-8abd-80bcf575c7a0",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797574093855
+      },
+      {
+        "executionId": "1c4dc9f5-f265-4b82-8abd-80bcf575c7a0",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797574552108
+      }
+    ],
+    "13.2 Document store and deterministic analysis with tests": [
+      {
+        "executionId": "1c4dc9f5-f265-4b82-8abd-80bcf575c7a0",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797573253741
+      },
+      {
+        "executionId": "1c4dc9f5-f265-4b82-8abd-80bcf575c7a0",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797574113450
+      },
+      {
+        "executionId": "1c4dc9f5-f265-4b82-8abd-80bcf575c7a0",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797574553069
+      }
+    ],
+    "13.3 Data components, library registration, upload wiring, context with citations": [
+      {
+        "executionId": "1c4dc9f5-f265-4b82-8abd-80bcf575c7a0",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797573253857
+      },
+      {
+        "executionId": "1c4dc9f5-f265-4b82-8abd-80bcf575c7a0",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797575243926
+      },
+      {
+        "executionId": "1c4dc9f5-f265-4b82-8abd-80bcf575c7a0",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797575808271
+      }
+    ],
+    "14.1 Incremental Calendar authorization with tests": [
+      {
+        "executionId": "1c4dc9f5-f265-4b82-8abd-80bcf575c7a0",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797573254242
+      },
+      {
+        "executionId": "1c4dc9f5-f265-4b82-8abd-80bcf575c7a0",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797574130195
+      },
+      {
+        "executionId": "1c4dc9f5-f265-4b82-8abd-80bcf575c7a0",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797574553212
+      }
+    ],
+    "14.2 Calendar plan, conflicts, recurrence, idempotent API client and routes with tests": [
+      {
+        "executionId": "1c4dc9f5-f265-4b82-8abd-80bcf575c7a0",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797573254716
+      },
+      {
+        "executionId": "1c4dc9f5-f265-4b82-8abd-80bcf575c7a0",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797575269279
+      },
+      {
+        "executionId": "1c4dc9f5-f265-4b82-8abd-80bcf575c7a0",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797575808968
+      }
+    ],
+    "14.3 CalendarPlan component, library registration, connectors card": [
+      {
+        "executionId": "1c4dc9f5-f265-4b82-8abd-80bcf575c7a0",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797573254793
+      },
+      {
+        "executionId": "1c4dc9f5-f265-4b82-8abd-80bcf575c7a0",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797575833787
+      },
+      {
+        "executionId": "1c4dc9f5-f265-4b82-8abd-80bcf575c7a0",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797576242722
+      }
+    ],
+    "15. Final regression checkpoint": [
+      {
+        "executionId": "1c4dc9f5-f265-4b82-8abd-80bcf575c7a0",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797573255240
+      },
+      {
+        "executionId": "1c4dc9f5-f265-4b82-8abd-80bcf575c7a0",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797576256588
+      },
+      {
+        "executionId": "1c4dc9f5-f265-4b82-8abd-80bcf575c7a0",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797576649420
+      }
+    ],
+    "11. Grounded Gmail and shared primitives": [
+      {
+        "executionId": "1c4dc9f5-f265-4b82-8abd-80bcf575c7a0",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797574550591
+      }
+    ],
+    "12. GitHub connector": [
+      {
+        "executionId": "1c4dc9f5-f265-4b82-8abd-80bcf575c7a0",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797574583609
+      }
+    ],
+    "13. Documents": [
+      {
+        "executionId": "1c4dc9f5-f265-4b82-8abd-80bcf575c7a0",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797575808357
+      }
+    ],
+    "14. Google Calendar": [
+      {
+        "executionId": "1c4dc9f5-f265-4b82-8abd-80bcf575c7a0",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797576242791
+      }
+    ],
+    "16.1 Component policy, tone rules, request-aware lead-ins": [
+      {
+        "executionId": "64d808cb-475c-4535-b8aa-6d622526a376",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797578378035
+      },
+      {
+        "executionId": "64d808cb-475c-4535-b8aa-6d622526a376",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797578419777
+      },
+      {
+        "executionId": "64d808cb-475c-4535-b8aa-6d622526a376",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797579801995
+      }
+    ],
+    "16.2 Snippet invisible-character cleaner": [
+      {
+        "executionId": "64d808cb-475c-4535-b8aa-6d622526a376",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797578378092
+      },
+      {
+        "executionId": "64d808cb-475c-4535-b8aa-6d622526a376",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797578430999
+      },
+      {
+        "executionId": "64d808cb-475c-4535-b8aa-6d622526a376",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797579802589
+      }
+    ],
+    "16.3 App session, connector ownership, logout, optional allowlist": [
+      {
+        "executionId": "64d808cb-475c-4535-b8aa-6d622526a376",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797578378144
+      },
+      {
+        "executionId": "64d808cb-475c-4535-b8aa-6d622526a376",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797578446014
+      },
+      {
+        "executionId": "64d808cb-475c-4535-b8aa-6d622526a376",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797579803486
+      }
+    ],
+    "16.4 GitHub App user authorization": [
+      {
+        "executionId": "64d808cb-475c-4535-b8aa-6d622526a376",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797578378197
+      },
+      {
+        "executionId": "64d808cb-475c-4535-b8aa-6d622526a376",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797579829964
+      },
+      {
+        "executionId": "64d808cb-475c-4535-b8aa-6d622526a376",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797580807810
+      }
+    ],
+    "16.5 Calendar recurrence and suggested times": [
+      {
+        "executionId": "64d808cb-475c-4535-b8aa-6d622526a376",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797578378254
+      },
+      {
+        "executionId": "64d808cb-475c-4535-b8aa-6d622526a376",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797578460546
+      },
+      {
+        "executionId": "64d808cb-475c-4535-b8aa-6d622526a376",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797579804499
+      }
+    ],
+    "16.6 Compact CalendarPlan refactor": [
+      {
+        "executionId": "64d808cb-475c-4535-b8aa-6d622526a376",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797578378346
+      },
+      {
+        "executionId": "64d808cb-475c-4535-b8aa-6d622526a376",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797579845916
+      },
+      {
+        "executionId": "64d808cb-475c-4535-b8aa-6d622526a376",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797580808334
+      }
+    ],
+    "16.7 Gmail send authorization and send route": [
+      {
+        "executionId": "64d808cb-475c-4535-b8aa-6d622526a376",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797578378400
+      },
+      {
+        "executionId": "64d808cb-475c-4535-b8aa-6d622526a376",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797579861699
+      },
+      {
+        "executionId": "64d808cb-475c-4535-b8aa-6d622526a376",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797580809818
+      }
+    ],
+    "16.8 Draft-reply generation route": [
+      {
+        "executionId": "64d808cb-475c-4535-b8aa-6d622526a376",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797578378453
+      },
+      {
+        "executionId": "64d808cb-475c-4535-b8aa-6d622526a376",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797579875711
+      },
+      {
+        "executionId": "64d808cb-475c-4535-b8aa-6d622526a376",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797580810352
+      }
+    ],
+    "16.9 Results export email builder": [
+      {
+        "executionId": "64d808cb-475c-4535-b8aa-6d622526a376",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797578378508
+      },
+      {
+        "executionId": "64d808cb-475c-4535-b8aa-6d622526a376",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797578470492
+      },
+      {
+        "executionId": "64d808cb-475c-4535-b8aa-6d622526a376",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797579805087
+      }
+    ],
+    "16.10 Draft, single active draft, send, and export client wiring": [
+      {
+        "executionId": "64d808cb-475c-4535-b8aa-6d622526a376",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797578378561
+      },
+      {
+        "executionId": "64d808cb-475c-4535-b8aa-6d622526a376",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797580853279
+      },
+      {
+        "executionId": "64d808cb-475c-4535-b8aa-6d622526a376",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797581839970
+      }
+    ],
+    "16.11 Microinteractions": [
+      {
+        "executionId": "64d808cb-475c-4535-b8aa-6d622526a376",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797578378612
+      },
+      {
+        "executionId": "64d808cb-475c-4535-b8aa-6d622526a376",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797579884704
+      },
+      {
+        "executionId": "64d808cb-475c-4535-b8aa-6d622526a376",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797580810911
+      }
+    ],
+    "17. Refinement regression checkpoint": [
+      {
+        "executionId": "64d808cb-475c-4535-b8aa-6d622526a376",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797578378671
+      },
+      {
+        "executionId": "64d808cb-475c-4535-b8aa-6d622526a376",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797581851205
+      },
+      {
+        "executionId": "64d808cb-475c-4535-b8aa-6d622526a376",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797582382040
+      }
+    ],
+    "16. Intelligent UI refinement": [
+      {
+        "executionId": "64d808cb-475c-4535-b8aa-6d622526a376",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797581840031
+      }
+    ],
+    "18.1 Authoritative active draft, recipients, send-it routing, send reasons": [
+      {
+        "executionId": "9b1d6578-3fe5-409f-83c2-85dfeba39be8",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797601194923
+      },
+      {
+        "executionId": "9b1d6578-3fe5-409f-83c2-85dfeba39be8",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797602549007
+      }
+    ],
+    "18.2 GitHub scoped filters, public lookup, review-theme accuracy, scoped UI": [
+      {
+        "executionId": "9b1d6578-3fe5-409f-83c2-85dfeba39be8",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797601214787
+      },
+      {
+        "executionId": "9b1d6578-3fe5-409f-83c2-85dfeba39be8",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797602549990
+      }
+    ],
+    "18.3 Durable document store and single recovery state": [
+      {
+        "executionId": "9b1d6578-3fe5-409f-83c2-85dfeba39be8",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797601230579
+      },
+      {
+        "executionId": "9b1d6578-3fe5-409f-83c2-85dfeba39be8",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797602551005
+      }
+    ],
+    "18.4 Conversation context and stale-result guards": [
+      {
+        "executionId": "9b1d6578-3fe5-409f-83c2-85dfeba39be8",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797602567074
+      },
+      {
+        "executionId": "9b1d6578-3fe5-409f-83c2-85dfeba39be8",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797603579850
+      }
+    ],
+    "18. Reliability and UX stabilization": [
+      {
+        "executionId": "9b1d6578-3fe5-409f-83c2-85dfeba39be8",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797603579909
+      }
+    ],
+    "19. Stabilization regression checkpoint": [
+      {
+        "executionId": "9b1d6578-3fe5-409f-83c2-85dfeba39be8",
+        "chatSessionId": "sess_3e1244f1-e7f4-4579-ac13-4dd215a9271b",
+        "timestamp": 1797603591307
       }
     ]
   }

@@ -207,3 +207,125 @@ Constraints that apply to every requirement:
 6. WHEN the final verification runs, THE Smart_Inbox SHALL demonstrate that a second browser profile without the Session_Cookie sees the `disconnected` state and receives HTTP 401 from thread endpoints.
 7. WHEN the final verification runs, THE Smart_Inbox SHALL demonstrate that no token or secret value appears in client bundles, API response bodies, or server logs.
 8. WHEN the final verification runs, THE Smart_Inbox SHALL demonstrate that existing OpenUI chat streaming in `/api/chat` still renders a response.
+
+### Requirement 13: Phase 4 revision — contextual Gmail in conversations
+
+**User Story:** As a demo presenter, I want Gmail to appear as a contextual tool inside OpenUI conversations, so that the app does not feel like a second inbox.
+
+This requirement supersedes Requirements 8.1 and 9.1 (live threads in the sidebar) and Requirement 11.3's dialog wording.
+
+#### Acceptance Criteria
+
+1. THE Sidebar SHALL list only normal chats, Gallery, and Connectors, and SHALL NOT list Gmail_Items.
+2. THE chat composer SHALL offer a Gmail-branded "Check Gmail" action described as "Summarize your 5 latest emails".
+3. WHEN the user activates "Check Gmail" while the Connection_State is not `connected`, THE Smart_Inbox SHALL show a message linking to `/connectors` and SHALL NOT call the AI_Service.
+4. WHEN the user activates "Check Gmail" while connected, THE Smart_Inbox SHALL fetch the 5 latest INBOX threads with full bodies through the existing authenticated Gmail routes.
+5. BEFORE any email content is sent to the AI_Service, THE Smart_Inbox SHALL show a confirmation dialog listing the sender and subject of each email to be shared and stating that the content is sent to the selected model through OpenUI Gateway and saved in the OpenUI Cloud thread history.
+6. IF the user declines, THEN THE Smart_Inbox SHALL send nothing to the AI_Service.
+7. WHEN the user confirms, THE Smart_Inbox SHALL generate the summary through the existing `/api/chat` pipeline as ONE assistant turn that renders a Gmail-branded card with up to 5 summaries, each with sender and subject, priority indicators only when the email content states urgency or a deadline, and no links or images.
+8. THE Smart_Inbox SHALL send email bodies only in the outbound model context and SHALL NOT store email bodies in the visible user turn or in `localStorage`.
+9. BELOW the summary turn, THE Smart_Inbox SHALL show "Received N emails" that opens, on hover, click, focus with Enter or Space, and touch, a popover listing each source email's sender, subject, and received time.
+10. WHEN the user activates a popover row, THE Smart_Inbox SHALL open a right-side drawer that fetches and shows the real Gmail thread (subject, sender, recipients, received time, plain-text body), an "Open in Gmail" link when the thread ID is valid, and a Close control, without calling the AI_Service.
+11. THE drawer SHALL offer "Draft reply", which inserts the existing Composer_Card populated by the Draft_Builder into the current chat without calling the AI_Service.
+12. THE Smart_Inbox SHALL exclude locally built Gmail turns (Draft_Builder output) from the context of later AI requests.
+13. THE Smart_Inbox SHALL never show an archive success toast for live Gmail data.
+
+### Requirement 14: P0 — Personal Assistant, natural-language Gmail digests, safe email viewer
+
+**User Story:** As a demo presenter, I want a named personal assistant that checks Gmail on request in batches and shows original emails cleanly, so that Gmail feels like a contextual tool inside conversations.
+
+This requirement supersedes Requirement 13.2 (composer Check Gmail action) and Requirement 1.1's Gallery placement.
+
+#### Acceptance Criteria
+
+1. THE Sidebar SHALL show Home, Search chats, Threads, a Personal Assistant entry in the former Gallery position, and Connectors, and SHALL NOT show Gallery; the `/gallery` route SHALL remain available.
+2. THE chat composer SHALL NOT show a Check Gmail chip or `@` menu row.
+3. WHEN the Personal Assistant entry is activated, THE Smart_Inbox SHALL open (or create once) a dedicated assistant conversation.
+4. WHEN the assistant conversation opens with no saved assistant name and no turns, THE Smart_Inbox SHALL show one local greeting asking what to call the assistant, without calling the AI_Service.
+5. WHEN the user replies to the greeting with a name, or writes "rename yourself to X", "call yourself X", or "change your name to X" in any chat, THE Smart_Inbox SHALL save the sanitized name, confirm it in a local assistant reply, and SHALL NOT call the AI_Service for that message.
+6. WHEN the user writes "reset your name", THE Smart_Inbox SHALL clear the saved name and confirm it.
+7. THE assistant name SHALL be set only from user-typed messages, persisted in browser storage, reloaded on refresh and in new chats, and shown in the assistant entry and assistant message headers.
+8. WHILE a name is saved, THE Smart_Inbox SHALL send the model an identity line naming the assistant, stating that only the user can change the name, and stating that the assistant cannot monitor email or calendar in the background.
+9. WHEN the user sends a natural-language Gmail request (for example "Check my Gmail", "Summarize unread mail", or "What needs my attention?") while connected, THE Smart_Inbox SHALL run the Gmail digest flow instead of a plain chat request; drafting, replying, or sending requests SHALL NOT trigger it.
+10. WHEN the user sends a Gmail request while not connected, THE Smart_Inbox SHALL show a message pointing to Connectors and SHALL NOT send the request to the AI_Service, except that "What needs my attention?" falls through to normal chat.
+11. THE digest flow SHALL count messages (not threads), use batches of 5, and label what was counted ("5 latest inbox messages", "5 new messages since your last check", "5 unread messages").
+12. THE Smart_Inbox SHALL keep per-account, per-browser digest state (Gmail history ID, seen message IDs, pending message IDs) and SHALL find new messages with the Gmail History API, falling back to the latest messages with a visible note when the history ID has expired.
+13. THE Smart_Inbox SHALL NOT summarize a message already summarized in a previous batch, SHALL NOT silently drop new messages, and SHALL keep unsummarized new messages pending for the next batch.
+14. THE digest state SHALL change only after the user confirms sharing; declining SHALL leave it unchanged.
+15. WHEN more messages remain, THE digest SHALL offer a continuation control ("Next 5 · N remaining" or "Load 5 older") that runs the same consent-gated flow.
+16. WHEN no new messages exist, THE Smart_Inbox SHALL say so in a local reply without calling the AI_Service.
+17. THE digest SHALL highlight at most one most-important message, with a reason grounded in the email text (security alert, explicit deadline, direct request), and SHALL NOT mark promotional or bulk mail as needing a reply unless it is a security notice.
+18. THE Smart_Inbox SHALL NOT claim that it monitors or delivers digests in the background.
+19. THE right-side drawer SHALL load a message by ID, show subject, sender name and address, To and Cc, exact local timestamp, account, a safe body, and Open in Gmail; it SHALL have a visible header close X with an accessible label, close on Escape and on outside click, return focus to the element that opened it, keep the chat scroll position, offer Previous and Next among the digest's sources, and use full width on narrow screens.
+20. THE email viewer SHALL render HTML email as a structured block list built on the server (headings, paragraphs, lists, inline links, call-to-action buttons, images, dividers) and SHALL never inject email HTML.
+21. THE email viewer SHALL label links with their anchor text, or with a compact host and path ending in an ellipsis when the text is empty or a URL; it SHALL keep the exact original href, show the full URL in the link title, allow only http, https, and mailto links, and show the real destination host when anchor text names a different domain.
+22. THE email viewer SHALL block external images by default, drop tracking-pixel-sized images, and load images only after the user opts in, with `referrerPolicy="no-referrer"`; THE server SHALL NOT fetch email URLs or images.
+23. THE email viewer SHALL show Unsubscribe only when the `List-Unsubscribe` header contains an https URL, as a link that opens in a new tab and never runs automatically.
+24. THE email viewer SHALL collapse detected footer content under "More details" without deleting it and SHALL offer a plain-text view.
+25. THE Smart_Inbox SHALL keep Gmail read-only, keep Send via Gmail disabled, and show no sent or archive success messages for Gmail data.
+
+### Requirement 15: Grounded data, shared primitives, GitHub, documents, Calendar (final sprint)
+
+**User Story:** As a demo presenter, I want every answer about my Gmail, GitHub, documents, and Calendar to come from real data shown by deterministic components, so that the demo never shows fabricated facts.
+
+#### Acceptance Criteria
+
+1. THE system prompt SHALL instruct the model never to fabricate emails, invoices, amounts, payment states, GitHub activity, calendar events, or document values, and to render the grounded components for account data instead.
+2. THE Smart_Inbox SHALL NOT show "needs reply", "Archive", "Paid", or similar status for Gmail content unless the value comes from real data and the action is permitted.
+3. WHEN the user asks to find specific Gmail messages (sender, topic, invoice, today), THE Smart_Inbox SHALL search Gmail with a validated query and show the real matches, a Not found state, a Connect Gmail state, or an actionable error, without calling the AI_Service.
+4. WHEN a matched email looks like an invoice or receipt, THE Smart_Inbox SHALL show only fields extracted verbatim from that email, with each missing field shown as "Unknown".
+5. THE email viewer SHALL render repeated job-alert entries as compact sections (role, company, location, "View job") when the structure is reliably detected.
+6. THE Smart_Inbox SHALL provide shared presentation primitives (empty, error, loading, metric, table, chart, heatmap, timeline, evidence link, confirmation preview, connector status, source drawer shell) reused across connectors.
+7. THE GitHub connector SHALL read a server-only `GITHUB_TOKEN`, never expose it to the browser, use bounded GraphQL queries with cursor pagination, timeouts, retry with backoff on rate limits, and a short-lived cache.
+8. THE GitHub views SHALL show contribution totals, a contribution heatmap, monthly activity, organization and repository breakdowns, merged PRs, and per-PR reviews, CodeRabbit comments, timeline, and commit graph from real API data with source URLs.
+9. THE GitHub views SHALL group review feedback into themes deterministically and link each theme to its source comments.
+10. THE GitHub views SHALL label a bounty award or payment as verified only from an accessible award or payment record and otherwise state that verification is unavailable, never inferring payouts from PRs or labels.
+11. THE Smart_Inbox SHALL parse uploaded PDFs on the server with a maintained library, keep page numbers, report when a PDF has no extractable text, and parse CSVs in the browser with a maintained parser, validating file type and size.
+12. THE Smart_Inbox SHALL keep uploaded documents in browser memory scoped to the conversation and not persist them.
+13. THE document charts, tables, and KPIs SHALL compute every number deterministically from the parsed data; the model SHALL only choose columns, aggregation, and chart type.
+14. THE document answers SHALL carry page or row references.
+15. THE Calendar connector SHALL request `calendar.events` through incremental authorization on the same Google account, rejecting a different account without replacing the session.
+16. WHEN the user describes a schedule, THE Smart_Inbox SHALL show an editable event preview with timezone, recurrence, assumed or missing values flagged, and conflicts from the real calendar, and SHALL create events only after one explicit confirmation.
+17. THE Calendar writes SHALL use deterministic event IDs so retries cannot create duplicates, and SHALL report each event's real result and link, including partial failures.
+18. THE Smart_Inbox SHALL NOT send GitHub data, Calendar data, or Gmail data to the AI_Service without the applicable consent, and SHALL NOT add background jobs.
+
+### Requirement 16: Intelligent UI refinement, drafting and sending, GitHub App, multi-user
+
+**User Story:** As a demo presenter, I want the assistant to pick the right existing UI, acknowledge requests naturally, draft and send real replies safely, and let each user connect their own accounts.
+
+#### Acceptance Criteria
+
+1. THE Smart_Inbox SHALL keep one component-selection policy, derived from the registered library, that maps request categories (person, movie or media, general knowledge, interactive, places, Gmail, GitHub, documents, schedules, actions) to existing components and a visual complexity level, and SHALL include it in the model rules.
+2. WHEN a request is general knowledge or small talk, THE model SHALL answer in plain prose with no cards.
+3. THE lead-in shown above a generated card SHALL be the model's own one-line acknowledgement of the specific request, or a deterministic acknowledgement built from the card's real props, and never a fixed sentence reused for every request.
+4. THE Smart_Inbox SHALL remove invisible padding characters from Gmail snippets and summaries while keeping emoji joiners and script-required joiners.
+5. THE Smart_Inbox SHALL bind every connector cookie to an encrypted per-browser app session, reject connector cookies that belong to another session, provide Logout, and protect mutations with Origin checks.
+6. THE Gmail allowlist SHALL be enforced when `GMAIL_ALLOWED_ACCOUNTS` is set; WHERE `GMAIL_ALLOW_ANY_ACCOUNT=1`, any verified Google account permitted by the OAuth client may connect.
+7. THE GitHub connector SHALL use a user GitHub App authorization (state, PKCE, encrypted session-bound cookie, refresh, disconnect), and SHALL NOT use a global developer token.
+8. THE CalendarPlan SHALL default to a compact grouped view with suggested times labeled "Suggested", a reminder, an Edit details disclosure, and one "Add to Google Calendar" action followed by a final confirmation.
+9. THE Calendar plan SHALL support weekly, daily, every-N-days, and one-time recurrence and SHALL default reminder events to 15 minutes.
+10. WHEN the user chooses Draft reply, THE Smart_Inbox SHALL ask consent, generate the body through the existing Thesys gateway from the real email, and fill the existing EmailComposerCard with the real sender address and subject.
+11. THE Smart_Inbox SHALL warn before drafting replies to automated, no-reply, or one-time-code messages.
+12. THE conversation SHALL keep one active draft: a new draft replaces the previous one after confirming any unsaved edits, and "Send this email" uses the current edited draft.
+13. THE Smart_Inbox SHALL send email only after incremental `gmail.send` authorization, a final preview, and explicit confirmation; it SHALL keep reply threading, block duplicate sends, and report success only from the Gmail API response.
+14. THE Smart_Inbox SHALL export selected source-backed OpenUI results as a responsive HTML email with a text alternative, sent to the user's own address after preview and confirmation.
+15. THE UI SHALL use restrained transitions, hover and focus states, and respect reduced motion.
+
+### Requirement 17: Reliability and UX stabilization
+
+**User Story:** As a demo presenter, I want drafting and sending, scoped GitHub questions, document charts, and follow-ups to work reliably, so that the demo never loses context or fakes results.
+
+#### Acceptance Criteria
+
+1. THE Smart_Inbox SHALL keep one host-managed active Gmail draft per conversation with draft ID, account, validated recipients, subject, body, tone, optional message and thread metadata, status, and idempotency key; model-generated email cards SHALL become sendable only after the host validates and adopts them.
+2. WHEN replying to a Gmail message, THE Smart_Inbox SHALL take the recipient from the server-fetched Reply-To or From address, never from a display name.
+3. WHEN the user asks to send a draft to themselves, THE Smart_Inbox SHALL fill the connected account's verified address.
+4. WHEN the user says "send it" or an equivalent while an active draft exists, THE Smart_Inbox SHALL open the send confirmation for that draft and SHALL NOT create a new card or call the AI_Service.
+5. THE Send control SHALL show the specific reason it is unavailable (disconnected, send permission missing, invalid recipient, empty body, unverified draft, sending, already sent, error) with a working next action.
+6. THE Gmail draft cards SHALL NOT show a needs-reply status or Save PNG.
+7. THE GitHub routes and components SHALL accept owner, repository, login, year, state, and PR filters, apply them in the data layer, and show an accurate empty or permission state when nothing matches.
+8. THE GitHub views SHALL distinguish a public profile lookup from the connected account and SHALL NOT substitute the connected account for a requested username.
+9. THE review-theme classifier SHALL exclude bot status and summary boilerplate, classify only on meaningful evidence, and show file path, line, and source link for each item.
+10. THE uploaded document SHALL stay available to every chart in the same chat after streaming, remounts, and chat switches for the browser session, with explicit IDs, size limits, a remove control, and expiry.
+11. WHEN a document is missing, THE chat turn SHALL show one recovery state, not one per chart.
+12. THE Smart_Inbox SHALL keep a typed per-conversation context (Gmail message, active draft, selected results, GitHub filters and PR, document, calendar plan, pending action) and guard asynchronous results with the conversation and request they belong to.

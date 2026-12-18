@@ -1,0 +1,174 @@
+// Pure RFC 2822 / MIME message builder for Gmail `users.messages.send`.
+// No `server-only` and no `@/` imports, so plain `node --test` can load it.
+//
+// Output is the base64url encoding of an ASCII-only message with CRLF line
+// endings. Header values are never allowed to contain CR or LF (header
+// injection). `Date` and `Message-ID` are left to Gmail.
+
+import { randomBytes } from "node:crypto";
+
+export const MAX_RECIPIENTS = 50;
+const MAX_ADDRESS_LENGTH = 254;
+const CRLF = "\r\n";
+
+/** A header value contained CR, LF, or NUL. */
+export class HeaderInjectionError extends Error {
+  readonly header: string;
+  constructor(header: string) {
+    super(`Invalid characters in ${header} header.`);
+    this.name = "HeaderInjectionError";
+    this.header = header;
+  }
+}
+
+export type AddressErrorCode = "invalid_address" | "no_recipients" | "too_many_recipients";
+
+/** An address was malformed, or there were no or too many recipients. */
+export class AddressError extends Error {
+  readonly code: AddressErrorCode;
+  constructor(code: AddressErrorCode) {
+    super(code);
+    this.name = "AddressError";
+    this.code = code;
+  }
+}
+
+export interface RawMessageInput {
+  /** Bare address of the sender (the connected account). */
+  from: string;
+  to: string[];
+  cc?: string[];
+  subject: string;
+  /** Plain-text body. */
+  body: string;
+  /** Optional HTML alternative; produces multipart/alternative. */
+  html?: string;
+  /** A single `<msg-id>`. */
+  inReplyTo?: string;
+  /** Space-separated `<msg-id>` values. */
+  references?: string;
+}
+
+const LOCAL = "[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+(?:\\.[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+)*";
+const LABEL = "[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?";
+const ADDRESS_RE = new RegExp(`^${LOCAL}@${LABEL}(?:\\.${LABEL})+$`);
+const MSG_ID_RE = /^<[\x21-\x3b\x3d\x3f-\x7e]{1,250}>$/;
+
+/** Simple RFC 5322-ish check for a bare `local@domain` address (no display name). */
+export function isValidEmailAddress(value: unknown): value is string {
+  return typeof value === "string" && value.length <= MAX_ADDRESS_LENGTH && ADDRESS_RE.test(value);
+}
+
+function assertHeaderSafe(name: string, value: string): void {
+  if (/[\r\n\0]/.test(value)) throw new HeaderInjectionError(name);
+}
+
+function checkAddresses(name: string, list: readonly string[]): string[] {
+  return list.map((raw) => {
+    assertHeaderSafe(name, raw);
+    const a = raw.trim();
+    if (!isValidEmailAddress(a)) throw new AddressError("invalid_address");
+    return a;
+  });
+}
+
+/** Base64 wrapped at 76 characters per line with CRLF. */
+export function base64Lines(data: string | Buffer): string {
+  const b64 = (typeof data === "string" ? Buffer.from(data, "utf8") : data).toString("base64");
+  const lines: string[] = [];
+  for (let i = 0; i < b64.length; i += 76) lines.push(b64.slice(i, i + 76));
+  return lines.join(CRLF);
+}
+
+/** Canonical text form: every line break becomes CRLF. */
+function toCrlf(text: string): string {
+  return text.replace(/\r\n|\r|\n/g, CRLF);
+}
+
+/**
+ * RFC 2047 encoding for a header value. Printable ASCII passes through.
+ * Otherwise the value becomes `=?UTF-8?B?…?=` words of at most 75 chars,
+ * split on code-point boundaries and folded with CRLF + space.
+ */
+export function encodeHeaderWord(value: string): string {
+  if (/^[\x20-\x7e]*$/.test(value)) return value;
+  const words: string[] = [];
+  let chunk = "";
+  let bytes = 0;
+  for (const ch of value) {
+    const n = Buffer.byteLength(ch, "utf8");
+    // 45 bytes → 60 base64 chars; with the 12-char wrapper a word stays ≤ 75.
+    if (bytes + n > 45 && chunk) {
+      words.push(chunk);
+      chunk = "";
+      bytes = 0;
+    }
+    chunk += ch;
+    bytes += n;
+  }
+  if (chunk) words.push(chunk);
+  return words.map((w) => `=?UTF-8?B?${Buffer.from(w, "utf8").toString("base64")}?=`).join(`${CRLF} `);
+}
+
+function randomBoundary(): string {
+  return `si_alt_${randomBytes(18).toString("hex")}`;
+}
+
+/** Builds the message and returns it base64url-encoded for Gmail's `raw` field. */
+export function buildRawMessage(input: RawMessageInput): string {
+  return Buffer.from(buildMessage(input), "utf8").toString("base64url");
+}
+
+/** Builds the CRLF message text (exported for tests). */
+export function buildMessage(input: RawMessageInput): string {
+  const [from] = checkAddresses("From", [input.from]);
+  const to = checkAddresses("To", input.to ?? []);
+  const cc = checkAddresses("Cc", input.cc ?? []);
+  if (to.length === 0) throw new AddressError("no_recipients");
+  if (to.length + cc.length > MAX_RECIPIENTS) throw new AddressError("too_many_recipients");
+
+  assertHeaderSafe("Subject", input.subject);
+  const headers: string[] = [`From: ${from}`, `To: ${to.join(`,${CRLF} `)}`];
+  if (cc.length > 0) headers.push(`Cc: ${cc.join(`,${CRLF} `)}`);
+  headers.push(`Subject: ${encodeHeaderWord(input.subject)}`);
+
+  if (input.inReplyTo !== undefined) {
+    assertHeaderSafe("In-Reply-To", input.inReplyTo);
+    const id = input.inReplyTo.trim();
+    if (!MSG_ID_RE.test(id)) throw new HeaderInjectionError("In-Reply-To");
+    headers.push(`In-Reply-To: ${id}`);
+  }
+  if (input.references !== undefined) {
+    assertHeaderSafe("References", input.references);
+    const ids = input.references.trim().split(/\s+/).filter(Boolean);
+    if (ids.length === 0 || !ids.every((id) => MSG_ID_RE.test(id))) {
+      throw new HeaderInjectionError("References");
+    }
+    headers.push(`References: ${ids.join(`${CRLF} `)}`);
+  }
+  headers.push("MIME-Version: 1.0");
+
+  const textPart = base64Lines(toCrlf(input.body));
+  if (input.html === undefined) {
+    headers.push("Content-Type: text/plain; charset=UTF-8", "Content-Transfer-Encoding: base64");
+    return `${headers.join(CRLF)}${CRLF}${CRLF}${textPart}${CRLF}`;
+  }
+
+  const boundary = randomBoundary();
+  headers.push(`Content-Type: multipart/alternative; boundary="${boundary}"`);
+  const part = (type: string, content: string) =>
+    [
+      `--${boundary}`,
+      `Content-Type: ${type}; charset=UTF-8`,
+      "Content-Transfer-Encoding: base64",
+      "",
+      content,
+    ].join(CRLF);
+  const bodyText = [
+    part("text/plain", textPart),
+    part("text/html", base64Lines(toCrlf(input.html))),
+    `--${boundary}--`,
+    "",
+  ].join(CRLF);
+  return `${headers.join(CRLF)}${CRLF}${CRLF}${bodyText}`;
+}
