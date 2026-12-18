@@ -13,7 +13,16 @@ export interface FlowTurn {
 }
 
 const COMPOSER_RE = /\bEmailComposerCard\s*\(/;
-export const EMAIL_RESULTS_RE = /\b(?:DecisionCard|ReviewRankCard|EntityDeepDiveCard|CalendarPlan|Table|Chart|GithubPullRequests)\s*\(/;
+export const EMAIL_RESULTS_RE = /\b(?:Card|Image|DecisionCard|ReviewRankCard|EntityDeepDiveCard|CalendarPlan|(?:Data)?Table|(?:Data)?Chart|DataKpi|GithubPullRequests)\s*\(/;
+
+/** Earlier turns are eligible only when this chat explicitly refers back to them. */
+export function earlierDraftResults(turns: readonly FlowTurn[], draftIndex: number): FlowTurn | undefined {
+  if (draftIndex <= 0 || turns[draftIndex]?.gmailDraft) return undefined;
+  const preceding = turns.slice(0, draftIndex);
+  const request = preceding.findLast((turn) => turn.role === "user")?.content ?? "";
+  if (!/\b(?:this|that|these|those|same|previous|above|earlier)\s+(?:results?|draft|email|plan|report|recommendations?|itinerary|cards?|charts?|places?|photos?)\b/i.test(request)) return undefined;
+  return preceding.findLast((turn) => turn.role === "assistant" && EMAIL_RESULTS_RE.test(turn.content));
+}
 
 export function hasComposer(content: string): boolean {
   return typeof content === "string" && COMPOSER_RE.test(content);

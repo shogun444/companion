@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { detectActionIntent } from "../../src/lib/gmail/action-intent.ts";
+import { detectActionIntent, emailResultCount, emailResultTarget } from "../../src/lib/gmail/action-intent.ts";
 
 // Validates: Requirements 16.12, 16.14
 
@@ -46,11 +46,25 @@ test("export intents", () => {
     "email me the calendar plan",
     "draft an email with these results",
     "turn this report into a Gmail draft",
+    "Draft a beautiful email containing these five restaurants, with the same photos, formatted cards, food recommendations, locations and source links. Show me before sending.",
+    "Email these results.",
+    "Send the first three.",
+    "Send the GitHub PR report.",
+    "Email these movie recommendations.",
+    "Send this chart.",
   ]) {
     assert.deepEqual(detectActionIntent(text), { kind: "export" }, text);
   }
   assert.equal(detectActionIntent("email me a summary of quantum physics"), null);
   assert.equal(detectActionIntent("send an email to John about lunch"), null);
+});
+
+test("rich export understands a requested subset without confusing format instructions for results", () => {
+  assert.equal(emailResultCount("Send the first three."), 3);
+  assert.equal(emailResultTarget("Send this chart."), "data");
+  assert.equal(emailResultTarget("Email these movie recommendations."), "movies");
+  assert.equal(emailResultTarget("Send the GitHub PR report."), "github");
+  assert.equal(detectActionIntent("Draft a beautiful email to Sam about lunch"), null);
 });
 
 test("reply intents carry the instruction and the explicit flag", () => {

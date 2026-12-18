@@ -11,6 +11,7 @@
 // logged. The only addresses ever echoed back are ones the user typed.
 
 import { createHash } from "node:crypto";
+import { embedRestaurantPhotos } from "./inline-photos.ts";
 import { z } from "zod";
 import { isConfigError } from "./config.ts";
 import {
@@ -46,6 +47,7 @@ export type SendErrorCode =
   | "send_not_granted"
   | "recipient_not_allowed"
   | "reply_target_not_found"
+  | "photo_unavailable"
   | "send_failed";
 
 const MESSAGES: Record<SendErrorCode, string> = {
@@ -56,6 +58,7 @@ const MESSAGES: Record<SendErrorCode, string> = {
   send_not_granted: "Sending is not allowed yet. Allow sending on the Connectors page.",
   recipient_not_allowed: "Some recipients are not on this demo's send allowlist.",
   reply_target_not_found: "The email being replied to was not found.",
+  photo_unavailable: "A restaurant photo could not be embedded. Check the photo links in the draft and try again. No email was sent.",
   send_failed: "Gmail didn't send the email. Nothing was sent.",
 };
 
@@ -216,6 +219,12 @@ async function sendOnce(
     }
   }
 
+  let photoMessage: Awaited<ReturnType<typeof embedRestaurantPhotos>>;
+  try {
+    photoMessage = await embedRestaurantPhotos(body.html, fetchImpl);
+  } catch {
+    return responseOutcome(sendError("photo_unavailable", 422), false);
+  }
   let raw: string;
   try {
     raw = buildRawMessage({
@@ -224,7 +233,7 @@ async function sendOnce(
       cc: body.cc,
       subject: body.subject,
       body: body.body,
-      html: body.html,
+      ...photoMessage,
       inReplyTo,
       references,
     });

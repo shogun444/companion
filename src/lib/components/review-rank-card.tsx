@@ -258,6 +258,7 @@ function ShimmerPlacePhoto({
     return PHOTO_CACHE.get(query) || fallbackSvg;
   });
   const [status, setStatus] = useState<"loading" | "ready">("loading");
+  const [matchedSource, setMatchedSource] = useState<{ query: string; url: string } | null>(null);
 
   useEffect(() => {
     if (initialValid) {
@@ -292,12 +293,20 @@ function ShimmerPlacePhoto({
           }
           return;
         }
-        const data = (await res.json()) as { imageUrl?: string | null };
+        const data = (await res.json()) as { imageUrl?: string | null; pageUrl?: string | null };
         const valid = data.imageUrl ? safeHttpUrl(data.imageUrl) : null;
         const chosen = valid || fallbackSvg;
         PHOTO_CACHE.set(query, chosen);
         if (!cancelled) {
           setResolvedUrl(chosen);
+          if (valid && data.pageUrl) {
+            const page = new URL(data.pageUrl);
+            const article = decodeURIComponent(page.pathname.split("/").at(-1) ?? "")
+              .replace(/_/g, " ").replace(/\s*\([^)]*\)$/, "").trim().toLowerCase();
+            if (page.hostname === "en.wikipedia.org" && article === name.trim().toLowerCase()) {
+              setMatchedSource({ query, url: valid });
+            }
+          }
           if (!valid) setStatus("ready");
         }
       } catch {
@@ -315,7 +324,7 @@ function ShimmerPlacePhoto({
       cancelled = true;
       controller.abort();
     };
-  }, [initialValid, query, fallbackSvg]);
+  }, [initialValid, query, fallbackSvg, name]);
 
   const isPoster = domain === "movie";
 
@@ -346,6 +355,7 @@ function ShimmerPlacePhoto({
       <img
         src={resolvedUrl}
         alt={name}
+        data-email-photo={status === "ready" && matchedSource?.query === query && matchedSource.url === resolvedUrl ? name : undefined}
         onLoad={() => setStatus("ready")}
         onError={(e) => {
           const img = e.currentTarget;

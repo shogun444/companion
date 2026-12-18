@@ -3,6 +3,9 @@
 // Fake config, tokens, and addresses only. Network and ID tokens are stubbed.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { buildDraftEmail, buildResultsEmail, extractEmailItems } from "../../src/lib/gmail/export-email.ts";
+import { earlierDraftResults } from "../../src/lib/gmail/send-flow.ts";
 import { deriveKey } from "../../src/lib/gmail/cookie-crypto.ts";
 import { loadGmailConfig, type GmailConfig } from "../../src/lib/gmail/config.ts";
 import { SEND_SCOPE } from "../../src/lib/gmail/oauth-checks.ts";
@@ -284,6 +287,134 @@ test("invalid body, recipient, and ids are rejected before any Gmail call", asyn
     assert.equal(res.status, 400, code);
     assert.equal((body.error as { code: string }).code, code);
   }
+  assert.equal(stub.sends().length, 0);
+});
+
+test("a restaurant photo, source and title reach the HTML preview and the Gmail MIME", async () => {
+  const spec = JSON.parse(readFileSync(new URL("../../src/generated/spec.json", import.meta.url), "utf8"));
+  const previewSource = readFileSync(new URL("../../src/components/gmail-send-modal.tsx", import.meta.url), "utf8");
+  const program = 'root = DecisionCard("Dhupguri", "Dhupguri", "Restaurants", [{rank: 1, name: "Cafe Yugen", overallScore: 4.5, qualityScore: 4, cleanlinessScore: 4, valueScore: 4, verdict: "Cafe fare", imageUrl: "https://images.example.com/yugen.jpg", reviews: [{author: "A", rating: "4.5", snippet: "Good cafe", sourceName: "Menu", sourceUrl: "https://example.com/yugen"}]}], null, "place")';
+  const items = extractEmailItems(program, spec.schema);
+  assert.equal(items[0]?.imageUrl, "https://images.example.com/yugen.jpg");
+  const draft = buildResultsEmail(items, { title: "Dhupguri restaurants" });
+  assert.match(previewSource, /srcDoc=\{preview\.html\}/);
+  assert.match(draft.html, /Cafe Yugen/);
+  assert.match(draft.html, /<img src="https:\/\/images\.example\.com\/yugen\.jpg"/);
+  assert.match(draft.html, /href="https:\/\/example\.com\/yugen"/);
+  const stub = gmailStub();
+  const store = createIdempotencyStore();
+  const approved = send({ subject: draft.subject, body: draft.text, html: draft.html });
+  const [first, second] = await Promise.all([
+    run(post(approved), stub.fetchImpl, { store }),
+    run(post(approved), stub.fetchImpl, { store }),
+  ]);
+  assert.equal(first.res.status, 200);
+  assert.equal(second.body.id, first.body.id);
+  assert.equal(stub.sends().length, 1);
+  const mime = Buffer.from(stub.sends()[0].body!.raw, "base64url").toString();
+  for (const [kind, expected] of [["plain", draft.text], ["html", draft.html]]) {
+    const encoded = mime.match(new RegExp(`Content-Type: text/${kind}[^\\r]*\\r\\nContent-Transfer-Encoding: base64\\r\\n\\r\\n([\\s\\S]+?)\\r\\n--`))?.[1];
+    assert.ok(encoded);
+    assert.equal(Buffer.from(encoded, "base64").toString().replace(/\r\n/g, "\n"), expected);
+  }
+});
+
+const DINING_PHOTOS = [
+  "https://img.restaurantguru.com/w550/h367/r293-Cafe-yugen-dishes-.jpg",
+  "https://img4.restaurantguru.com/w550/h367/rad3-meraki-THE-MEZZE-design.jpg",
+  "https://img.restaurantguru.com/w550/h367/rfcf-food-The-CHILI-Restaurant-2025-03.jpg",
+  "https://img3.restaurantguru.com/w550/h367/r973-design-Barbe-Q-2025-08.jpg",
+  "https://img4.restaurantguru.com/w550/h367/re7b-Gupi-Gayen-Bagha-Bayen-design.jpg",
+];
+const DINING_DRAFT = [
+  "Hi,\n\nHere is our outing plan.",
+  `1. Café Yugen\nLocation: Dhupguri\nBudget for 2: ₹700 – ₹1,100\nPhoto: ${DINING_PHOTOS[0]}\nVibe & Food: Coffee and pizza`,
+  `2. Meraki\nPhoto: ${DINING_PHOTOS[1]}\nVibe & Food: Biryani`,
+  `3. The Chili Restaurant\nPhoto: ${DINING_PHOTOS[2]}\nVibe & Food: Momos`,
+  `4. Barbe-Q\nLocation: Near the station\nPhoto: ${DINING_PHOTOS[3]}`,
+  `5. Gupi Gayen Bagha Bayen\nLocation: Jhumur\nPhoto: ${DINING_PHOTOS[4]}\n\nDESSERT STOP: Mio Amore`,
+].join("\n\n");
+
+test("inline draft preview shows five rounded photos and sends them in Gmail MIME", async () => {
+  const html = buildDraftEmail(DINING_DRAFT).html;
+  assert.equal((html.match(/<img /g) ?? []).length, 5);
+  assert.equal((html.match(/<img [^>]+border-radius:14px/g) ?? []).length, 5);
+  assert.match(html, /Gupi Gayen Bagha Bayen/);
+  assert.match(buildDraftEmail("Plain reply").html, /Plain reply/);
+  assert.doesNotMatch(buildDraftEmail("Photo: https://127.0.0.1/w550/h367/a.jpg").html, /<img /);
+
+  const stub = gmailStub();
+  const requested: string[] = [];
+  const fetchImpl: typeof fetch = async (input, options) => {
+    const url = String(input);
+    if (!DINING_PHOTOS.includes(url)) return stub.fetchImpl(input, options);
+    requested.push(url);
+    assert.equal(options?.redirect, "error");
+    assert.equal(options?.headers, undefined);
+    return new Response(Uint8Array.from([255, 216, 255, 224, 1, 2, 255, 217]), { headers: { "content-type": "image/jpeg" } });
+  };
+  const { res } = await run(post(send({ body: DINING_DRAFT, html })), fetchImpl);
+  assert.equal(res.status, 200);
+  assert.deepEqual(requested, DINING_PHOTOS);
+  const mime = Buffer.from(stub.sends()[0].body!.raw, "base64url").toString();
+  assert.match(mime, /multipart\/alternative/);
+  assert.match(mime, /multipart\/related; type="text\/html"/);
+  const htmlBase64 = mime.match(/Content-Type: text\/html[^\r]*\r\nContent-Transfer-Encoding: base64\r\n\r\n([\s\S]+?)\r\n--/)?.[1];
+  assert.ok(htmlBase64);
+  const emailHtml = Buffer.from(htmlBase64, "base64").toString();
+  for (const [index, url] of DINING_PHOTOS.entries()) {
+    const id = `restaurant-${index + 1}@openui.local`;
+    assert.ok(mime.includes(`Content-ID: <${id}>`));
+    assert.ok(emailHtml.includes(`src="cid:${id}"`));
+    assert.ok(!emailHtml.includes(url));
+  }
+});
+
+test("a mixed outing draft sends sibling booking, dining and calendar cards without photo lines in its prose", async () => {
+  const spec = JSON.parse(readFileSync(new URL("../../src/generated/spec.json", import.meta.url), "utf8"));
+  const body = "Hi,\n\nHere's the **New Year's Day plan**.\n\n1. Movie tickets\n- Confirm a showtime\n- Pick seats\n\n2. Dinner and an evening return";
+  const program = `root = Col([booking, food, calendar, draft])
+booking = Card([Title("Movie at City Centre", "md"), Text("Choose a showtime before paying"), Row([Button("Book a seat", @OpenUrl("https://example.com/tickets")), Link("Cinema listing", "https://example.com/cinema")]), Image("https://images.example.com/cinema.jpg", "Cinema exterior")])
+food = DecisionCard("Healthy lunch", "Siliguri", "Restaurants", [{rank: 1, name: "The Basiil", overallScore: 4.8, qualityScore: 4.8, cleanlinessScore: 4.8, valueScore: 4.8, verdict: "Pure vegetarian food", imageUrl: "https://images.example.com/lunch.jpg", reviews: [{author: "A", rating: "5", snippet: "Good lunch", sourceName: "Menu", sourceUrl: "https://example.com/menu"}]}], null, "place")
+calendar = CalendarPlan([{title: "Outing reminder", date: "2027-01-01", notes: "Pick a time first"}], "Asia/Kolkata")
+draft = EmailComposerCard(["reader@example.com"], "Outing plan", ${JSON.stringify(body)})`;
+  const content = buildDraftEmail(body, extractEmailItems(program, spec.schema));
+  assert.match(content.html, /<strong>New Year&#39;s Day plan<\/strong>/i);
+  assert.match(content.html, /<li>Confirm a showtime<\/li>/);
+  for (const element of ["https://example.com/tickets", "https://example.com/menu", "The Basiil", "Outing reminder"]) {
+    assert.ok(content.html.includes(element) && content.text.includes(element), element);
+  }
+  for (const image of ["cinema.jpg", "lunch.jpg"]) assert.match(content.html, new RegExp(`<img src="https://images\\.example\\.com/${image}"`));
+  const stub = gmailStub();
+  const result = await run(post(send({ body: content.text, html: content.html })), stub.fetchImpl);
+  assert.equal(result.res.status, 200);
+  const mime = Buffer.from(stub.sends()[0].body!.raw, "base64url").toString();
+  const encoded = mime.match(/Content-Type: text\/html[^\r]*\r\nContent-Transfer-Encoding: base64\r\n\r\n([\s\S]+?)\r\n--/)?.[1];
+  assert.ok(encoded);
+  assert.equal(Buffer.from(encoded, "base64").toString().replace(/\r\n/g, "\n"), content.html.replace(/\r\n/g, "\n"));
+});
+
+test("a follow-up can reuse earlier cards while an unrelated or Gmail-thread reply keeps its own content", () => {
+  const results = { id: "outcomes", role: "assistant", content: 'root = Card([Title("Trip")])' };
+  const draft = { id: "draft", role: "assistant", content: 'root = EmailComposerCard(["reader@example.com"], "Plans", "Hi")' };
+  const request = { id: "request", role: "user", content: "Email this plan to my sister" };
+  assert.equal(earlierDraftResults([results, request, draft], 2), results);
+  assert.equal(earlierDraftResults([results, { ...request, content: "Draft a new email about lunch" }, draft], 2), undefined);
+  assert.equal(earlierDraftResults([results, request, { ...draft, gmailDraft: { draftId: "reply" } }], 2), undefined);
+  const plain = buildDraftEmail("Hi, **thanks** for the update.\n\n[Schedule](https://example.com/schedule)\n<script>alert(1)</script>");
+  assert.match(plain.html, /<strong>thanks<\/strong>/);
+  assert.match(plain.html, /href="https:\/\/example.com\/schedule"/);
+  assert.doesNotMatch(plain.html, /<script>/);
+});
+
+test("a failed photo download leaves the approved message unsent", async () => {
+  const stub = gmailStub();
+  const fetchImpl: typeof fetch = async (input, init) => DINING_PHOTOS.includes(String(input))
+    ? new Response("unavailable", { status: 404 })
+    : stub.fetchImpl(input, init);
+  const { res, body } = await run(post(send({ body: DINING_DRAFT, html: buildDraftEmail(DINING_DRAFT).html })), fetchImpl);
+  assert.equal(res.status, 422);
+  assert.equal((body.error as { code: string }).code, "photo_unavailable");
   assert.equal(stub.sends().length, 0);
 });
 
