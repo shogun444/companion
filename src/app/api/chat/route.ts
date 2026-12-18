@@ -83,7 +83,8 @@ export async function POST(req: Request) {
 
   const result = streamText({
     model: openai.chat(model),
-    system: generateSystemPrompt({ cloud: true, library, promptOptions }),
+    // The date lets the model default GitHub components to the current year.
+    system: `${generateSystemPrompt({ cloud: true, library, promptOptions })}\n\nCurrent date (UTC): ${new Date().toISOString().slice(0, 10)}`,
     messages: modelMessages,
     tools: createAppTools(openui),
     stopWhen: stepCountIs(5),

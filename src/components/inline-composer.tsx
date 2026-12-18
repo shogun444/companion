@@ -3,6 +3,60 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import type { ThreadAttachment } from "@/lib/inbox-store";
 import { MODEL_OPTIONS } from "@/lib/models";
+import { inferColumns } from "@/lib/documents/analysis";
+import type { PendingDoc } from "@/lib/documents/chat-context";
+import { CSV_UPLOAD_MESSAGES, decodeCsvBytes, parseCsvText, validateCsvFile } from "@/lib/documents/csv";
+import { newFileId, type PdfPage } from "@/lib/documents/doc-store";
+
+const PDF_UPLOAD_MAX_BYTES = 15 * 1024 * 1024;
+const DOC_CONSENT_NOTE = "Sent to the AI model when you ask about it.";
+
+/**
+ * CSV/TSV is parsed in the browser; PDF text is extracted by /api/documents/parse.
+ * The fileId assigned here is kept when the doc is added to the session doc store.
+ */
+async function loadDocument(file: File): Promise<{ doc: PendingDoc; summary: string }> {
+  if (/\.(csv|tsv)$/i.test(file.name.trim())) {
+    const check = validateCsvFile(file);
+    if (!check.ok) throw new Error(check.message);
+    const parsed = parseCsvText(decodeCsvBytes(await file.arrayBuffer()));
+    if (parsed.columns.length === 0) throw new Error(CSV_UPLOAD_MESSAGES.empty);
+    const info = inferColumns(parsed.rows, parsed.columns);
+    const doc: PendingDoc = {
+      id: newFileId(),
+      name: file.name,
+      kind: "csv",
+      csv: { columns: parsed.columns, rows: parsed.rows, info, rowCount: parsed.rowCount, truncated: parsed.truncated },
+    };
+    const summary = `${parsed.rowCount.toLocaleString()} rows · ${parsed.columns.length} columns${parsed.truncated ? " · truncated" : ""}`;
+    return { doc, summary };
+  }
+
+  if (file.size > PDF_UPLOAD_MAX_BYTES) throw new Error("PDF must be 15 MB or smaller.");
+  const body = new FormData();
+  body.append("file", file);
+  const res = await fetch("/api/documents/parse", { method: "POST", body });
+  const data = (await res.json().catch(() => ({}))) as {
+    pageCount?: number;
+    pages?: PdfPage[];
+    scannedLikely?: boolean;
+    truncated?: boolean;
+    error?: string;
+  };
+  if (!res.ok || !Array.isArray(data.pages)) throw new Error(data.error || "This PDF could not be read.");
+  const pageCount = typeof data.pageCount === "number" ? data.pageCount : data.pages.length;
+  const scannedLikely = data.scannedLikely === true;
+  const doc: PendingDoc = {
+    id: newFileId(),
+    name: file.name,
+    kind: "pdf",
+    pdf: { pages: data.pages, pageCount, scannedLikely, truncated: data.truncated === true },
+  };
+  const summary = scannedLikely
+    ? "No extractable text — scanned PDF, OCR not available"
+    : `${pageCount} ${pageCount === 1 ? "page" : "pages"}${data.truncated ? " · truncated" : ""}`;
+  return { doc, summary };
+}
 
 interface ConnectorOption {
   tag: string;
@@ -26,6 +80,8 @@ export interface ScannedAttachment {
   previewUrl?: string | null;
   scanning?: boolean;
   error?: string;
+  /** Parsed CSV/PDF, added to the doc store for the target chat on submit. */
+  doc?: PendingDoc;
 }
 
 export interface InlineComposerSubmitPayload {
@@ -34,6 +90,7 @@ export interface InlineComposerSubmitPayload {
   attachmentContext?: string;
   attachmentNames?: string[];
   attachments?: ThreadAttachment[];
+  documents?: PendingDoc[];
 }
 
 export interface InlineComposerProps {
@@ -198,6 +255,19 @@ export function InlineComposer({
       ]);
 
       try {
+        if (/\.(?:csv|tsv|pdf)$/i.test(lower)) {
+          const { doc, summary } = await loadDocument(file);
+          setAttachments((prev) =>
+            prev.map((item) =>
+              item.id === id
+                ? { ...item, kind: doc.kind === "pdf" ? "pdf" : "excel", summary, doc, scanning: false }
+                : item,
+            ),
+          );
+          onNotify?.(`Loaded ${file.name}`);
+          continue;
+        }
+
         const body = new FormData();
         body.append("file", file);
         const res = await fetch("/api/scan-file", { method: "POST", body });
@@ -310,9 +380,12 @@ export function InlineComposer({
   const triggerSubmit = () => {
     if (!canSend) return;
     setModelOpen(false);
+    // CSV/PDF data goes through the doc store context instead, so it is never sent twice.
+    const scanned = readyAttachments.filter((a) => !a.doc);
+    const documents = readyAttachments.flatMap((a) => (a.doc ? [a.doc] : []));
     const attachmentContext =
-      readyAttachments.length > 0
-        ? readyAttachments
+      scanned.length > 0
+        ? scanned
             .map(
               (att) =>
                 `### Scanned ${att.kind.toUpperCase()} (${att.name} · ${att.summary}):\n${att.extractedText}`,
@@ -339,6 +412,7 @@ export function InlineComposer({
       attachmentContext,
       attachmentNames,
       attachments: threadAttachments,
+      documents: documents.length > 0 ? documents : undefined,
     });
     setAttachments([]);
   };
@@ -543,6 +617,7 @@ export function InlineComposer({
               return (
                 <div
                   key={att.id}
+                  title={att.doc ? `${att.name} · ${att.summary}\n${DOC_CONSENT_NOTE}` : undefined}
                   style={{
                     display: "inline-flex",
                     alignItems: "center",
@@ -583,7 +658,7 @@ export function InlineComposer({
                       flexShrink: 0,
                     }}
                   >
-                    {att.kind === "pdf" ? "PDF" : att.kind === "excel" ? "XLS" : "DOC"}
+                    {att.kind === "pdf" ? "PDF" : att.doc?.kind === "csv" ? "CSV" : att.kind === "excel" ? "XLS" : "DOC"}
                   </span>
                   <div style={{ minWidth: 0, textAlign: "left" }}>
                     <div

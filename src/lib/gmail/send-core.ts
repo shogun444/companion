@@ -1,0 +1,285 @@
+// Core logic for POST /api/gmail/send (Requirement 16.13). No `server-only`
+// and relative `.ts` imports only, so plain `node --test` can load it.
+// Config, token refresh, fetch, env, and the idempotency store are injected.
+//
+// Order of checks: config → same-origin → body validation (before any refresh
+// or Gmail call) → access token → gmail.send scope → recipient allowlist →
+// idempotency → reply-target lookup → send.
+//
+// Security: error bodies and logs carry only fixed codes and HTTP statuses.
+// Message bodies, recipients, tokens, and Google response bodies are never
+// logged. The only addresses ever echoed back are ones the user typed.
+
+import { createHash } from "node:crypto";
+import { z } from "zod";
+import { isConfigError } from "./config.ts";
+import {
+  GMAIL_API_BASE,
+  getMessagesMeta,
+  isValidMessageId,
+  isValidThreadId,
+  type FetchLike,
+} from "./gmail-api.ts";
+import { parseList, SEND_SCOPE } from "./oauth-checks.ts";
+import { ACCESS_COOKIE, ROOT_PATH, sameOrigin, writeSession, type CookieJar } from "./session-core.ts";
+import { authorize, errorResponse, gmailFailure, json, type Authorized, type ThreadsDeps } from "./threads-core.ts";
+import {
+  AddressError,
+  buildRawMessage,
+  HeaderInjectionError,
+  isValidEmailAddress,
+  MAX_RECIPIENTS,
+} from "./rfc2822.ts";
+
+type Env = Record<string, string | undefined>;
+
+export const IDEMPOTENCY_TTL_MS = 10 * 60 * 1000;
+const MAX_BODY_BYTES = 512 * 1024;
+const SEND_TIMEOUT_MS = 20_000;
+const MAX_REFERENCES = 20;
+
+export type SendErrorCode =
+  | "invalid_body"
+  | "invalid_recipient"
+  | "too_many_recipients"
+  | "invalid_header"
+  | "send_not_granted"
+  | "recipient_not_allowed"
+  | "reply_target_not_found"
+  | "send_failed";
+
+const MESSAGES: Record<SendErrorCode, string> = {
+  invalid_body: "Invalid request body.",
+  invalid_recipient: "One or more email addresses are invalid.",
+  too_many_recipients: `An email can have at most ${MAX_RECIPIENTS} recipients.`,
+  invalid_header: "The subject or reply headers contain invalid characters.",
+  send_not_granted: "Sending is not allowed yet. Allow sending on the Connectors page.",
+  recipient_not_allowed: "Some recipients are not on this demo's send allowlist.",
+  reply_target_not_found: "The email being replied to was not found.",
+  send_failed: "Gmail didn't send the email. Nothing was sent.",
+};
+
+function sendError(code: SendErrorCode, status: number, extra: Record<string, unknown> = {}): Response {
+  return json({ error: { code, message: MESSAGES[code] }, ...extra }, status);
+}
+
+// ---------- body ----------
+
+const Address = z.string().trim().max(320);
+
+const SendBody = z.object({
+  to: z.array(Address).min(1).max(MAX_RECIPIENTS),
+  cc: z.array(Address).max(MAX_RECIPIENTS).optional(),
+  subject: z.string().max(300),
+  body: z.string().max(50_000),
+  html: z.string().max(200_000).optional(),
+  threadId: z.string().max(64).optional(),
+  inReplyToMessageId: z.string().max(64).optional(),
+  idempotencyKey: z.uuid(),
+});
+
+export type SendRequest = z.infer<typeof SendBody>;
+
+async function parseBody(req: Request): Promise<Response | SendRequest> {
+  let raw: unknown;
+  try {
+    const text = await req.text();
+    if (Buffer.byteLength(text, "utf8") > MAX_BODY_BYTES) return sendError("invalid_body", 400);
+    raw = JSON.parse(text);
+  } catch {
+    return sendError("invalid_body", 400);
+  }
+  const parsed = SendBody.safeParse(raw);
+  if (!parsed.success) return sendError("invalid_body", 400);
+  const body = parsed.data;
+  const recipients = [...body.to, ...(body.cc ?? [])];
+  if (recipients.length > MAX_RECIPIENTS) return sendError("too_many_recipients", 400);
+  if (!recipients.every((a) => isValidEmailAddress(a))) return sendError("invalid_recipient", 400);
+  if (body.threadId !== undefined && !isValidThreadId(body.threadId)) {
+    return errorResponse("invalid_thread_id", 400);
+  }
+  if (body.inReplyToMessageId !== undefined && !isValidMessageId(body.inReplyToMessageId)) {
+    return errorResponse("invalid_message_id", 400);
+  }
+  return body;
+}
+
+// ---------- idempotency ----------
+
+type Outcome = { status: number; body: unknown; attempted: boolean };
+type Entry = { expiresAt: number; promise: Promise<Outcome> };
+
+export interface IdempotencyStore {
+  readonly entries: Map<string, Entry>;
+}
+
+export function createIdempotencyStore(): IdempotencyStore {
+  return { entries: new Map() };
+}
+
+/** Process-local store shared by the route (one per server process). */
+const defaultStore = createIdempotencyStore();
+
+export function idempotencyId(uid: string, key: string): string {
+  return createHash("sha256").update(`${uid}\u0000${key}`).digest("hex");
+}
+
+function prune(store: IdempotencyStore, now: number): void {
+  for (const [id, entry] of store.entries) if (entry.expiresAt <= now) store.entries.delete(id);
+}
+
+// ---------- handler ----------
+
+export interface SendDeps extends ThreadsDeps {
+  env?: Env;
+  store?: IdempotencyStore;
+}
+
+export async function handleSend(req: Request, jar: CookieJar, deps: SendDeps): Promise<Response> {
+  const { cfg } = deps;
+  if (isConfigError(cfg)) return errorResponse("server_misconfigured", 503);
+  if (!sameOrigin(req, cfg.appOrigin)) return errorResponse("forbidden_origin", 403);
+
+  const body = await parseBody(req);
+  if (body instanceof Response) return body;
+
+  const auth = await authorize(req, jar, deps, () => null);
+  if (auth instanceof Response) return auth;
+  if (!auth.session.scopes.includes(SEND_SCOPE)) return sendError("send_not_granted", 403);
+
+  const allowlist = parseList((deps.env ?? process.env).GMAIL_SEND_ALLOWLIST);
+  if (allowlist.length > 0) {
+    const allowed = new Set(allowlist);
+    // Only addresses the user typed are echoed back.
+    const blocked = [...body.to, ...(body.cc ?? [])].filter((a) => !allowed.has(a.toLowerCase()));
+    if (blocked.length > 0) return sendError("recipient_not_allowed", 403, { recipients: blocked });
+  }
+
+  const store = deps.store ?? defaultStore;
+  const now = deps.now ?? Date.now();
+  prune(store, now);
+  const id = idempotencyId(auth.uid, body.idempotencyKey);
+  let entry = store.entries.get(id);
+  if (!entry) {
+    entry = { expiresAt: now + IDEMPOTENCY_TTL_MS, promise: performSend(body, jar, auth, deps) };
+    store.entries.set(id, entry);
+    const created = entry;
+    // Failures before anything reached Gmail's send endpoint can be retried with the same key.
+    void created.promise.then((o) => {
+      if (!o.attempted && store.entries.get(id) === created) store.entries.delete(id);
+    });
+  }
+  const outcome = await entry.promise;
+  return json(outcome.body, outcome.status);
+}
+
+async function responseOutcome(res: Response, attempted: boolean): Promise<Outcome> {
+  return { status: res.status, body: await res.json(), attempted };
+}
+
+async function performSend(
+  body: SendRequest,
+  jar: CookieJar,
+  auth: Authorized,
+  deps: SendDeps,
+): Promise<Outcome> {
+  try {
+    return await sendOnce(body, jar, auth, deps);
+  } catch {
+    console.warn("[gmail] send error:", "internal");
+    return responseOutcome(sendError("send_failed", 502), true);
+  }
+}
+
+async function sendOnce(
+  body: SendRequest,
+  jar: CookieJar,
+  auth: Authorized,
+  deps: SendDeps,
+): Promise<Outcome> {
+  const fetchImpl: FetchLike = deps.fetchImpl ?? fetch;
+  let threadId = body.threadId;
+  let inReplyTo: string | undefined;
+  let references: string | undefined;
+
+  if (body.inReplyToMessageId !== undefined) {
+    // Threading headers come from Gmail, never from the client.
+    const meta = await getMessagesMeta(auth.token, [body.inReplyToMessageId], { fetchImpl });
+    if (!meta.ok) return responseOutcome(gmailFailure(meta, jar, auth), false);
+    const target = meta.data.messages[0];
+    if (!target) return responseOutcome(sendError("reply_target_not_found", 404), false);
+    threadId = target.threadId;
+    if (target.rfcMessageId) {
+      inReplyTo = target.rfcMessageId;
+      const ids = [...(target.references?.split(" ") ?? []), target.rfcMessageId];
+      references = [...new Set(ids)].slice(-MAX_REFERENCES).join(" ");
+    }
+  }
+
+  let raw: string;
+  try {
+    raw = buildRawMessage({
+      from: auth.session.email,
+      to: body.to,
+      cc: body.cc,
+      subject: body.subject,
+      body: body.body,
+      html: body.html,
+      inReplyTo,
+      references,
+    });
+  } catch (err) {
+    if (err instanceof HeaderInjectionError) return responseOutcome(sendError("invalid_header", 400), false);
+    if (err instanceof AddressError) {
+      const code = err.code === "too_many_recipients" ? "too_many_recipients" : "invalid_recipient";
+      return responseOutcome(sendError(code, 400), false);
+    }
+    throw err;
+  }
+
+  let res: Response;
+  try {
+    res = await fetchImpl(`${GMAIL_API_BASE}/messages/send`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${auth.token}`,
+        "Content-Type": "application/json",
+        Accept: "application/json",
+      },
+      body: JSON.stringify(threadId ? { raw, threadId } : { raw }),
+      cache: "no-store",
+      signal: AbortSignal.timeout(SEND_TIMEOUT_MS),
+    });
+  } catch {
+    console.warn("[gmail] send error:", "network_error");
+    return responseOutcome(sendError("send_failed", 502), true);
+  }
+
+  if (!res.ok) {
+    console.warn("[gmail] send error:", res.status);
+    res.body?.cancel().catch(() => {});
+    if (res.status === 401) {
+      writeSession(jar, auth.key, auth.uid, { ...auth.session, expired: true }, auth.secure);
+      jar.delete({ name: ACCESS_COOKIE, path: ROOT_PATH });
+      // Gmail rejected the credentials, so nothing was sent; the key may be retried.
+      return responseOutcome(errorResponse("not_connected", 401, "expired"), false);
+    }
+    if (res.status === 403) return responseOutcome(sendError("send_not_granted", 403), false);
+    return responseOutcome(sendError("send_failed", 502, { gmailStatus: res.status }), true);
+  }
+
+  let data: unknown;
+  try {
+    data = await res.json();
+  } catch {
+    data = null;
+  }
+  const sent = data && typeof data === "object" ? (data as Record<string, unknown>) : {};
+  // Success is reported only when Gmail returns the new message's ID.
+  if (!isValidMessageId(sent.id)) {
+    console.warn("[gmail] send error:", "no_id");
+    return responseOutcome(sendError("send_failed", 502), true);
+  }
+  const sentThread = isValidThreadId(sent.threadId) ? sent.threadId : threadId;
+  return { status: 200, body: { ok: true, id: sent.id, threadId: sentThread ?? null }, attempted: true };
+}

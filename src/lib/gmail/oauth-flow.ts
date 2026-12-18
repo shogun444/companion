@@ -21,14 +21,17 @@ import {
 } from "./google-core.ts";
 import {
   buildAuthUrl,
+  CALENDAR_SCOPE,
   checkIdentity,
   createTransaction,
   isAllowed,
   matchesRedirectUri,
+  SEND_SCOPE,
   statesMatch,
 } from "./oauth-checks.ts";
 import {
   clearTransaction,
+  readSession,
   readTransaction,
   writeAccess,
   writeSession,
@@ -36,7 +39,8 @@ import {
   type CookieJar,
   type CookieOpts,
 } from "./session-core.ts";
-import type { ErrorCode } from "./types.ts";
+import type { AuthMode, ErrorCode } from "./types.ts";
+import { ensureAppSession, readAppSession } from "../session/app-session.ts";
 
 type Env = Record<string, string | undefined>;
 
@@ -153,10 +157,27 @@ export function startAuth(
     return redirect(`${cfg.appOrigin}${reqUrl.pathname}${reqUrl.search}`);
   }
 
-  const tx = createTransaction(deps.now ?? Date.now());
   const key = deriveKey(cfg.sessionSecret);
-  writeTransaction(jar, key, tx, cfg.redirectUri.protocol === "https:");
-  return redirect(buildAuthUrl(tx, cfg).toString());
+  const now = deps.now ?? Date.now();
+  const secure = cfg.redirectUri.protocol === "https:";
+  // The transaction (and later the connector cookies) belong to this browser's app session.
+  const uid = ensureAppSession(jar, key, secure, now);
+  const rawMode = reqUrl.searchParams.get("mode");
+  const mode: AuthMode = rawMode === "calendar" || rawMode === "send" ? rawMode : "read";
+  let loginHint: string | undefined;
+  if (mode !== "read") {
+    // Incremental authorization extends an existing, working Gmail grant.
+    const session = readSession(jar, key, uid);
+    if (!session || session.expired) {
+      const code = mode === "send" ? "send_requires_gmail" : "calendar_requires_gmail";
+      return errorRedirect(cfg.appOrigin, code, "auth start");
+    }
+    loginHint = session.email;
+  }
+
+  const tx = createTransaction(now, mode);
+  writeTransaction(jar, key, uid, tx, secure);
+  return redirect(buildAuthUrl(tx, cfg, loginHint).toString());
 }
 
 // ---------- GET /api/gmail/callback ----------
@@ -192,7 +213,9 @@ async function runCallback(
 
   const now = deps.now ?? Date.now();
   const key = deriveKey(cfg.sessionSecret);
-  const tx = readTransaction(jar, key, now);
+  // A transaction sealed for another browser's app session does not decrypt here.
+  const uid = readAppSession(jar, key);
+  const tx = readTransaction(jar, key, uid, now);
   const fail = (code: ErrorCode) => errorRedirect(cfg.appOrigin, code, "callback");
 
   const reqUrl = new URL(req.url);
@@ -200,7 +223,7 @@ async function runCallback(
 
   const q = reqUrl.searchParams;
   if (q.has("error")) return fail("consent_denied");
-  if (!tx || !statesMatch(q.get("state"), tx.state)) return fail("state_mismatch");
+  if (!uid || !tx || !statesMatch(q.get("state"), tx.state)) return fail("state_mismatch");
 
   const code = q.get("code");
   if (!code) return fail("state_mismatch");
@@ -230,23 +253,53 @@ async function runCallback(
   const identity = checkIdentity(payload, tx.nonce);
   if (!identity) return discard("identity_invalid");
 
-  if (!isAllowed(identity.email, cfg.allowlist)) return discard("account_not_allowed");
+  // allowAny: GMAIL_ALLOW_ANY_ACCOUNT=1 with no allowlist set (Requirement 16.6).
+  if (!cfg.allowAny && !isAllowed(identity.email, cfg.allowlist)) return discard("account_not_allowed");
 
-  // The user can uncheck the Gmail permission on the consent screen.
+  // Never replace a session with a different Google account; the user must
+  // Disconnect first. The existing session cookie is left untouched.
+  const existing = readSession(jar, key, uid);
+  const calendarMode = tx.mode === "calendar";
+  const sendMode = tx.mode === "send";
+  const incremental = calendarMode || sendMode;
+  if (calendarMode && !existing) return discard("calendar_requires_gmail");
+  if (sendMode && !existing) return discard("send_requires_gmail");
+  if (existing && existing.sub !== identity.sub) return discard("account_mismatch");
+
+  // Same account in an incremental mode with a scope missing: revoking would
+  // kill the whole grant, including the working Gmail session. Drop the new
+  // tokens without revoking and keep the existing session untouched.
+  if (calendarMode) {
+    if (!tokens.scopes.includes(CALENDAR_SCOPE) || !tokens.scopes.includes(GMAIL_READ_SCOPE)) {
+      return fail("consent_denied");
+    }
+  }
+  if (sendMode) {
+    if (!tokens.scopes.includes(GMAIL_READ_SCOPE)) return fail("consent_denied");
+    if (!tokens.scopes.includes(SEND_SCOPE)) return fail("send_not_granted");
+  }
+  // The user can uncheck the Gmail permission on the consent screen. In
+  // calendar mode it arrives through include_granted_scopes.
   if (!tokens.scopes.includes(GMAIL_READ_SCOPE)) return discard("consent_denied");
   if (!tokens.refreshToken) return discard("token_exchange_failed");
 
-  writeConnected(jar, key, cfg, identity, tokens.refreshToken, tokens, now);
+  // Scopes are only what Google returned for this grant (deduplicated).
+  // Send mode unions with the existing session's scopes (same account, same grant).
+  const scopes = [...new Set(sendMode && existing ? [...existing.scopes, ...tokens.scopes] : tokens.scopes)];
+  const connectedAt = incremental && existing ? existing.connectedAt : now;
+  writeConnected(jar, key, uid, cfg, identity, tokens.refreshToken, { ...tokens, scopes }, connectedAt, now);
   return redirect(`${cfg.appOrigin}/connectors?connected=1`);
 }
 
 function writeConnected(
   jar: CookieJar,
   key: Buffer,
+  uid: string,
   cfg: GmailConfig,
   identity: { sub: string; email: string },
   refreshToken: string,
   tokens: { accessToken: string; expiresAt: number; scopes: string[] },
+  connectedAt: number,
   now: number,
 ): void {
   const secure = cfg.redirectUri.protocol === "https:";
@@ -254,19 +307,21 @@ function writeConnected(
   writeSession(
     jar,
     key,
+    uid,
     {
       v: 1,
       sub: identity.sub,
       email: identity.email,
       refreshToken,
       scopes: [...tokens.scopes],
-      connectedAt: now,
+      connectedAt,
     },
     secure,
   );
   writeAccess(
     jar,
     key,
+    uid,
     { v: 1, sub: identity.sub, accessToken: tokens.accessToken, expiresAt: tokens.expiresAt },
     secure,
     now,

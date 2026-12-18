@@ -14,6 +14,7 @@ import {
 } from "../../src/lib/gmail/session-core.ts";
 import { handleDisconnect, handleStatus } from "../../src/lib/gmail/status-core.ts";
 import type { GmailSession } from "../../src/lib/gmail/types.ts";
+import { seedAppSession, UID } from "./app-session-helper.ts";
 
 // Validates: Requirements 2.1, 2.4, 2.5, 2.8, 5.6, 5.12
 // Fake values only.
@@ -63,9 +64,10 @@ function session(extra: Partial<GmailSession> = {}): GmailSession {
 
 function connectedJar(extra: Partial<GmailSession> = {}): MemoryJar {
   const jar = new MemoryJar();
-  writeSession(jar, KEY, session(extra), false);
-  writeAccess(jar, KEY, { v: 1, sub: "1234", accessToken: ACCESS, expiresAt: NOW + 3_600_000 }, false, NOW);
-  writeTransaction(jar, KEY, { state: "s", nonce: "n", verifier: "v", createdAt: NOW }, false);
+  seedAppSession(jar, KEY);
+  writeSession(jar, KEY, UID, session(extra), false);
+  writeAccess(jar, KEY, UID, { v: 1, sub: "1234", accessToken: ACCESS, expiresAt: NOW + 3_600_000 }, false, NOW);
+  writeTransaction(jar, KEY, UID, { state: "s", nonce: "n", verifier: "v", createdAt: NOW }, false);
   return jar;
 }
 
@@ -112,7 +114,8 @@ test("disconnect revokes the refresh token and clears all three cookies", async 
   for (const name of [SESSION_COOKIE, ACCESS_COOKIE, TX_COOKIE]) {
     assert.ok(jar.deleted.includes(name), `${name} deleted`);
   }
-  assert.equal(jar.store.size, 0);
+  // Disconnect keeps the browser's app session; Logout removes it.
+  assert.deepEqual([...jar.store.keys()], ["si_app"]);
   assert.ok(!JSON.stringify(res.body).includes(REFRESH));
 });
 
@@ -122,13 +125,13 @@ test("disconnect with broken config still clears cookies", async () => {
     revoke: async () => true,
   });
   assert.equal(res.status, 200);
-  assert.equal(jar.store.size, 0);
+  assert.deepEqual([...jar.store.keys()], ["si_app"]);
 });
 
 test("status returns only whitelisted keys and no token values", () => {
   const res = handleStatus(STATUS_URL, connectedJar(), CFG);
   assert.equal(res.status, 200);
-  assert.deepEqual(Object.keys(res.body).sort(), ["connectedAt", "email", "scopes", "state"]);
+  assert.deepEqual(Object.keys(res.body).sort(), ["calendar", "canSend", "connectedAt", "email", "scopes", "state"]);
   assert.equal(res.body.state, "connected");
   assert.equal(res.body.email, "demo@example.com");
   const json = JSON.stringify(res.body);

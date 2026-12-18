@@ -1,6 +1,10 @@
 "use client";
 
 import type { ChannelType } from "@/lib/components/channel-frame";
+import { itemSource, persistableItems } from "@/lib/gmail/persistence";
+import type { DigestKind, GmailSource } from "@/lib/gmail/summary-context";
+
+export { itemSource, persistableItems };
 
 export type InboxChannel = ChannelType;
 export type InboxStatus = "needs_reply" | "sent" | "archived";
@@ -22,6 +26,21 @@ export interface ThreadTurn {
   starred?: boolean;
   reactions?: Record<string, number>;
   attachments?: ThreadAttachment[];
+  /** Metadata of Gmail threads summarized in this turn. Never holds bodies. */
+  gmailSources?: GmailSource[];
+  /** Built locally (no model call); excluded from later AI request context. */
+  localOnly?: boolean;
+  /** Reply draft built from a Gmail message. IDs only, never the original email. */
+  gmailDraft?: { draftId: string; threadId: string; messageId: string; sent?: boolean };
+  /** A model-generated draft card in this turn was sent through Gmail. */
+  draftSent?: boolean;
+  /** Digest batch info for the continuation control. IDs and tokens only. */
+  gmailBatch?: {
+    kind: DigestKind;
+    remaining: number;
+    nextPageToken?: string;
+    filter?: "inbox" | "unread";
+  };
 }
 
 export interface InboxItem {
@@ -34,6 +53,9 @@ export interface InboxItem {
   timestamp: string;
   status: InboxStatus;
   messages: ThreadTurn[];
+  /** Undefined means demo data. "gmail" items live in memory only. */
+  source?: "gmail" | "demo";
+  gmail?: { threadId: string; snippet?: string; messageCount?: number };
 }
 
 const STORAGE_KEY = "smart-inbox:threads:v12";
@@ -834,16 +856,25 @@ export function loadInboxItems(): InboxItem[] {
     if (!Array.isArray(parsed) || parsed.length === 0) {
       return SEEDED_INBOX_ITEMS;
     }
-    return parsed as InboxItem[];
+    // Defense in depth: never restore live Gmail data from storage.
+    const stored = persistableItems(parsed as InboxItem[]);
+    return stored.length === 0 ? SEEDED_INBOX_ITEMS : stored;
   } catch {
     return SEEDED_INBOX_ITEMS;
   }
 }
 
+/**
+ * Writes only demo items to localStorage. Returns the full `items` array,
+ * including in-memory Gmail items, because callers feed it back into React state.
+ */
 export function saveInboxItems(items: InboxItem[]): InboxItem[] {
   if (typeof window !== "undefined") {
     try {
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(items));
+      window.localStorage.setItem(
+        STORAGE_KEY,
+        JSON.stringify(persistableItems(items)),
+      );
     } catch {
       // Ignore storage quota errors safely.
     }
@@ -859,6 +890,48 @@ export function appendThreadTurn(
   const next = items.map((item) =>
     item.id === itemId
       ? { ...item, messages: [...item.messages, turn] }
+      : item,
+  );
+  return saveInboxItems(next);
+}
+
+/**
+ * One active draft per chat: removes the chat's unsent Gmail draft turns,
+ * then appends `turn`. Sent drafts stay as history.
+ */
+export function replaceDraftTurn(items: InboxItem[], itemId: string, turn: ThreadTurn): InboxItem[] {
+  const next = items.map((item) =>
+    item.id === itemId
+      ? {
+          ...item,
+          messages: [...item.messages.filter((m) => !m.gmailDraft || m.gmailDraft.sent === true), turn],
+        }
+      : item,
+  );
+  return saveInboxItems(next);
+}
+
+/** Marks a Gmail draft turn as sent (only after Gmail returned a message ID). */
+export function markDraftTurnSent(items: InboxItem[], draftId: string): InboxItem[] {
+  const next = items.map((item) =>
+    item.messages.some((m) => m.gmailDraft?.draftId === draftId)
+      ? {
+          ...item,
+          messages: item.messages.map((m) =>
+            m.gmailDraft?.draftId === draftId ? { ...m, gmailDraft: { ...m.gmailDraft, sent: true } } : m,
+          ),
+        }
+      : item,
+  );
+  return saveInboxItems(next);
+}
+
+/** Marks the generated draft card in a turn as sent (only after Gmail returned a message ID). */
+export function markTurnDraftSent(items: InboxItem[], turnId: string): InboxItem[] {
+  if (!items.some((item) => item.messages.some((m) => m.id === turnId))) return items;
+  const next = items.map((item) =>
+    item.messages.some((m) => m.id === turnId)
+      ? { ...item, messages: item.messages.map((m) => (m.id === turnId ? { ...m, draftSent: true } : m)) }
       : item,
   );
   return saveInboxItems(next);
