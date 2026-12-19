@@ -15,6 +15,7 @@ export type RequestCategory =
   | "media"
   | "places"
   | "products"
+  | "stocks"
   | "interactive"
   | "gmail"
   | "github"
@@ -72,7 +73,7 @@ export const COMPONENT_POLICY: readonly PolicyEntry[] = [
     examples: ["Find restaurants in Siliguri", "Best cafes near Park Street", "Things to do in Lisbon"],
     components: ["DecisionCard", "ReviewRankCard", "NextSteps"],
     guidance:
-      "Call universal_lookup, then DecisionCard (domain \"place\" or \"trip\") or ReviewRankCard. Include lat/lng only when the lookup returned them and location matters.",
+      "For local businesses use universal_lookup then present_places. Otherwise call universal_lookup, then DecisionCard (domain \"place\" or \"trip\") or ReviewRankCard. Include lat/lng only when the lookup returned them and location matters.",
   },
   {
     category: "products",
@@ -80,6 +81,14 @@ export const COMPONENT_POLICY: readonly PolicyEntry[] = [
     examples: ["Best ceramide moisturizer", "Compare noise-cancelling headphones"],
     components: ["DecisionCard", "ReviewRankCard", "NextSteps"],
     guidance: "Call universal_lookup, then DecisionCard with domain \"product\" and no lat/lng.",
+  },
+  {
+    category: "stocks",
+    level: 2,
+    examples: ["How are Apple, Nvidia and Meta doing today?", "Show me Tesla stock", "Compare AMD and NVIDIA over the last month"],
+    components: ["StockMarket"],
+    guidance:
+      "Call get_stock_data FIRST, write ONE concise 1-3 sentence conversational summary using only the returned real prices/percentages/status, then immediately render StockMarket(symbols, range, asOf) using the exact resolved symbols, range, and asOf from the tool. Never add Market Snapshot headings, donut/pie charts, changePct tables, duplicate metric cards, or fabricated numbers.",
   },
   {
     category: "interactive",
@@ -171,6 +180,7 @@ const MATCHERS: Matcher[] = [
   { category: "gmail", test: /\b(?:my|latest|recent|unread)\b.*\b(?:e-?mails?|inbox|gmail|invoices?|receipts?|bills?)\b|\bgmail\b|\binbox\b/i },
   { category: "github", test: /\bgithub\b|\bpull requests?\b|\b(?:my|merged|open) prs?\b|\bcoderabbit\b|\bbount(?:y|ies)\b|\bmy contributions\b|\b(?:review|reviewer) feedback\b|\bfeedback i (?:received|got)\b/i },
   { category: "documents", test: /\b(?:csv|pdf|spreadsheet|uploaded|this file|my file|dataset)\b/i },
+  { category: "stocks", test: /\b(?:stocks?|shares?|tickers?|market close|doing today|performing (?:this week|today)|stock price)\b|\b(?:aapl|nvda|msft|tsla|meta|googl?|amzn|amd|intc|tcs|infy|reliance)\b/i },
   { category: "schedule", test: /\b(?:routine|schedule|calendar|remind me|every (?:mon|tue|wed|thu|fri|sat|sun|day|week))/i },
   { category: "interactive", test: /\b(?:create|build|make|give me)\b.*\b(?:button|calculator|timer|game|app|widget|form|counter|canvas|todo|to-do|quiz|stopwatch)\b/i },
   { category: "places", test: /\b(?:restaurants?|cafes?|hotels?|bars?|places?|things to do|near me|nearby|visit|trip|landmarks?)\b/i },

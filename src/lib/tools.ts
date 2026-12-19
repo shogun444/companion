@@ -1,29 +1,13 @@
 import type { OpenUIClient } from "@openuidev/server";
+import { recommendationPhotos } from "./recommendation-photos";
 import { executeGetWeather, getWeatherTool } from "@/lib/tools/get-weather";
+import { normalizeStockRange } from "@/lib/stocks/types";
+import { getStocksBatch } from "@/lib/stocks/yahoo";
 import { tool } from "ai";
 import { z } from "zod";
 
-async function geocodeNominatim(
-  query: string,
-  signal?: AbortSignal,
-): Promise<{ lat: number; lng: number } | null> {
-  try {
-    const url = `https://nominatim.openstreetmap.org/search?format=json&limit=1&q=${encodeURIComponent(query)}`;
-    const res = await fetch(url, {
-      signal,
-      headers: { "User-Agent": "smart-inbox-openui/1.0 (https://openui.com)" },
-    });
-    if (!res.ok) return null;
-    const data = (await res.json()) as { lat?: string; lon?: string }[];
-    const hit = data?.[0];
-    if (!hit) return null;
-    const lat = Number(hit.lat);
-    const lng = Number(hit.lon);
-    return Number.isFinite(lat) && Number.isFinite(lng) ? { lat, lng } : null;
-  } catch {
-    return null;
-  }
-}
+import { destination } from "./place-geocode";
+import { locate, placesTool } from "./place-results";
 
 export const weatherTools = {
   get_weather: tool({
@@ -36,8 +20,68 @@ export const weatherTools = {
   }),
 } as const;
 
-export const createAppTools = (openui: OpenUIClient) => ({
+export const createAppTools = (openui: OpenUIClient, save: (id:string,data:unknown)=>void = ()=>{}) => {
+  const evidence = new Map<string,string>();
+  return {
+  present_places: placesTool(openui,evidence,save),
   ...weatherTools,
+  get_stock_data: tool({
+    description:
+      "Fetch REAL stock quotes, market status, currencies, and validated performance stats from Yahoo Finance for one or more company names or ticker symbols (US, Indian NSE/BSE, global). ALWAYS call this before writing any stock summary or rendering StockMarket(symbols, range, asOf).",
+    inputSchema: z.object({
+      symbols: z
+        .array(z.string().trim().min(1))
+        .min(1)
+        .max(12)
+        .describe(
+          "Company names or ticker symbols, e.g. ['AAPL', 'NVDA', 'META'] or ['TCS', 'Infosys'] or ['Reliance Industries'].",
+        ),
+      range: z
+        .enum(["1d", "5d", "1mo", "6mo", "1y", "5y"])
+        .optional()
+        .describe(
+          "Time range inferred from the prompt: '1d' (today/default), '5d' (this week), '1mo' (last month), '6mo' (last 6 months), '1y' (last year), '5y' (last 5 years).",
+        ),
+    }),
+    execute: async ({ symbols, range }, { abortSignal, toolCallId }) => {
+      const normalizedRange = normalizeStockRange(range);
+      const data = await getStocksBatch(symbols, normalizedRange, abortSignal);
+      // Omit the full sparkline point array from LLM context to keep token usage lean;
+      save(toolCallId,data);
+      return {
+        range: data.range,
+        asOf: data.asOf,
+        source: data.source,
+        symbols: data.items.map((item) => item.symbol || item.requestedSymbol),
+        quotes: data.items.map((item) =>
+          item.ok
+            ? {
+                ok: true,
+                symbol: item.symbol,
+                companyName: item.companyName,
+                exchange: item.exchange,
+                currency: item.currency,
+                currentPrice: item.currentPrice,
+                previousClose: item.previousClose,
+                baselinePrice: item.baselinePrice,
+                baselineKind: item.baselineKind,
+                change: item.change,
+                changePercent: item.changePercent,
+                marketStatus: item.marketStatus,
+                asOf: item.asOf,
+                timezone: item.timezone,
+                historyPointCount: item.history.length,
+              }
+            : {
+                ok: false,
+                symbol: item.symbol,
+                requestedSymbol: item.requestedSymbol,
+                error: item.error,
+              },
+        ),
+      };
+    },
+  }),
   universal_lookup: tool({
     description:
       "All-in-one live search, multi-image enrichment (>= 5 distinct images), review/source evidence, and optional local geocoding tool across ALL domains (movie, place, product, trip, general, deep-dive). Always call this first when answering unscoped deep-dive questions ('tell me about X', 'full cast of X') OR scoped comparisons ('top 5 X', 'best Y').",
@@ -55,7 +99,7 @@ export const createAppTools = (openui: OpenUIClient) => ({
       entityQueries: z
         .array(z.string().trim().min(2))
         .min(1)
-        .max(6)
+        .max(16)
         .optional()
         .describe(
           "Specific names/topics to fetch targeted photos for, e.g. ['Avengers Doomsday movie poster', 'Robert Downey Jr Doctor Doom Comic-Con', 'Russo Brothers Avengers Doomsday', 'Fantastic Four First Steps cast', 'X-Men Marvel cast']",
@@ -67,7 +111,7 @@ export const createAppTools = (openui: OpenUIClient) => ({
         .describe("City/location for spatial domains (movie cinemas, restaurants, public places, trips). Leave omitted for non-spatial topics or products."),
       venueQueries: z
         .array(z.string().trim().min(2))
-        .max(6)
+        .max(16)
         .optional()
         .describe(
           "For movies/places/trips in a city: specific venue/theater names to geocode into real lat/lng coordinates for the map.",
@@ -78,11 +122,11 @@ export const createAppTools = (openui: OpenUIClient) => ({
       { abortSignal },
     ) => {
       const webPromise = openui.search.web(
-        { query, numResults: 8 },
+        { query, numResults: 10 },
         { signal: abortSignal },
       );
 
-      const targets =
+      const targets = domain==="place" ? [] :
         entityQueries && entityQueries.length > 0 ? entityQueries : [query];
 
       // Fetch per-entity images + a broad multi-result image fan-out in parallel so we always return >= 5 distinct images.
@@ -105,17 +149,17 @@ export const createAppTools = (openui: OpenUIClient) => ({
         }),
       );
 
-      const galleryImagePromise = openui.search
+      const galleryImagePromise = domain==="place" ? Promise.resolve({results:[]}) : openui.search
         .images({ query, numResults: 8 }, { signal: abortSignal })
         .catch(() => ({ results: [] }));
 
       const isSpatial =
-        Boolean(city?.trim()) &&
-        (domain === "movie" || domain === "place" || domain === "trip");
+        domain!=="place" && Boolean(city?.trim()) &&
+        (domain === "movie" || domain === "trip");
       const geoTargets = isSpatial
         ? (venueQueries && venueQueries.length > 0
             ? venueQueries
-            : domain === "place" || domain === "trip"
+            : domain === "trip"
               ? targets
               : [`${city} cinema`])
         : [];
@@ -123,10 +167,7 @@ export const createAppTools = (openui: OpenUIClient) => ({
       const geoPromise = isSpatial
         ? Promise.allSettled(
             geoTargets.map(async (v) => {
-              const q = v.toLowerCase().includes(city!.toLowerCase())
-                ? v
-                : `${v}, ${city}`;
-              const coords = await geocodeNominatim(q, abortSignal);
+              const coords = domain==="trip" ? await destination(v,"",city!,abortSignal) : await locate(v, city!, abortSignal);
               return {
                 name: v,
                 lat: coords?.lat ?? null,
@@ -186,7 +227,7 @@ export const createAppTools = (openui: OpenUIClient) => ({
 
       const sources = rawResults
         .filter((item) => Boolean(item.url))
-        .slice(0, 6)
+        .slice(0, 10)
         .map((item) => {
           let domainName = "Source";
           try {
@@ -201,6 +242,7 @@ export const createAppTools = (openui: OpenUIClient) => ({
           };
         });
 
+      for (const row of rawResults) evidence.set(row.url,[row.title,row.text,row.url].join(" "));
       return {
         domain,
         query: webSettled.query ?? query,
@@ -213,7 +255,7 @@ export const createAppTools = (openui: OpenUIClient) => ({
           publishedDate: item.publishedDate ?? null,
           author: item.author ?? null,
         })),
-        images: collectedImages.slice(0, 10),
+        images: collectedImages.slice(0, 32),
         sources,
         coordinates: geoSettled
           .map((entry) => (entry.status === "fulfilled" ? entry.value : null))
@@ -226,7 +268,7 @@ export const createAppTools = (openui: OpenUIClient) => ({
   }),
   search_reviews: tool({
     description:
-      "Search live web reviews and ratings (out of 5) for places, restaurants, products, books, or animals. Returns snippets, review sources, and exact URLs to populate 4-6 items in ReviewRankCard.",
+      "Search live web reviews and ratings (out of 5) for places, restaurants, products, books, or animals. Returns snippets, review sources, and exact URLs to populate requested items (default 10) in ReviewRankCard.",
     inputSchema: z.object({
       query: z
         .string()
@@ -239,15 +281,16 @@ export const createAppTools = (openui: OpenUIClient) => ({
         .min(4)
         .max(10)
         .optional()
-        .describe("Number of web sources to return (default 8)."),
+        .describe("Number of web sources to return (default 10)."),
     }),
     execute: async ({ query, numResults }, { abortSignal }) => {
-      const limit = numResults ?? 8;
+      const limit = numResults ?? 10;
       const webRes = await openui.search.web(
         { query, numResults: limit },
         { signal: abortSignal },
       );
 
+      for (const row of webRes.results) evidence.set(row.url,[row.title,row.text,row.url].join(" "));
       return {
         query: webRes.query,
         results: (webRes.results ?? []).map((item) => ({
@@ -263,12 +306,12 @@ export const createAppTools = (openui: OpenUIClient) => ({
   }),
   search_entity_images: tool({
     description:
-      "Fetch 1 real photo URL per item (restaurant, place, animal, product, etc.) in parallel from image search. ALWAYS call this once after picking the 4-6 items for ReviewRankCard so every item gets its own 1 accurate imageUrl.",
+      "Fetch 1 real photo URL per item (restaurant, place, animal, product, etc.) in parallel from image search. ALWAYS call this once after picking the requested items (default 10) for ReviewRankCard so every item gets its own 1 accurate imageUrl.",
     inputSchema: z.object({
       queries: z
         .array(z.string().trim().min(2))
         .min(1)
-        .max(8)
+        .max(16)
         .describe(
           "One specific search query per item, e.g. ['The Caravan Menu Thane restaurant', 'Barbeque Nation Thane', 'Hotel Satkar Residency Thane']",
         ),
@@ -276,14 +319,10 @@ export const createAppTools = (openui: OpenUIClient) => ({
     execute: async ({ queries }, { abortSignal }) => {
       const settled = await Promise.allSettled(
         queries.map(async (q) => {
-          const res = await openui.search.images(
-            { query: q, numResults: 1 },
-            { signal: abortSignal },
-          );
-          const first = res.results?.[0];
+          const [first] = await recommendationPhotos(openui.search, q, abortSignal);
           return {
             query: q,
-            imageUrl: first?.imageUrl ?? first?.thumbnailUrl ?? null,
+            imageUrl: first?.imageUrl ?? null,
             pageUrl: first?.pageUrl ?? null,
           };
         }),
@@ -455,4 +494,5 @@ export const createAppTools = (openui: OpenUIClient) => ({
     },
   }),
   ...openui.search.tools({ numResults: 8 }),
-} as const);
+} as const;
+};
