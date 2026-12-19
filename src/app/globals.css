@@ -3217,4 +3217,110 @@ button.oui-workspace-header-label {
 .oui-row-state[data-dark=true]::before { content:""; background:#70caff; width:6px; height:6px; border-radius:50%; margin-right:6px; }
 .oui-row-initials { justify-content:center; background:#d4ecf8; color:#21536c; margin-right:8px; width:27px; height:27px; padding:0; font-size:11px; }
 .oui-row:nth-child(even) .oui-row-initials { color:#35457c; background:#e0e6ff; }
+/* Native modal layer keeps the table geometry and scroll position intact. */
+.oui-record-overlay {
+  position:fixed;
+  inset:0;
+  z-index:10001;
+  width:100%;
+  height:100%;
+  max-width:none;
+  max-height:none;
+  padding:0;
+  margin:0;
+  border:none;
+  background:transparent;
+  overflow:hidden;
+  overscroll-behavior:contain;
+  color:#151517;
+  font:13px/1.45 var(--openui-intelligent-font);
+  font-variant-numeric:tabular-nums;
+}
+.oui-record-overlay::backdrop { background:#fafafc40; backdrop-filter:blur(5px); }
+.oui-row-spotlight {
+  position:absolute;
+  left:var(--row-left);
+  top:calc(var(--row-center) - var(--row-half));
+  width:var(--row-width);
+  height:calc(2 * var(--row-half));
+  border-radius:14px 0 0 14px;
+  background:white;
+  box-shadow:0 6px 22px #16161e1c, 0 0 0 1px #14141b0a;
+  overflow:hidden;
+  pointer-events:none;
+}
+.oui-row-spotlight > div {
+  display:grid;
+  grid-template-columns:var(--cell-widths);
+  align-items:center;
+  transform:translateX(var(--row-offset));
+  height:100%;
+}
+.oui-row-spotlight > div > span {
+  white-space:nowrap;
+  overflow:hidden;
+  text-overflow:ellipsis;
+  padding:0 7px;
+  font-weight:500;
+}
+.oui-row-spotlight > div > span:first-child { display:grid; place-items:center; padding:0; }
+.oui-row-spotlight svg { padding:3px; background:#171719; color:white; border-radius:50%; }
+.oui-row-detail {
+  position:absolute;
+  left:var(--card-left);
+  top:0;
+  transform:translateY(clamp(14px, var(--row-center) - 50%, 100dvh - 100% - 14px));
+  width:var(--card-width);
+  max-height:calc(100dvh - 28px);
+  box-sizing:border-box;
+  overflow:auto;
+  overscroll-behavior:contain;
+  overflow-wrap:anywhere;
+  background:white;
+  border-radius:22px;
+  box-shadow:0 15px 54px #18181b21, 0 2px 8px #18181b0a;
+  text-align:left;
+  white-space:normal;
+}
+.oui-row-detail header {
+  display:flex; align-items:center; gap:8px; padding:14px 16px;
+  background:white; position:sticky; top:0; z-index:1;
+}
+.oui-row-detail svg { flex-shrink:0; }
+.oui-detail-tag { color:#65656c; font-size:12px; background:#f4f4f6; border-radius:8px; padding:3px 7px; }
+.oui-row-detail header .oui-row-open { margin-left:auto; flex-shrink:0; }
+.oui-detail-customer { display:flex; align-items:center; margin:0 18px 16px; font-size:17px; font-weight:650; letter-spacing:-.025em; }
+.oui-detail-customer .oui-row-initials { flex:none; width:40px; height:40px; font-size:14px; margin-right:11px; }
+.oui-detail-summary {
+  display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap;
+  background:#f5f5f7; margin:0 16px 12px; padding:14px; border-radius:15px;
+}
+.oui-detail-summary > div > span, .oui-row-detail dt {
+  display:flex; align-items:center; gap:7px; color:#616169; font-weight:500;
+}
+.oui-detail-summary strong { display:block; font-size:25px; letter-spacing:-.04em; line-height:1.25; margin-top:4px; }
+.oui-row-detail dl { margin:0; padding:0 20px 10px; }
+.oui-row-detail dl div {
+  display:grid; grid-template-columns:minmax(0,2fr) minmax(0,3fr);
+  gap:12px; padding:12px 0; line-height:1.5;
+}
+.oui-row-detail dl div + div { border-top:1px solid #ededf1; }
+.oui-row-detail dd { margin:0; text-align:right; font-weight:600; }
+@media (max-width:759px) {
+  .oui-row-spotlight { border-radius:12px; }
+  .oui-row-detail header { padding:10px 14px; }
+  .oui-detail-customer { margin-bottom:10px; }
+  .oui-detail-summary { padding:10px 12px; margin-bottom:6px; }
+  .oui-row-detail dl div { padding:9px 0; }
+  .oui-row-detail {
+    transform:none;
+    top:calc(var(--row-center) + var(--row-half) + 8px);
+    max-height:calc(100dvh - var(--row-center) - var(--row-half) - 22px);
+  }
+  .oui-record-overlay[data-above=true] .oui-row-detail {
+    top:auto;
+    bottom:calc(100dvh - var(--row-center) + var(--row-half) + 8px);
+    max-height:calc(var(--row-center) - var(--row-half) - 22px);
+  }
+}
 .oui-flow-range { margin-top:8px; color:#63636b; font-size:12px; }

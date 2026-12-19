@@ -21,7 +21,7 @@ export function MetricCard({ label, value, sublabel, href }: MetricCardProps) {
       <div style={{ fontSize: 12, color: color.muted, fontWeight: 550 }}>{label}</div>
       <div
         style={{
-          fontSize: 22,
+          fontSize: 24,
           fontWeight: 680,
           letterSpacing: "-0.02em",
           lineHeight: 1.2,
@@ -34,7 +34,7 @@ export function MetricCard({ label, value, sublabel, href }: MetricCardProps) {
       {sublabel && <div style={{ fontSize: 12, color: color.subtle }}>{sublabel}</div>}
     </>
   );
-  const style: CSSProperties = { ...cardStyle, display: "grid", gap: 4, minWidth: 0, textDecoration: "none" };
+  const style: CSSProperties = { ...cardStyle, border: "none", borderRadius: 14, background: "#fff", display: "grid", gap: 4, minWidth: 0, textDecoration: "none" };
   if (safe) {
     return (
       <a href={safe} target="_blank" rel="noopener noreferrer nofollow" title={safe} style={style}>
@@ -50,7 +50,7 @@ export interface MetricRowProps {
   minWidth?: number;
 }
 
-export function MetricRow({ items, minWidth = 150 }: MetricRowProps) {
+export function MetricRow({ items, minWidth = 175 }: MetricRowProps) {
   const list = Array.isArray(items) ? items : [];
   if (list.length === 0) return null;
   return (

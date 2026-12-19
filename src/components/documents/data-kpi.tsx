@@ -38,7 +38,7 @@ function DataKpiView({ doc, metrics }: { doc: StoredDoc; metrics: KpiMetricSpec[
   const { values, totalRows } = result.value;
 
   return (
-    <div style={{ display: "grid", gap: 8, minWidth: 0 }}>
+    <div className="oui-analytics-card">
       <MetricRow
         items={values.map((v) => ({
           label: v.label,
