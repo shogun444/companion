@@ -160,6 +160,265 @@ select {
   transform: translateY(0);
 }
 
+/* Application outer shell & softly rounded main workspace (Images 1 & 2) */
+.oui-app-shell {
+  height: 100vh;
+  height: 100dvh;
+  width: 100%;
+  display: flex;
+  background: var(--oui-canvas-bg, #f4f4f3);
+  color: #18181b;
+  overflow: hidden;
+  padding-left: env(safe-area-inset-left, 0px);
+  padding-right: env(safe-area-inset-right, 0px);
+}
+
+.oui-app-main {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  margin: 8px 8px 8px 0;
+  border-radius: 16px;
+  border: 1px solid rgba(15, 23, 42, 0.06);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  position: relative;
+}
+
+.oui-sidebar-icon-slot {
+  width: 40px;
+  height: 40px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.oui-sidebar-float-label {
+  position: absolute;
+  left: 44px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 110ms ease;
+}
+
+.oui-sidebar-float-label[data-open="true"] {
+  opacity: 1;
+  transition: opacity 160ms ease 55ms;
+}
+
+.oui-sidebar-collapse-btn {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 110ms ease, background-color 140ms ease;
+}
+
+.oui-sidebar-collapse-btn[data-open="true"] {
+  opacity: 1;
+  pointer-events: auto;
+  transition: opacity 160ms ease 55ms, background-color 140ms ease;
+}
+
+.oui-sidebar-newchat-ring {
+  width: 28px;
+  height: 28px;
+  border-radius: 9999px;
+  border: 1.5px solid rgba(17, 17, 17, 0.16);
+  background: #ffffff;
+  color: #111111;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: width 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    height 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 140ms ease,
+    border-color 140ms ease;
+}
+
+.oui-workspace-sidebar[data-expanded="false"] .oui-sidebar-newchat-ring {
+  width: 36px;
+  height: 36px;
+}
+
+.oui-workspace-sidebar[data-expanded="false"] .oui-sidebar-newchat-circle:hover {
+  background: transparent !important;
+}
+
+.oui-workspace-sidebar[data-expanded="false"] .oui-sidebar-newchat-circle:hover .oui-sidebar-newchat-ring {
+  background: #f8f8f7;
+  border-color: rgba(17, 17, 17, 0.24);
+}
+
+.oui-sidebar-history-wrap {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  opacity: 0;
+  pointer-events: none;
+  transform: translateX(-6px);
+  visibility: hidden;
+  transition: opacity 110ms ease, transform 140ms ease, visibility 0s linear 140ms;
+}
+
+.oui-sidebar-history-wrap[data-open="true"] {
+  opacity: 1;
+  pointer-events: auto;
+  transform: translateX(0);
+  visibility: visible;
+  transition: opacity 160ms ease 50ms,
+    transform 200ms cubic-bezier(0.22, 1, 0.36, 1),
+    visibility 0s;
+}
+
+.oui-sidebar-section-label {
+  padding: 6px 10px 4px;
+  font-size: 11px;
+  font-weight: 600;
+  color: #63636a;
+  letter-spacing: -0.005em;
+}
+
+.oui-sidebar-archived-toggle {
+  border: none;
+  border-radius: 8px;
+  padding: 5px 8px;
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+  cursor: pointer;
+  background: transparent;
+  color: #71717a;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+
+.oui-sidebar-archived-toggle:hover {
+  background: rgba(17, 17, 17, 0.055);
+  color: #18181b;
+}
+
+.oui-sidebar-archived-toggle:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 2px rgba(24, 24, 27, 0.24);
+}
+
+.oui-sidebar-avatar {
+  width: 30px;
+  height: 30px;
+  border-radius: 9999px;
+  background: #e4e4e7;
+  color: #18181b;
+  font-size: 11.5px;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+/* Floating account menu popover anchored to bottom avatar (Images 3 & 4) */
+.oui-account-popover {
+  position: absolute;
+  left: 10px;
+  bottom: calc(100% + 4px);
+  width: 244px;
+  max-width: calc(100vw - 24px);
+  background: #ffffff;
+  border-radius: 14px;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  box-shadow: 0 10px 30px rgba(15, 23, 42, 0.1), 0 2px 6px rgba(15, 23, 42, 0.04);
+  padding: 6px;
+  z-index: 80;
+  display: grid;
+  gap: 2px;
+}
+
+.oui-workspace-sidebar[data-expanded="false"] .oui-account-popover {
+  left: 52px;
+  bottom: 10px;
+}
+
+.oui-account-popover-header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 8px 9px;
+}
+
+.oui-account-name {
+  font-size: 13px;
+  font-weight: 600;
+  color: #111111;
+  letter-spacing: -0.014em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.oui-account-email {
+  font-size: 11.5px;
+  color: #6b6b70;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.oui-account-divider {
+  height: 1px;
+  background: #ececea;
+  margin: 3px 6px;
+}
+
+.oui-account-item {
+  width: 100%;
+  border: none;
+  background: transparent;
+  color: #18181b;
+  text-decoration: none;
+  border-radius: 9px;
+  padding: 8px 10px;
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: -0.012em;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+.oui-account-item:hover:not(:disabled):not([aria-disabled="true"]) {
+  background: rgba(15, 23, 42, 0.055);
+  color: #111111;
+}
+
+.oui-account-item:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 2px rgba(24, 24, 27, 0.24);
+}
+
+.oui-account-item:disabled,
+.oui-account-item[aria-disabled="true"] {
+  color: #9ca3af;
+  cursor: default;
+}
+
+.oui-account-hint {
+  font-size: 11px;
+  color: #6b7280;
+  font-weight: 500;
+}
+
+.oui-sidebar-backdrop {
+  display: none;
+}
+
 /* Sidebar logo & collapsed item hover tooltips */
 .oui-sidebar-logo-btn,
 .oui-sidebar-btn {
@@ -174,7 +433,7 @@ select {
 .oui-logo-tooltip,
 .oui-sidebar-tooltip {
   position: absolute;
-  left: 44px;
+  left: 48px;
   top: 50%;
   transform: translateY(-50%) translateX(-4px);
   padding: 4px 9px;
@@ -193,7 +452,9 @@ select {
 }
 
 .oui-sidebar-logo-btn:hover .oui-logo-tooltip,
-.oui-workspace-sidebar[data-expanded="false"] .oui-sidebar-btn:hover .oui-sidebar-tooltip {
+.oui-sidebar-logo-btn:focus-visible .oui-logo-tooltip,
+.oui-workspace-sidebar[data-expanded="false"] .oui-sidebar-btn:hover .oui-sidebar-tooltip,
+.oui-workspace-sidebar[data-expanded="false"] .oui-sidebar-btn:focus-visible .oui-sidebar-tooltip {
   opacity: 1;
   transform: translateY(-50%) translateX(0);
 }
@@ -205,6 +466,15 @@ select {
 
 .oui-sidebar-btn:hover {
   background: rgba(15, 23, 42, 0.055) !important;
+}
+
+.oui-sidebar-btn[aria-current="page"]:hover {
+  background: rgba(17, 17, 17, 0.085) !important;
+}
+
+.oui-sidebar-newchat-circle:hover {
+  background: #f8f8f7 !important;
+  border-color: rgba(17, 17, 17, 0.24) !important;
 }
 
 /* Unarchive action on archived sidebar rows: shown on hover or keyboard focus */
@@ -238,7 +508,8 @@ select {
   color: #111111;
 }
 
-.oui-sidebar-row:hover:has(.oui-sidebar-unarchive) .oui-sidebar-btn {
+.oui-sidebar-row:hover:has(.oui-sidebar-unarchive) .oui-sidebar-btn,
+.oui-sidebar-row:focus-within:has(.oui-sidebar-unarchive) .oui-sidebar-btn {
   padding-right: 78px !important;
 }
 
@@ -274,12 +545,12 @@ select {
   cursor: pointer;
 }
 
-.oui-inbox-activity-entry + .oui-inbox-activity-entry {
+.oui-inbox-activity-entry+.oui-inbox-activity-entry {
   border-top: 1px solid var(--oui-divider, #eaeae7);
 }
 
 .oui-inbox-activity-entry strong,
-.oui-inbox-activity-meta > :first-child {
+.oui-inbox-activity-meta> :first-child {
   color: var(--oui-text, #18181b);
   font-weight: 600;
 }
@@ -1779,14 +2050,39 @@ button.oui-workspace-header-label {
 }
 
 @media (max-width: 720px) {
-  .oui-workspace-sidebar[data-expanded="true"] {
-    position: absolute !important;
-    inset: 0 auto 0 0;
-    box-shadow: 8px 0 24px #25203920;
+  .oui-app-main {
+    margin: 0;
+    border-radius: 0;
+    border: 0;
   }
 
-  .oui-workspace-sidebar[data-expanded="true"]+main {
+  .oui-sidebar-backdrop {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 25;
+    background: rgba(17, 17, 17, 0.22);
+  }
+
+  .oui-workspace-sidebar {
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+
+  .oui-workspace-sidebar[data-expanded="true"] {
+    position: fixed !important;
+    inset: 0 auto 0 0;
+    z-index: 40;
+    box-shadow: 10px 0 30px rgba(15, 23, 42, 0.14);
+  }
+
+  .oui-workspace-sidebar[data-expanded="true"]+.oui-app-main {
     margin-inline-start: 60px;
+  }
+
+  .oui-workspace-sidebar[data-expanded="false"] .oui-account-popover {
+    left: 50px;
+    bottom: calc(10px + env(safe-area-inset-bottom, 0px));
+    width: min(244px, calc(100vw - 72px));
   }
 }
 
@@ -1795,10 +2091,31 @@ button.oui-workspace-header-label {
     transform: none;
   }
 
+  .oui-workspace-sidebar,
+  .oui-sidebar-btn,
+  .oui-sidebar-logo-btn,
+  .oui-logo-tooltip,
+  .oui-sidebar-tooltip,
+  .oui-sidebar-archived-toggle,
+  .oui-sidebar-unarchive,
+  .oui-sidebar-float-label,
+  .oui-sidebar-collapse-btn,
+  .oui-sidebar-newchat-ring,
+  .oui-sidebar-history-wrap,
+  .oui-email-receipt,
+  .oui-email-receipt-tooltip,
+  .oui-account-item,
+  .oui-timeline-event,
+  .oui-timeline-time-chip,
+  .oui-dark-popover,
+  .oui-dark-picker-pill,
+  .oui-calendar-timeline-toggle,
+  .oui-calendar-slot-btn,
   .oui-winter-home *,
   .oui-winter-home *::after {
     animation-duration: 0s !important;
     transition-duration: 0s !important;
+    transition-delay: 0s !important;
   }
 }
 
