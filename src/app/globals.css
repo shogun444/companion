@@ -39,33 +39,135 @@
 
 .oui-map-unavailable {
   position: absolute;
+  z-index: 40;
   inset: auto 54px 12px auto;
-  max-width: 40%;
+  max-width: 60%;
   margin: 0;
-  color: #fff;
+  padding: 6px 12px;
+  border-radius: 9999px;
+  background: rgba(255, 255, 255, 0.94);
+  border: 1px solid rgba(17, 17, 17, 0.08);
+  color: #3f3f46;
   font-size: 12px;
+  font-weight: 500;
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.08);
+}
+
+/* Single persistent floating card on the map: smoothly expands from compact list to rich detail */
+.oui-map-smart-card {
+  position: absolute;
+  z-index: 35;
+  top: 56px;
+  left: 12px;
+  width: min(272px, calc(100% - 24px));
+  max-height: min(380px, calc(100% - 76px));
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: 18px;
+  background: rgba(255, 255, 255, 0.97);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid rgba(17, 17, 17, 0.07);
+  box-shadow: 0 12px 32px rgba(15, 23, 42, 0.12);
+  color: #18181b;
+  cursor: default;
+  transition:
+    width 280ms cubic-bezier(0.22, 1, 0.36, 1),
+    max-height 280ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-radius 240ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 260ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.oui-map-smart-card[data-expanded="true"] {
+  width: min(392px, calc(100% - 24px));
+  max-height: min(560px, calc(100% - 72px));
+  border-radius: 22px;
+  box-shadow: 0 18px 42px rgba(15, 23, 42, 0.16);
+}
+
+.oui-map-card-reveal {
+  animation: oui-map-detail-in 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes oui-map-detail-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.oui-map-smart-list {
+  margin: 0;
+  padding: 0 8px 8px;
+  list-style: none;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+}
+
+.oui-map-smart-list button {
+  display: grid;
+  gap: 2px;
+  width: 100%;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 140ms ease;
+}
+
+.oui-map-smart-list button:hover,
+.oui-map-smart-list button[aria-pressed="true"] {
+  background: #f4f4f5;
+}
+
+.oui-map-smart-list button:focus-visible {
+  outline: 2px solid #18181b;
+  outline-offset: -2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .oui-map-smart-card {
+    transition: none !important;
+  }
+  .oui-map-card-reveal {
+    animation: none !important;
+  }
 }
 
 .oui-map-place-list {
   position: absolute;
   z-index: 35;
   inset: 56px auto auto 12px;
-  width: min(57%, 360px);
+  width: min(57%, 340px);
   max-height: calc(100% - 72px);
   overflow: auto;
   overscroll-behavior: contain;
   touch-action: pan-y;
   padding: 10px;
   border-radius: 18px;
-  background: #1b1f22;
-  color: #f5f5f5;
+  background: rgba(255, 255, 255, 0.96);
+  backdrop-filter: blur(14px);
+  border: 1px solid rgba(17, 17, 17, 0.07);
+  box-shadow: 0 12px 32px rgba(15, 23, 42, 0.12);
+  color: #18181b;
   cursor: default;
 }
 
 .oui-map-place-list h3 {
-  margin: 5px 8px 8px;
-  font-size: 13px;
-  font-weight: 600;
+  margin: 4px 8px 6px;
+  font-size: 12.5px;
+  font-weight: 650;
+  color: #111111;
 }
 
 .oui-map-place-list ul {
@@ -76,9 +178,9 @@
 
 .oui-map-place-list button {
   display: grid;
-  gap: 3px;
+  gap: 2px;
   width: 100%;
-  padding: 10px 8px;
+  padding: 8px 9px;
   border: 0;
   border-radius: 10px;
   background: transparent;
@@ -86,32 +188,36 @@
   font: inherit;
   text-align: left;
   cursor: pointer;
+  transition: background-color 120ms ease;
 }
 
 .oui-map-place-list button:hover,
 .oui-map-place-list button[aria-pressed="true"] {
-  background: #2a3035;
+  background: #f4f4f5;
 }
 
 .oui-map-place-list button:focus-visible {
-  outline: 2px solid #9ec8ff;
+  outline: 2px solid #18181b;
   outline-offset: -2px;
 }
 
 .oui-map-place-list strong {
   font-size: 13px;
   font-weight: 600;
+  color: #111111;
 }
 
 .oui-map-place-list span {
-  color: #bec5cf;
-  font-size: 12px;
+  color: #6b6b70;
+  font-size: 11.5px;
   overflow-wrap: anywhere;
 }
 
 .oui-map-photo-source {
-  color: #bec5cf;
-  font-size: 11.5px;
+  color: #6b6b70;
+  font-size: 11px;
+  text-decoration: underline;
+  text-underline-offset: 2px;
 }
 
 *,

@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
+import { BrandMark } from "@/components/brand-mark";
 import { PlaceMapBasemap } from "@/lib/components/place-map-basemap";
 
 export interface MapPlaceReview {
@@ -41,10 +42,118 @@ export interface PlaceMapPanelProps {
 }
 
 interface GeocodedMarker {
+  id: string;
   name: string;
   lat: number;
   lng: number;
   exact: boolean;
+}
+
+function placeEntityId(name: string): string {
+  return name.trim().toLowerCase().replace(/\s+/g, " ");
+}
+
+function MapReviewCarousel({ reviews }: { reviews: MapPlaceReview[] }) {
+  const [idx, setIdx] = useState(0);
+  if (reviews.length === 0) return null;
+  const safeIdx = Math.min(idx, reviews.length - 1);
+  const rev = reviews[safeIdx];
+  const revHref = safeHttp(rev.sourceUrl);
+  const hasPrev = safeIdx > 0;
+  const hasNext = safeIdx < reviews.length - 1;
+
+  return (
+    <div style={{ display: "grid", gap: 6 }}>
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+        <span style={{ fontSize: 12, fontWeight: 650, color: "#18181b" }}>
+          Reviews ({reviews.length})
+        </span>
+        {reviews.length > 1 && (
+          <div className="oui-review-carousel-controls">
+            <span style={{ fontSize: 11, color: "#71717a", fontVariantNumeric: "tabular-nums", marginRight: 2 }}>
+              {safeIdx + 1} / {reviews.length}
+            </span>
+            <button
+              type="button"
+              className="oui-review-arrow-btn"
+              disabled={!hasPrev}
+              aria-label="Previous review"
+              onClick={() => setIdx(Math.max(0, safeIdx - 1))}
+            >
+              <svg width="13" height="13" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="m12.5 15-5-5 5-5" />
+              </svg>
+            </button>
+            <button
+              type="button"
+              className="oui-review-arrow-btn"
+              disabled={!hasNext}
+              aria-label="Next review"
+              onClick={() => setIdx(Math.min(reviews.length - 1, safeIdx + 1))}
+            >
+              <svg width="13" height="13" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="m7.5 15 5-5-5-5" />
+              </svg>
+            </button>
+          </div>
+        )}
+      </div>
+
+      <div
+        role="region"
+        aria-label="Venue reviews"
+        tabIndex={reviews.length > 1 ? 0 : undefined}
+        onKeyDown={(e) => {
+          if (reviews.length <= 1) return;
+          if (e.key === "ArrowLeft" && hasPrev) {
+            e.preventDefault();
+            setIdx(safeIdx - 1);
+          } else if (e.key === "ArrowRight" && hasNext) {
+            e.preventDefault();
+            setIdx(safeIdx + 1);
+          }
+        }}
+        style={{
+          background: "#f7f7f5",
+          borderRadius: 14,
+          padding: "11px 13px",
+          display: "grid",
+          gap: 8,
+          minHeight: 82,
+        }}
+      >
+        <div style={{ fontSize: 12, lineHeight: 1.48, color: "#27272a", fontStyle: "italic" }}>
+          &ldquo;{rev.snippet}&rdquo;
+        </div>
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6, flexWrap: "wrap" }}>
+          <span style={{ fontSize: 11, color: "#6b6b70" }}>
+            {[rev.author, rev.rating].filter(Boolean).join(" · ")}
+          </span>
+          {revHref ? (
+            <a
+              href={revHref}
+              target="_blank"
+              rel="noopener noreferrer"
+              style={{
+                fontSize: 10.5,
+                fontWeight: 600,
+                color: "#1a56db",
+                background: "#eff6ff",
+                padding: "2px 8px",
+                borderRadius: 9999,
+                textDecoration: "none",
+                whiteSpace: "nowrap",
+              }}
+            >
+              {rev.sourceName} ↗
+            </a>
+          ) : (
+            <span style={{ fontSize: 10.5, color: "#6b6b70" }}>{rev.sourceName}</span>
+          )}
+        </div>
+      </div>
+    </div>
+  );
 }
 
 const TILE_SIZE = 256;
@@ -147,9 +256,6 @@ function getPlaceCategoryEmoji(pin?: MapPlacePin, location?: string): string {
   return "📍";
 }
 
-const MAP_THUMB_FALLBACK =
-  "https://images.unsplash.com/photo-1517248135467-4c7edcad34c4?auto=format&fit=crop&w=600&q=80";
-
 function safeHttp(url?: string): string | null {
   if (!url) return null;
   try {
@@ -182,7 +288,10 @@ export function PlaceMapPanel({
   cameraRef.current = camera;
   const animRafRef = useRef<number | null>(null);
   const [markers, setMarkers] = useState<GeocodedMarker[]>([]);
+  const [unlocatedIds, setUnlocatedIds] = useState<ReadonlySet<string>>(() => new Set());
   const [loading, setLoading] = useState(false);
+  const placesRef = useRef(places);
+  placesRef.current = places;
 
   const zoom = camera.zoom;
   const center = { lat: camera.lat, lng: camera.lng };
@@ -312,33 +421,43 @@ export function PlaceMapPanel({
   useEffect(() => {
     let cancelled = false;
     const controller = new AbortController();
+    const currentPlaces = placesRef.current;
 
     async function geocode() {
-      const preResolved = places
-        .map((p) =>
+      const preResolved: GeocodedMarker[] = [];
+      for (const p of currentPlaces) {
+        if (
           typeof p.lat === "number" &&
           Number.isFinite(p.lat) &&
           typeof p.lng === "number" &&
-          Number.isFinite(p.lng)
-            ? { name: p.name, lat: p.lat, lng: p.lng, exact: true }
-            : null,
-        )
-        .filter((m): m is GeocodedMarker => Boolean(m));
+          Number.isFinite(p.lng) &&
+          Math.abs(p.lat) <= 90 &&
+          Math.abs(p.lng) <= 180
+        ) {
+          preResolved.push({
+            id: placeEntityId(p.name),
+            name: p.name,
+            lat: p.lat,
+            lng: p.lng,
+            exact: true,
+          });
+        }
+      }
 
       if (preResolved.length > 0) {
-        const avgLat =
-          preResolved.reduce((acc, m) => acc + m.lat, 0) / preResolved.length;
-        const avgLng =
-          preResolved.reduce((acc, m) => acc + m.lng, 0) / preResolved.length;
+        const avgLat = preResolved.reduce((acc, m) => acc + m.lat, 0) / preResolved.length;
+        const avgLng = preResolved.reduce((acc, m) => acc + m.lng, 0) / preResolved.length;
         animateCameraTo({ lat: avgLat, lng: avgLng, zoom: 13 }, 460);
         setMarkers(preResolved);
       }
 
-      if (preResolved.length === places.length && preResolved.length > 0) {
+      if (preResolved.length === currentPlaces.length && preResolved.length > 0) {
+        setUnlocatedIds(new Set());
         setLoading(false);
         return;
       }
 
+      const preIds = new Set(preResolved.map((m) => m.id));
       setLoading(true);
       try {
         const res = await fetch("/api/geocode", {
@@ -347,21 +466,55 @@ export function PlaceMapPanel({
           body: placesKey,
           signal: controller.signal,
         });
-        if (!res.ok) return;
+        if (!res.ok) {
+          if (!cancelled) {
+            setMarkers(preResolved);
+            setUnlocatedIds(
+              new Set(
+                currentPlaces
+                  .map((p) => placeEntityId(p.name))
+                  .filter((id) => !preIds.has(id)),
+              ),
+            );
+          }
+          return;
+        }
         const data = (await res.json()) as {
-          center?: { lat: number; lng: number };
-          markers?: GeocodedMarker[];
+          center?: { lat: number; lng: number } | null;
+          markers?: Array<{ name: string; lat: number; lng: number; exact: boolean }>;
+          unlocated?: string[];
         };
         if (cancelled) return;
-        if (data.center && preResolved.length === 0) {
-          animateCameraTo({ lat: data.center.lat, lng: data.center.lng, zoom: 13 }, 460);
-        }
+        const merged: GeocodedMarker[] = [...preResolved];
         if (Array.isArray(data.markers)) {
-          const merged = [
-            ...preResolved,
-            ...data.markers.filter((marker) => !preResolved.some((direct) => direct.name === marker.name)),
-          ];
-          setMarkers(merged);
+          for (const marker of data.markers) {
+            const id = placeEntityId(marker.name);
+            if (preIds.has(id) || merged.some((m) => m.id === id)) continue;
+            if (Number.isFinite(marker.lat) && Number.isFinite(marker.lng)) {
+              merged.push({ ...marker, id });
+            }
+          }
+        }
+        setMarkers(merged);
+        const locatedIds = new Set(merged.map((m) => m.id));
+        const missing = new Set<string>();
+        for (const p of currentPlaces) {
+          const id = placeEntityId(p.name);
+          if (!locatedIds.has(id)) missing.add(id);
+        }
+        if (Array.isArray(data.unlocated)) {
+          for (const name of data.unlocated) missing.add(placeEntityId(name));
+        }
+        setUnlocatedIds(missing);
+
+        if (preResolved.length === 0) {
+          if (merged.length > 0) {
+            const avgLat = merged.reduce((acc, m) => acc + m.lat, 0) / merged.length;
+            const avgLng = merged.reduce((acc, m) => acc + m.lng, 0) / merged.length;
+            animateCameraTo({ lat: avgLat, lng: avgLng, zoom: 13 }, 460);
+          } else if (data.center) {
+            animateCameraTo({ lat: data.center.lat, lng: data.center.lng, zoom: 13 }, 460);
+          }
         }
       } catch {
         // Ignore aborts cleanly.
@@ -370,44 +523,61 @@ export function PlaceMapPanel({
       }
     }
 
-    if (places.length > 0) {
+    if (currentPlaces.length > 0) {
       void geocode();
+    } else {
+      setMarkers([]);
+      setUnlocatedIds(new Set());
     }
     return () => {
       cancelled = true;
       controller.abort();
     };
-  }, [placesKey, places]);
+  }, [placesKey]);
+
+  const activeEntityId = activePlaceName ? placeEntityId(activePlaceName) : null;
+  const prevActiveEntityRef = useRef<string | null>(activeEntityId);
 
   useEffect(() => {
-    if (!activePlaceName) return;
-    setSheetHiddenFor(null);
-    const found = markers.find((m) => m.name === activePlaceName);
+    if (prevActiveEntityRef.current !== activeEntityId) {
+      prevActiveEntityRef.current = activeEntityId;
+      setSheetHiddenFor(null);
+    }
+    if (!activeEntityId) return;
+    const found = markers.find((m) => m.id === activeEntityId);
     if (found) {
-      // Slightly shift camera west so the selected pin stays cleanly visible beside the 57% left detail sheet.
-      const targetZoom = Math.max(cameraRef.current.zoom, 14.6);
+      // Gently center the selected pin beside the expanded card without pushing sibling pins off-screen.
+      const targetZoom = Math.max(cameraRef.current.zoom, 13.8);
       const scale = TILE_SIZE * Math.pow(2, targetZoom);
       const pinWorldX = lngToWorldX(found.lng, targetZoom);
-      const shiftedWorldX = pinWorldX - size.width * 0.22;
+      const shiftedWorldX = pinWorldX - size.width * 0.16;
       const shiftedLng = (shiftedWorldX / scale) * 360 - 180;
-      animateCameraTo({ lat: found.lat, lng: shiftedLng, zoom: targetZoom }, 520);
+      animateCameraTo({ lat: found.lat, lng: shiftedLng, zoom: targetZoom }, 460);
     }
-  }, [activePlaceName, markers, size.width]);
+  }, [activeEntityId, markers, size.width]);
 
   const activePlaceDetail = useMemo(
     () =>
-      activePlaceName && sheetHiddenFor !== activePlaceName
-        ? places.find((p) => p.name === activePlaceName) ?? null
+      activeEntityId && sheetHiddenFor !== activeEntityId
+        ? places.find((p) => placeEntityId(p.name) === activeEntityId) ?? null
         : null,
-    [activePlaceName, places, sheetHiddenFor],
+    [activeEntityId, places, sheetHiddenFor],
   );
 
   const [placePhoto, setPlacePhoto] = useState<{ query: string; imageUrl: string; pageUrl: string | null } | null>(null);
+  const [failedPhotoUrls, setFailedPhotoUrls] = useState<ReadonlySet<string>>(() => new Set());
+  const [loadedDetailPhotoUrls, setLoadedDetailPhotoUrls] = useState<ReadonlySet<string>>(() => new Set());
+  const detailImgRef = useRef<HTMLImageElement>(null);
+  const [photoLoading, setPhotoLoading] = useState(false);
   const photoQuery = activePlaceDetail && !safeHttp(activePlaceDetail.photoUrl)
     ? [activePlaceDetail.name, location].filter(Boolean).join(" ")
     : null;
   useEffect(() => {
-    if (!photoQuery) return;
+    if (!photoQuery) {
+      setPhotoLoading(false);
+      return;
+    }
+    setPhotoLoading(true);
     const controller = new AbortController();
     void fetch("/api/place-photo?q=" + encodeURIComponent(photoQuery), { signal: controller.signal })
       .then((response) => response.ok ? response.json() : null)
@@ -417,10 +587,33 @@ export function PlaceMapPanel({
           setPlacePhoto({ query: photoQuery, imageUrl, pageUrl: typeof photo?.pageUrl === "string" ? safeHttp(photo.pageUrl) : null });
         }
       })
-      .catch(() => {});
+      .catch(() => {})
+      .finally(() => {
+        if (!controller.signal.aborted) setPhotoLoading(false);
+      });
     return () => controller.abort();
   }, [photoQuery]);
   const selectedPhoto = placePhoto?.query === photoQuery ? placePhoto : null;
+  const activeDetailPhotoUrl = activePlaceDetail
+    ? safeHttp(activePlaceDetail.photoUrl) ?? selectedPhoto?.imageUrl ?? null
+    : null;
+  useEffect(() => {
+    const el = detailImgRef.current;
+    if (
+      activeDetailPhotoUrl &&
+      el &&
+      el.complete &&
+      el.naturalWidth > 0 &&
+      el.currentSrc === activeDetailPhotoUrl
+    ) {
+      setLoadedDetailPhotoUrls((prev) => {
+        if (prev.has(activeDetailPhotoUrl)) return prev;
+        const next = new Set(prev);
+        next.add(activeDetailPhotoUrl);
+        return next;
+      });
+    }
+  }, [activeDetailPhotoUrl]);
 
   function selectPlace(name: string) {
     setSheetHiddenFor(null);
@@ -529,8 +722,9 @@ export function PlaceMapPanel({
           flex: 1,
           borderRadius: 24,
           overflow: "hidden",
-          background: "#29353e",
-          boxShadow: "0 4px 24px rgba(0, 0, 0, 0.06)",
+          background: "#f2f2ef",
+          border: "1px solid rgba(17, 17, 17, 0.06)",
+          boxShadow: "0 4px 20px rgba(0, 0, 0, 0.05)",
           cursor: "grab",
           userSelect: "none",
           outline: "none",
@@ -593,26 +787,26 @@ export function PlaceMapPanel({
             justifyContent: "center",
           }}
         >
-          ×
+          <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.7" strokeLinecap="round"><path d="m5 5 14 14M19 5 5 19"/></svg>
         </button>
 
         {/* Google-Maps-Inspired Floating Circular Icon + Label Pill Pins */}
         {markers.map((marker, idx) => {
           const mx = lngToWorldX(marker.lng, zoom) - topLeftWorldX;
           const my = latToWorldY(marker.lat, zoom) - topLeftWorldY;
-          if (mx < -80 || my < -60 || mx > size.width + 80 || my > size.height + 60) {
+          if (mx < -240 || my < -160 || mx > size.width + 240 || my > size.height + 160) {
             return null;
           }
-          const placeMeta = places.find((place) => place.name === marker.name);
-          const isSelected = activePlaceName === marker.name;
+          const placeMeta = places.find((place) => placeEntityId(place.name) === marker.id);
+          const isSelected = activeEntityId === marker.id;
           const rating = toFiveScale(placeMeta?.rating);
           const emoji = getPlaceCategoryEmoji(placeMeta, location);
 
           return (
             <button
-              key={`${marker.name}-${idx}`}
+              key={marker.id}
               type="button"
-              onClick={() => selectPlace(marker.name)}
+              onClick={() => selectPlace(placeMeta?.name ?? marker.name)}
               style={{
                 position: "absolute",
                 left: mx,
@@ -631,19 +825,20 @@ export function PlaceMapPanel({
             >
               <span
                 style={{
-                  width: 34,
-                  height: 34,
+                  width: isSelected ? 38 : 34,
+                  height: isSelected ? 38 : 34,
                   borderRadius: 9999,
                   background: isSelected ? "#2563eb" : "#181a20",
-                  fontSize: 16,
+                  fontSize: isSelected ? 17 : 16,
                   lineHeight: 1,
                   display: "inline-flex",
                   alignItems: "center",
                   justifyContent: "center",
                   boxShadow: isSelected
-                    ? "0 6px 18px rgba(37, 99, 235, 0.42)"
+                    ? "0 8px 22px rgba(37, 99, 235, 0.44)"
                     : "0 4px 12px rgba(0, 0, 0, 0.24)",
                   border: isSelected ? "2px solid #ffffff" : "2px solid rgba(255, 255, 255, 0.88)",
+                  transition: "width 180ms cubic-bezier(0.22, 1, 0.36, 1), height 180ms cubic-bezier(0.22, 1, 0.36, 1), background-color 140ms ease",
                 }}
               >
                 {emoji}
@@ -658,353 +853,355 @@ export function PlaceMapPanel({
                   fontWeight: 600,
                   boxShadow: "0 3px 10px rgba(0, 0, 0, 0.2)",
                   whiteSpace: "nowrap",
-                  maxWidth: 175,
+                  maxWidth: 180,
                   overflow: "hidden",
                   textOverflow: "ellipsis",
                 }}
               >
                 {marker.name}
                 {rating ? ` · ★${rating}` : ""}
+                {!marker.exact ? " (approx)" : ""}
               </span>
             </button>
           );
         })}
 
-        {!activePlaceDetail && places.length > 0 && (
-          <section className="oui-map-place-list" aria-label="Places on the map" data-map-overlay>
-            <h3>Places</h3>
-            <ul>
-              {places.map((place, index) => (
-                <li key={place.name + "-" + index}>
-                  <button type="button" aria-pressed={activePlaceName === place.name} onClick={() => selectPlace(place.name)}>
-                    <strong>{place.name}</strong>
-                    <span>
-                      {[
-                        place.rating !== undefined ? "★ " + toFiveScale(place.rating) : "",
-                        place.cuisine || place.tag,
-                        place.priceRange || place.ticketPriceRange,
-                      ].filter(Boolean).join(" · ") || place.address || "View details"}
-                    </span>
-                  </button>
-                </li>
-              ))}
-            </ul>
-          </section>
-        )}
-
-        {/* Floating Left-Docked Place Detail Sheet */}
-        {activePlaceDetail && (
-          <div
-            className="slide-panel-right"
+        {/* Single Persistent Floating Card: smoothly expands in place from Places List to Venue Details */}
+        {places.length > 0 && (
+          <section
+            role="region"
+            aria-label={activePlaceDetail ? activePlaceDetail.name : "Places on the map"}
+            className="oui-map-smart-card"
+            data-expanded={activePlaceDetail ? "true" : "false"}
             data-map-overlay
             onPointerDown={(e) => e.stopPropagation()}
-            style={{
-              position: "absolute",
-              top: 56,
-              left: 12,
-              width: "57%",
-              minWidth: "min(260px, calc(100% - 24px))",
-              maxWidth: "calc(100% - 24px)",
-              height: "60%",
-              maxHeight: "calc(100% - 72px)",
-              zIndex: 35,
-              borderRadius: 20,
-              background: "rgba(21, 24, 31, 0.96)",
-              backdropFilter: "blur(18px)",
-              color: "#f4f4f5",
-              boxShadow: "0 18px 46px rgba(0, 0, 0, 0.34)",
-              border: "1px solid rgba(255, 255, 255, 0.1)",
-              display: "flex",
-              flexDirection: "column",
-              overflow: "hidden",
-              cursor: "default",
-            }}
           >
-            <div style={{ padding: "14px 14px 10px", display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 8 }}>
-              <div style={{ minWidth: 0 }}>
-                <div style={{ fontSize: 16, fontWeight: 700, color: "#ffffff", letterSpacing: "-0.02em", lineHeight: 1.25 }}>
-                  {activePlaceDetail.name}
+            {!activePlaceDetail ? (
+              <>
+                <div style={{ padding: "12px 14px 8px", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+                  <h3 style={{ margin: 0, fontSize: 13, fontWeight: 650, color: "#111111", letterSpacing: "-0.015em" }}>
+                    Places
+                  </h3>
+                  <span style={{ fontSize: 11.5, fontWeight: 550, color: "#71717a", fontVariantNumeric: "tabular-nums" }}>
+                    {places.length}
+                  </span>
                 </div>
-                <div style={{ display: "flex", alignItems: "center", gap: 5, flexWrap: "wrap", fontSize: 12, color: "#a1a1aa", marginTop: 4 }}>
-                  {activePlaceDetail.rating !== undefined && (
-                    <span style={{ color: "#fbbf24", fontWeight: 650 }}>
-                      {toFiveScale(activePlaceDetail.rating)} ★
-                    </span>
+                <ul className="oui-map-smart-list">
+                  {places.map((place, index) => {
+                    const id = placeEntityId(place.name);
+                    const isUnlocated = unlocatedIds.has(id) && !markers.some((m) => m.id === id);
+                    return (
+                      <li key={`${id}-${index}`}>
+                        <button
+                          type="button"
+                          aria-pressed={activeEntityId === id}
+                          onClick={() => selectPlace(place.name)}
+                        >
+                          <strong style={{ fontSize: 13, fontWeight: 600, color: "#111111" }}>{place.name}</strong>
+                          <span style={{ color: "#6b6b70", fontSize: 11.5, overflowWrap: "anywhere" }}>
+                            {[
+                              place.rating !== undefined ? `★ ${toFiveScale(place.rating)}` : "",
+                              place.cuisine || place.tag,
+                              place.priceRange || place.ticketPriceRange,
+                            ].filter(Boolean).join(" · ") || place.address || "View details"}
+                          </span>
+                          {isUnlocated && (
+                            <span style={{ color: "#92400e", fontSize: 10.5, fontWeight: 550, marginTop: 1 }}>
+                              Location unverified on map
+                            </span>
+                          )}
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </>
+            ) : (
+              <div key={placeEntityId(activePlaceDetail.name)} className="oui-map-card-reveal" style={{ display: "flex", flexDirection: "column", minHeight: 0, flex: 1 }}>
+                <div style={{ padding: "12px 14px 8px", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, borderBottom: "1px solid #f0f0ee" }}>
+                  <button
+                    type="button"
+                    aria-label="Back to places"
+                    onClick={() => setSheetHiddenFor(placeEntityId(activePlaceDetail.name))}
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: 5,
+                      border: "none",
+                      background: "#f4f4f5",
+                      color: "#18181b",
+                      borderRadius: 9999,
+                      width: 32, height: 32, justifyContent: "center",
+                      fontSize: 11.5,
+                      fontWeight: 600,
+                      cursor: "pointer",
+                    }}
+                  >
+                    <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round"><path d="M10 5 3 12l7 7M4 12h17"/></svg>
+                  </button>
+
+                  <button
+                    type="button"
+                    aria-label="Collapse place details"
+                    title="Back to places"
+                    onClick={() => setSheetHiddenFor(placeEntityId(activePlaceDetail.name))}
+                    style={{
+                      width: 32, height: 32,
+                      borderRadius: 9999,
+                      border: "none",
+                      background: "#f4f4f5",
+                      color: "#3f3f46",
+                      fontSize: 15,
+                      cursor: "pointer",
+                      display: "inline-flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      flexShrink: 0,
+                    }}
+                  >
+                    <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.7" strokeLinecap="round"><path d="m5 5 14 14M19 5 5 19"/></svg>
+                  </button>
+                </div>
+
+                <div style={{ padding: "12px 14px 10px", display: "grid", gap: 4 }}>
+                  <div style={{ fontSize: 17, fontWeight: 700, color: "#111111", letterSpacing: "-0.022em", lineHeight: 1.22 }}>
+                    {activePlaceDetail.name}
+                  </div>
+                  <div style={{ display: "flex", alignItems: "center", gap: 5, flexWrap: "wrap", fontSize: 12, color: "#6b6b70" }}>
+                    {activePlaceDetail.rating !== undefined && (
+                      <span style={{ color: "#111111", fontWeight: 650 }}>
+                        <span style={{ color: "#f59e0b" }}>★</span> {toFiveScale(activePlaceDetail.rating)}
+                      </span>
+                    )}
+                    {typeof activePlaceDetail.reviewCount === "string" && activePlaceDetail.reviewCount.trim() && (
+                      <span>({activePlaceDetail.reviewCount.replace(/\s*reviews?/i, "")})</span>
+                    )}
+                    {activePlaceDetail.priceRange && <span>· {activePlaceDetail.priceRange}</span>}
+                    {activePlaceDetail.ticketPriceRange && (
+                      <span style={{ color: "#1d4ed8", fontWeight: 600 }}>
+                        · {activePlaceDetail.ticketPriceRange}
+                      </span>
+                    )}
+                  </div>
+                  {(activePlaceDetail.cuisine || activePlaceDetail.address) && (
+                    <div style={{ fontSize: 11.5, color: "#6b6b70", lineHeight: 1.35 }}>
+                      {[activePlaceDetail.cuisine, activePlaceDetail.address].filter(Boolean).join(" · ")}
+                    </div>
                   )}
-                  {activePlaceDetail.reviewCount && (
-                    <span>({activePlaceDetail.reviewCount.replace(/\s*reviews?/i, "")})</span>
-                  )}
-                  {activePlaceDetail.priceRange && <span>· {activePlaceDetail.priceRange}</span>}
-                  {activePlaceDetail.ticketPriceRange && (
-                    <span style={{ color: "#93c5fd", fontWeight: 600 }}>
-                      · 🎟 {activePlaceDetail.ticketPriceRange}
-                    </span>
+                  {activePlaceDetail.hoursNote && (
+                    <div style={{ fontSize: 11.5, color: "#15803d", fontWeight: 600 }}>
+                      {activePlaceDetail.hoursNote}
+                    </div>
                   )}
                 </div>
-                {(activePlaceDetail.cuisine || activePlaceDetail.address) && (
-                  <div style={{ fontSize: 11.5, color: "#a1a1aa", marginTop: 2, lineHeight: 1.35 }}>
-                    {[activePlaceDetail.cuisine, activePlaceDetail.address].filter(Boolean).join(" · ")}
-                  </div>
-                )}
-                {activePlaceDetail.hoursNote && (
-                  <div style={{ fontSize: 11.5, color: "#4ade80", fontWeight: 600, marginTop: 3 }}>
-                    {activePlaceDetail.hoursNote}
-                  </div>
-                )}
-              </div>
 
-              <button
-                type="button"
-                aria-label="Back to places"
-                title="Back to places"
-                onClick={() => setSheetHiddenFor(activePlaceDetail.name)}
-                style={{
-                  width: 26,
-                  height: 26,
-                  borderRadius: 9999,
-                  border: "none",
-                  background: "rgba(255, 255, 255, 0.12)",
-                  color: "#e4e4e7",
-                  fontSize: 15,
-                  cursor: "pointer",
-                  display: "inline-flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  flexShrink: 0,
-                }}
-              >
-                ×
-              </button>
-            </div>
-
-            <div style={{ flex: 1, overflowY: "auto", padding: "0 14px 12px", display: "flex", flexDirection: "column", gap: 12 }}>
-              <div style={{ display: "flex", gap: 7, flexWrap: "wrap" }}>
-                <a
-                  href={`https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(`${activePlaceDetail.name} ${activePlaceDetail.address ?? ""} ${location}`)}`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  style={{
-                    background: "rgba(255,255,255,0.1)",
-                    color: "#ffffff",
-                    textDecoration: "none",
-                    borderRadius: 9999,
-                    padding: "6px 12px",
-                    fontSize: 11.5,
-                    fontWeight: 600,
-                    border: "1px solid rgba(255,255,255,0.12)",
-                  }}
-                >
-                  Directions
-                </a>
-                <a
-                  href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${activePlaceDetail.name} ${activePlaceDetail.address ?? ""} ${location}`)}`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  style={{
-                    background: "rgba(255,255,255,0.1)",
-                    color: "#ffffff",
-                    textDecoration: "none",
-                    borderRadius: 9999,
-                    padding: "6px 12px",
-                    fontSize: 11.5,
-                    fontWeight: 600,
-                    border: "1px solid rgba(255,255,255,0.12)",
-                  }}
-                >
-                  Open in Google Maps
-                </a>
-                {activePlaceDetail.bookingLinks?.map((link, idx) => {
-                  const href = safeHttp(link.url);
-                  if (!href) return null;
-                  return (
+                <div style={{ flex: 1, overflowY: "auto", overscrollBehavior: "contain", padding: "0 14px 12px", display: "flex", flexDirection: "column", gap: 12 }}>
+                  <div style={{ display: "flex", gap: 7, flexWrap: "wrap" }}>
                     <a
-                      key={`${link.label}-${idx}`}
-                      href={href}
+                      href={`https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(`${activePlaceDetail.name} ${activePlaceDetail.address ?? ""} ${location}`)}`}
                       target="_blank"
                       rel="noopener noreferrer"
                       style={{
-                        background: "rgba(37, 99, 235, 0.28)",
-                        color: "#93c5fd",
+                        background: "#f4f4f5",
+                        color: "#18181b",
                         textDecoration: "none",
                         borderRadius: 9999,
                         padding: "6px 12px",
                         fontSize: 11.5,
                         fontWeight: 600,
-                        border: "1px solid rgba(147, 197, 253, 0.3)",
+                        border: "1px solid rgba(17, 17, 17, 0.06)",
                       }}
                     >
-                      {link.label} ↗
+                      Directions
                     </a>
-                  );
-                })}
-              </div>
-
-              <div style={{ width: "100%", height: 124, borderRadius: 14, overflow: "hidden", background: "#27272a", flexShrink: 0 }}>
-                <img
-                  src={safeHttp(activePlaceDetail.photoUrl) ?? selectedPhoto?.imageUrl ?? MAP_THUMB_FALLBACK}
-                  alt={activePlaceDetail.name}
-                  onError={(e) => {
-                    const img = e.currentTarget;
-                    if (img.dataset.fallbackApplied) return;
-                    img.dataset.fallbackApplied = "1";
-                    img.src = MAP_THUMB_FALLBACK;
-                  }}
-                  style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }}
-                />
-              </div>
-
-              {selectedPhoto?.pageUrl && (
-                <a className="oui-map-photo-source" href={selectedPhoto.pageUrl} target="_blank" rel="noopener noreferrer">Photo source</a>
-              )}
-
-              {activePlaceDetail.peopleLove && activePlaceDetail.peopleLove.length > 0 && (
-                <div style={{ display: "grid", gap: 6 }}>
-                  <div style={{ fontSize: 12, fontWeight: 650, color: "#e4e4e7" }}>
-                    People love to order
-                  </div>
-                  <div style={{ display: "flex", flexWrap: "wrap", gap: 5 }}>
-                    {activePlaceDetail.peopleLove.slice(0, 4).map((chip, i) => (
-                      <span
-                        key={i}
-                        style={{
-                          fontSize: 11,
-                          fontWeight: 500,
-                          color: "#e4e4e7",
-                          background: "rgba(255,255,255,0.09)",
-                          padding: "3px 9px",
-                          borderRadius: 9999,
-                        }}
-                      >
-                        {chip}
-                      </span>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              {activePlaceDetail.highlights && activePlaceDetail.highlights.length > 0 && (
-                <div style={{ display: "grid", gap: 5 }}>
-                  <div style={{ fontSize: 12, fontWeight: 650, color: "#e4e4e7" }}>
-                    People go here for
-                  </div>
-                  <ul style={{ margin: 0, paddingLeft: 16, display: "grid", gap: 4, fontSize: 11.5, lineHeight: 1.45, color: "#d4d4d8" }}>
-                    {activePlaceDetail.highlights
-                      .filter((h) => !/^online reviews?:/i.test(h.trim()))
-                      .slice(0, 3)
-                      .map((hl, i) => (
-                        <li key={i}>{hl}</li>
-                      ))}
-                  </ul>
-                </div>
-              )}
-
-              {(() => {
-                const reviewList =
-                  activePlaceDetail.reviews && activePlaceDetail.reviews.length > 0
-                    ? activePlaceDetail.reviews
-                    : activePlaceDetail.topReview
-                      ? [activePlaceDetail.topReview]
-                      : [];
-                if (reviewList.length === 0) return null;
-                return (
-                  <div style={{ display: "grid", gap: 6 }}>
-                    <div style={{ fontSize: 12, fontWeight: 650, color: "#e4e4e7" }}>
-                      Reviews ({reviewList.length})
-                    </div>
-                    <div
+                    <a
+                      href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${activePlaceDetail.name} ${activePlaceDetail.address ?? ""} ${location}`)}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
                       style={{
-                        display: "flex",
-                        gap: 10,
-                        overflowX: "auto",
-                        paddingBottom: 4,
+                        background: "#f4f4f5",
+                        color: "#18181b",
+                        textDecoration: "none",
+                        borderRadius: 9999,
+                        padding: "6px 12px",
+                        fontSize: 11.5,
+                        fontWeight: 600,
+                        border: "1px solid rgba(17, 17, 17, 0.06)",
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: 5,
                       }}
                     >
-                      {reviewList.map((rev, rIdx) => {
-                        const revHref = safeHttp(rev.sourceUrl);
-                        return (
-                          <div
-                            key={`${rev.sourceName}-${rIdx}`}
+                      <BrandMark hint="google maps" size={12} />
+                      <span>Google Maps</span>
+                    </a>
+                    {activePlaceDetail.bookingLinks?.map((link, idx) => {
+                      const href = safeHttp(link.url);
+                      if (!href) return null;
+                      return (
+                        <a
+                          key={`${link.label}-${idx}`}
+                          href={href}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          style={{
+                            background: "#18181b",
+                            color: "#ffffff",
+                            textDecoration: "none",
+                            borderRadius: 9999,
+                            padding: "6px 12px",
+                            fontSize: 11.5,
+                            fontWeight: 600,
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: 5,
+                          }}
+                        >
+                          <BrandMark url={href} hint={link.label} size={12} />
+                          <span>{link.label}</span>
+                        </a>
+                      );
+                    })}
+                  </div>
+
+                  {(() => {
+                    const detailPhotoUrl = activeDetailPhotoUrl;
+                    const photoOk = Boolean(detailPhotoUrl && !failedPhotoUrls.has(detailPhotoUrl));
+                    if (!photoOk && photoLoading) {
+                      return (
+                        <div
+                          className="oui-image-shimmer"
+                          aria-label="Loading venue photo"
+                          style={{ width: "100%", height: 146, borderRadius: 16, flexShrink: 0 }}
+                        />
+                      );
+                    }
+                    if (!photoOk || !detailPhotoUrl) return null;
+                    const isLoaded = loadedDetailPhotoUrls.has(detailPhotoUrl);
+                    return (
+                      <div style={{ display: "grid", gap: 4, flexShrink: 0 }}>
+                        <div style={{ position: "relative", width: "100%", height: 146, borderRadius: 16, overflow: "hidden", background: "#f2f2f0" }}>
+                          {!isLoaded && (
+                            <div className="oui-image-shimmer" aria-hidden="true" style={{ position: "absolute", inset: 0 }} />
+                          )}
+                          <img
+                            ref={detailImgRef}
+                            src={detailPhotoUrl}
+                            alt={activePlaceDetail.name}
+                            loading="eager"
+                            referrerPolicy="no-referrer"
+                            onLoad={() =>
+                              setLoadedDetailPhotoUrls((prev) => {
+                                if (prev.has(detailPhotoUrl)) return prev;
+                                const next = new Set(prev);
+                                next.add(detailPhotoUrl);
+                                return next;
+                              })
+                            }
+                            onError={() =>
+                              setFailedPhotoUrls((prev) => {
+                                if (prev.has(detailPhotoUrl)) return prev;
+                                const next = new Set(prev);
+                                next.add(detailPhotoUrl);
+                                return next;
+                              })
+                            }
                             style={{
-                              minWidth: 240,
-                              maxWidth: 256,
-                              flexShrink: 0,
-                              background: "rgba(255,255,255,0.06)",
-                              borderRadius: 14,
-                              padding: "10px 12px",
-                              display: "flex",
-                              flexDirection: "column",
-                              justifyContent: "space-between",
-                              gap: 8,
+                              width: "100%",
+                              height: "100%",
+                              objectFit: "cover",
+                              display: "block",
+                              opacity: isLoaded ? 1 : 0,
+                              transition: "opacity 200ms ease",
+                            }}
+                          />
+                        </div>
+                        {selectedPhoto?.pageUrl && (
+                          <a className="oui-map-photo-source" href={selectedPhoto.pageUrl} target="_blank" rel="noopener noreferrer">Photo source</a>
+                        )}
+                      </div>
+                    );
+                  })()}
+
+                  {activePlaceDetail.peopleLove && activePlaceDetail.peopleLove.length > 0 && (
+                    <div style={{ display: "grid", gap: 6 }}>
+                      <div style={{ fontSize: 12, fontWeight: 650, color: "#18181b" }}>
+                        Highlights
+                      </div>
+                      <div style={{ display: "flex", flexWrap: "wrap", gap: 5 }}>
+                        {activePlaceDetail.peopleLove.slice(0, 5).map((chip, i) => (
+                          <span
+                            key={i}
+                            style={{
+                              fontSize: 11,
+                              fontWeight: 520,
+                              color: "#27272a",
+                              background: "#f4f4f5",
+                              padding: "3px 9px",
+                              borderRadius: 9999,
                             }}
                           >
-                            <div style={{ display: "flex", gap: 7, alignItems: "flex-start" }}>
-                              <span style={{ fontFamily: "Georgia, serif", fontSize: 22, lineHeight: 0.9, color: "#f472b6", fontWeight: 700 }}>&ldquo;</span>
-                              <span style={{ fontSize: 11.5, lineHeight: 1.45, color: "#e4e4e7", fontStyle: "italic" }}>
-                                {rev.snippet}
-                              </span>
-                            </div>
-                            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6 }}>
-                              <span style={{ fontSize: 10.5, color: "#a1a1aa" }}>
-                                {rev.author} · {rev.rating}
-                              </span>
-                              {revHref ? (
-                                <a
-                                  href={revHref}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  style={{
-                                    fontSize: 10.5,
-                                    fontWeight: 600,
-                                    color: "#93c5fd",
-                                    background: "rgba(37, 99, 235, 0.25)",
-                                    padding: "2px 8px",
-                                    borderRadius: 9999,
-                                    textDecoration: "none",
-                                    whiteSpace: "nowrap",
-                                  }}
-                                >
-                                  {rev.sourceName} ↗
-                                </a>
-                              ) : (
-                                <span style={{ fontSize: 10.5, color: "#a1a1aa" }}>
-                                  {rev.sourceName}
-                                </span>
-                              )}
-                            </div>
-                          </div>
-                        );
-                      })}
+                            {chip}
+                          </span>
+                        ))}
+                      </div>
                     </div>
-                  </div>
-                );
-              })()}
-            </div>
+                  )}
 
-            <div style={{ padding: "10px 14px 14px", borderTop: "1px solid rgba(255,255,255,0.08)" }}>
-              <a
-                href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${activePlaceDetail.name} ${activePlaceDetail.address ?? ""} ${location}`)}`}
-                target="_blank"
-                rel="noopener noreferrer"
-                style={{
-                  display: "block",
-                  width: "100%",
-                  textAlign: "center",
-                  background: "#2563eb",
-                  color: "#ffffff",
-                  textDecoration: "none",
-                  borderRadius: 9999,
-                  padding: "9px 14px",
-                  fontSize: 12.5,
-                  fontWeight: 600,
-                }}
-              >
-                Open in Google Maps
-              </a>
-            </div>
-          </div>
+                  {activePlaceDetail.highlights && activePlaceDetail.highlights.length > 0 && (
+                    <ul style={{ margin: 0, paddingLeft: 16, display: "grid", gap: 4, fontSize: 11.5, lineHeight: 1.45, color: "#3f3f46" }}>
+                      {activePlaceDetail.highlights
+                        .filter((h) => !/^online reviews?:/i.test(h.trim()))
+                        .slice(0, 3)
+                        .map((hl, i) => (
+                          <li key={i}>{hl}</li>
+                        ))}
+                    </ul>
+                  )}
+
+                  {(() => {
+                    const reviewList =
+                      activePlaceDetail.reviews && activePlaceDetail.reviews.length > 0
+                        ? activePlaceDetail.reviews
+                        : activePlaceDetail.topReview
+                          ? [activePlaceDetail.topReview]
+                          : [];
+                    return (
+                      <MapReviewCarousel
+                        key={placeEntityId(activePlaceDetail.name)}
+                        reviews={reviewList}
+                      />
+                    );
+                  })()}
+                </div>
+
+                <div style={{ padding: "10px 14px 14px", borderTop: "1px solid #ececea" }}>
+                  <a
+                    href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${activePlaceDetail.name} ${activePlaceDetail.address ?? ""} ${location}`)}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    style={{
+                      display: "block",
+                      width: "100%",
+                      textAlign: "center",
+                      background: "#18181b",
+                      color: "#ffffff",
+                      textDecoration: "none",
+                      borderRadius: 9999,
+                      padding: "9px 14px",
+                      fontSize: 12.5,
+                      fontWeight: 600,
+                    }}
+                  >
+                    Open in Google Maps
+                  </a>
+                </div>
+              </div>
+            )}
+          </section>
         )}
 
-        {/* Bottom-Right Zoom Controls (+ Hint for Ctrl+Enter / Scroll) */}
+        {/* Bottom-Right Light Zoom Controls (+ Hint for Ctrl+Enter / Scroll) */}
         <div
           style={{
             position: "absolute",
@@ -1013,10 +1210,11 @@ export function PlaceMapPanel({
             zIndex: 20,
             display: "flex",
             flexDirection: "column",
-            background: "#21272c",
-            borderRadius: 14,
+            background: "#ffffff",
+            border: "1px solid rgba(17, 17, 17, 0.08)",
+            borderRadius: 12,
             overflow: "hidden",
-            boxShadow: "0 4px 16px rgba(0, 0, 0, 0.14)",
+            boxShadow: "0 4px 14px rgba(15, 23, 42, 0.09)",
           }}
         >
           <button
@@ -1025,13 +1223,13 @@ export function PlaceMapPanel({
             title="Zoom in (Ctrl+Enter or scroll)"
             onClick={() => animateCameraTo({ zoom: cameraRef.current.zoom + 1 }, 280)}
             style={{
-              width: 36,
-              height: 36,
+              width: 34,
+              height: 34,
               border: "none",
-              borderBottom: "1px solid #41474d",
-              background: "#21272c",
-              color: "#f4f4f5",
-              fontSize: 18,
+              borderBottom: "1px solid #ececea",
+              background: "#ffffff",
+              color: "#18181b",
+              fontSize: 17,
               fontWeight: 600,
               cursor: "pointer",
             }}
@@ -1044,12 +1242,12 @@ export function PlaceMapPanel({
             title="Zoom out (Ctrl+- or scroll)"
             onClick={() => animateCameraTo({ zoom: cameraRef.current.zoom - 1 }, 280)}
             style={{
-              width: 36,
-              height: 36,
+              width: 34,
+              height: 34,
               border: "none",
-              background: "#21272c",
-              color: "#f4f4f5",
-              fontSize: 18,
+              background: "#ffffff",
+              color: "#18181b",
+              fontSize: 17,
               fontWeight: 600,
               cursor: "pointer",
             }}
