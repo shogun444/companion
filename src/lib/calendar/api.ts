@@ -49,6 +49,7 @@ export type CalendarFailure = {
 export interface CalendarEventSummary extends ExistingEvent {
   id: string;
   allDay: boolean;
+  transparent?: boolean;
 }
 
 function isObject(value: unknown): value is Record<string, unknown> {
@@ -129,9 +130,20 @@ export function toEventSummary(item: unknown): CalendarEventSummary | null {
   const end = isObject(item.end) ? item.end : {};
   const summary = typeof item.summary === "string" ? item.summary.slice(0, 200) : "(No title)";
   const htmlLink = safeLink(item.htmlLink);
+  const transparent = item.transparency === "transparent";
   const s = localWallClock(start.dateTime);
   const e = localWallClock(end.dateTime);
-  if (s && e) return { id: item.id, summary, start: s, end: e, allDay: false, ...(htmlLink ? { htmlLink } : {}) };
+  if (s && e) {
+    return {
+      id: item.id,
+      summary,
+      start: s,
+      end: e,
+      allDay: false,
+      ...(transparent ? { transparent: true } : {}),
+      ...(htmlLink ? { htmlLink } : {}),
+    };
+  }
   if (typeof start.date === "string" && typeof end.date === "string") {
     return {
       id: item.id,
@@ -139,6 +151,7 @@ export function toEventSummary(item: unknown): CalendarEventSummary | null {
       start: `${start.date}T00:00`,
       end: `${end.date}T00:00`,
       allDay: true,
+      ...(transparent ? { transparent: true } : {}),
       ...(htmlLink ? { htmlLink } : {}),
     };
   }
@@ -164,7 +177,7 @@ export async function listEvents(
     url.searchParams.set("singleEvents", "true");
     url.searchParams.set("orderBy", "startTime");
     url.searchParams.set("maxResults", "250");
-    url.searchParams.set("fields", "items(id,summary,start,end,htmlLink,status),nextPageToken");
+    url.searchParams.set("fields", "items(id,summary,start,end,htmlLink,status,transparency),nextPageToken");
     if (opts.timeZone) url.searchParams.set("timeZone", opts.timeZone);
     if (pageToken) url.searchParams.set("pageToken", pageToken);
     const res = await call(url.toString(), token, fetchImpl);

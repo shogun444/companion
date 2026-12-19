@@ -2148,30 +2148,667 @@ button.oui-workspace-header-label {
   align-items: center;
   gap: 12px;
 }
+
 .oui-calendar-plan {
   display: grid;
-  gap: 16px;
-  padding: clamp(14px, 3%, 24px);
-  border-radius: 22px;
-  background: #fcfcfb;
+  gap: 14px;
+  padding: 18px 20px;
+  border-radius: 18px;
+  background: #f5f5f4;
   color: var(--oui-text);
+  width: 100%;
+  max-width: min(100%, 760px);
 }
 
 .oui-calendar-header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.oui-calendar-timeline-toggle {
+  margin-inline-start: auto;
+  border: 1px solid rgba(17, 17, 17, 0.1);
+  background: #ffffff;
+  color: #18181b;
+  border-radius: 9999px;
+  padding: 5px 12px;
+  font-size: 12px;
+  font-weight: 560;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: background-color 140ms ease, border-color 140ms ease;
+}
+
+.oui-calendar-timeline-toggle:hover {
+  background: #fafafa;
+  border-color: rgba(17, 17, 17, 0.2);
+}
+
+/* Interactive Day Timeline (matching reference screenshots 3–5) */
+.oui-timeline-card {
+  background: #ffffff;
+  border: 1px solid rgba(17, 17, 17, 0.06);
+  border-radius: 14px;
+  padding: 16px 18px 18px;
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  align-items: start;
   gap: 12px;
 }
 
-.oui-calendar-header-icon {
+.oui-timeline-header {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+
+.oui-timeline-date {
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  color: #111111;
+}
+
+.oui-timeline-count {
+  font-size: 13px;
+  font-weight: 480;
+  color: #71717a;
+}
+
+.oui-timeline-allday {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.oui-timeline-allday-pill {
+  font-size: 11.5px;
+  font-weight: 550;
+  color: #52525b;
+  background: #f4f4f5;
+  border-radius: 9999px;
+  padding: 3px 10px;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.oui-timeline-body {
+  position: relative;
+  min-height: 240px;
+  margin-top: 4px;
+  user-select: none;
+}
+
+.oui-timeline-hour-row {
+  position: absolute;
+  left: 0;
+  right: 0;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+
+.oui-timeline-hour-label {
+  width: 44px;
+  flex-shrink: 0;
+  text-align: right;
+  font-size: 11px;
+  font-weight: 500;
+  color: #6b6b70;
+  font-variant-numeric: tabular-nums;
+}
+
+.oui-timeline-guide {
+  flex: 1;
+  height: 1px;
+  background: #f0f0ee;
+}
+
+.oui-timeline-time-chip {
+  position: absolute;
+  left: 0;
+  z-index: 6;
+  transform: translateY(-50%);
+  background: #18181b;
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  padding: 3px 8px;
+  border-radius: 9999px;
+  box-shadow: 0 3px 10px rgba(15, 23, 42, 0.2);
+  pointer-events: none;
+  transition: top 180ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.oui-timeline-time-chip[data-dragging="true"] {
+  transition: none;
+}
+
+.oui-timeline-now {
+  position: absolute;
+  left: 48px;
+  right: 0;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+
+.oui-timeline-now-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 9999px;
+  background: #ef4444;
+  flex-shrink: 0;
+}
+
+.oui-timeline-now-line {
+  flex: 1;
+  height: 1.5px;
+  background: #ef4444;
+}
+
+.oui-timeline-events {
+  position: absolute;
+  inset: 0 0 0 56px;
+}
+
+.oui-timeline-event {
+  position: absolute;
+  border: none;
+  border-radius: 10px;
+  min-height: 28px;
+  padding: 4px 10px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  text-align: left;
+  overflow: hidden;
+  cursor: pointer;
+  transition:
+    top 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    height 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    left 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    width 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 140ms ease,
+    box-shadow 140ms ease;
+}
+
+.oui-timeline-event[data-dragging="true"] {
+  transition: none;
+  z-index: 8;
+  box-shadow: 0 12px 26px rgba(15, 23, 42, 0.24);
+}
+
+.oui-timeline-event--existing {
+  background: #f1f1f0;
+  color: #18181b;
+  z-index: 1;
+}
+
+.oui-timeline-event--existing:hover {
+  background: #e8e8e6;
+}
+
+.oui-timeline-event--existing[data-free="true"] {
+  background: #fafaf9;
+  border: 1px dashed rgba(17, 17, 17, 0.16);
+}
+
+.oui-timeline-event--existing[data-selected="true"] {
+  background: #e4e4e7;
+}
+
+.oui-timeline-event--proposed {
+  background: #18181b;
+  color: #ffffff;
+  z-index: 3;
+  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.16);
+}
+
+.oui-timeline-event--proposed:hover {
+  background: #232327;
+}
+
+.oui-timeline-event--proposed[data-selected="true"] {
+  background: #343438;
+}
+
+.oui-timeline-event-title {
+  font-size: 12.5px;
+  font-weight: 600;
+  letter-spacing: -0.012em;
+  line-height: 1.25;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.oui-timeline-event-time {
+  font-size: 11px;
+  font-weight: 480;
+  opacity: 0.7;
+  margin-top: 2px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* Actionable Conflict Resolution panel */
+.oui-calendar-conflict-box {
+  margin: 8px 0 2px calc(var(--calendar-time-column) + 12px);
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: #ffffff;
+  border: 1px solid rgba(180, 83, 9, 0.22);
   display: grid;
-  place-items: center;
-  width: 40px;
-  height: 40px;
-  border-radius: 13px;
-  background: #e8edf4;
-  color: #1d4ed8;
+  gap: 6px;
+}
+
+.oui-calendar-conflict-box[data-kept="true"] {
+  border-color: rgba(17, 17, 17, 0.1);
+}
+
+.oui-calendar-conflict-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #92400e;
+}
+
+.oui-calendar-conflict-box[data-kept="true"] .oui-calendar-conflict-title {
+  color: #52525b;
+}
+
+.oui-calendar-conflict-row {
+  font-size: 12.5px;
+  color: #3f3f46;
+  line-height: 1.4;
+}
+
+.oui-calendar-keep-btn {
+  border: 1px solid rgba(17, 17, 17, 0.14);
+  background: #f7f7f5;
+  color: #18181b;
+  border-radius: 9999px;
+  padding: 3px 10px;
+  font-size: 11.5px;
+  font-weight: 560;
+  cursor: pointer;
+}
+
+.oui-calendar-keep-btn:hover {
+  background: #ececea;
+}
+
+.oui-calendar-free-slots {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding-top: 2px;
+}
+
+.oui-calendar-slot-btn {
+  border: 1px solid rgba(17, 17, 17, 0.1);
+  background: #f7f7f5;
+  color: #18181b;
+  border-radius: 9999px;
+  padding: 4px 10px;
+  font-size: 11.5px;
+  font-weight: 560;
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+.oui-calendar-slot-btn:hover {
+  background: #18181b;
+  color: #ffffff;
+}
+
+/* Dark compact Date & Time picker pills + popovers (matching reference screenshots 6 & 7) */
+.oui-dark-picker-wrap {
+  position: relative;
+  display: inline-flex;
+}
+
+.oui-dark-picker-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: #1d1d20;
+  color: #f4f4f5;
+  border-radius: 10px;
+  padding: 7px 11px;
+  font-size: 13px;
+  font-weight: 560;
+  letter-spacing: -0.01em;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 120ms ease, transform 120ms ease;
+}
+
+.oui-dark-picker-pill:hover:not(:disabled) {
+  background: #27272b;
+}
+
+.oui-dark-picker-pill:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.oui-dark-picker-pill:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px rgba(24, 24, 27, 0.35);
+}
+
+.oui-dark-popover {
+  position: absolute;
+  left: 0;
+  top: calc(100% + 7px);
+  z-index: 90;
+  background: #1d1d20;
+  color: #f4f4f5;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 16px;
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.28), 0 4px 12px rgba(0, 0, 0, 0.16);
+  padding: 12px;
+  animation: oui-popover-in 150ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes oui-popover-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.98);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.oui-date-popover {
+  width: min(286px, calc(100vw - 32px));
+}
+
+.oui-time-popover {
+  width: min(288px, calc(100vw - 32px));
+}
+
+.oui-dark-popover-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 2px 4px 10px;
+  font-size: 13px;
+}
+
+.oui-dark-nav-btn {
+  width: 26px;
+  height: 26px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: #a1a1aa;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.oui-dark-nav-btn:hover {
+  background: rgba(255, 255, 255, 0.08);
+  color: #ffffff;
+}
+
+.oui-date-weekdays {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  text-align: center;
+  font-size: 11px;
+  font-weight: 560;
+  color: #9a9aa2;
+  padding-bottom: 6px;
+}
+
+.oui-date-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 2px;
+}
+
+.oui-date-cell {
+  position: relative;
+  height: 34px;
+  border: none;
+  border-radius: 9px;
+  background: transparent;
+  color: #e4e4e7;
+  font-size: 12.5px;
+  font-weight: 520;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+
+.oui-date-cell[data-outside="true"] {
+  color: #808088;
+}
+
+.oui-date-cell:hover:not(:disabled):not([data-selected="true"]) {
+  background: rgba(255, 255, 255, 0.08);
+  color: #ffffff;
+}
+
+.oui-date-cell[data-selected="true"] {
+  background: #3a3a40;
+  color: #ffffff;
+  font-weight: 650;
+}
+
+.oui-date-cell:disabled {
+  color: #3f3f46;
+  cursor: default;
+}
+
+.oui-date-today-dot {
+  position: absolute;
+  bottom: 4px;
+  width: 3.5px;
+  height: 3.5px;
+  border-radius: 9999px;
+  background: #f4f4f5;
+}
+
+.oui-time-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.oui-time-cell {
+  border: none;
+  border-radius: 9px;
+  background: transparent;
+  color: #e4e4e7;
+  font-size: 12px;
+  font-weight: 520;
+  font-variant-numeric: tabular-nums;
+  padding: 7px 4px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.oui-time-cell[data-busy="true"] {
+  color: #868690;
+}
+
+.oui-time-cell:hover:not([data-selected="true"]) {
+  background: rgba(255, 255, 255, 0.08);
+  color: #ffffff;
+}
+
+.oui-time-cell[data-selected="true"] {
+  background: #3a3a40;
+  color: #ffffff;
+  font-weight: 650;
+}
+
+.oui-time-custom-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.oui-time-custom-input {
+  flex: 1;
+  min-width: 0;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 8px;
+  background: #141417;
+  color: #f4f4f5;
+  font-size: 12px;
+  padding: 6px 8px;
+  outline: none;
+}
+
+.oui-time-custom-input:focus {
+  border-color: rgba(255, 255, 255, 0.3);
+}
+
+.oui-time-apply-btn {
+  border: none;
+  border-radius: 8px;
+  background: #f4f4f5;
+  color: #111111;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 6px 11px;
+  cursor: pointer;
+}
+
+.oui-dark-select-trigger {
+  width: 100%;
+  justify-content: space-between;
+  min-height: 35px;
+}
+
+.oui-select-popover {
+  min-width: 100%;
+  width: max-content;
+  max-width: min(260px, calc(100vw - 32px));
+  padding: 5px;
+  display: grid;
+  gap: 2px;
+}
+
+.oui-dark-select-option {
+  width: 100%;
+  border: none;
+  border-radius: 9px;
+  background: transparent;
+  color: #e4e4e7;
+  font-size: 12.5px;
+  font-weight: 520;
+  padding: 7px 10px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.oui-dark-select-option:hover:not([data-selected="true"]) {
+  background: rgba(255, 255, 255, 0.08);
+  color: #ffffff;
+}
+
+.oui-dark-select-option[data-selected="true"] {
+  background: #3a3a40;
+  color: #ffffff;
+  font-weight: 600;
+}
+
+.oui-dark-select-option:focus-visible {
+  outline: 2px solid rgba(56, 189, 248, 0.75);
+  outline-offset: -1px;
+}
+
+/* Review Carousel (compact editorial quotation with prev/next arrows) */
+.oui-review-carousel {
+  display: grid;
+  gap: 8px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: #ffffff;
+}
+
+.oui-review-carousel-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.oui-review-arrow-btn {
+  width: 24px;
+  height: 24px;
+  border: none;
+  border-radius: 9999px;
+  background: #f2f2f0;
+  color: #18181b;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background-color 120ms ease, opacity 120ms ease;
+}
+
+.oui-review-arrow-btn:hover:not(:disabled) {
+  background: #e4e4e2;
+}
+
+.oui-review-arrow-btn:disabled {
+  opacity: 0.32;
+  cursor: default;
+}
+
+.oui-review-arrow-btn:focus-visible {
+  outline: 2px solid #18181b;
+  outline-offset: 1px;
+}
+
+.oui-calendar-header-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 0;
+  background: transparent;
+  color: #18181b;
+  flex-shrink: 0;
 }
 
 .oui-calendar-title-row {
@@ -2187,45 +2824,54 @@ button.oui-workspace-header-label {
 .oui-calendar-day h4 {
   margin: 0;
   color: var(--oui-text);
-  font-size: 16px;
-  font-weight: 650;
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: -0.015em;
 }
 
 .oui-calendar-header p {
-  margin: 3px 0 0;
+  margin: 1px 0 0;
   color: var(--oui-muted);
-  font-size: 13px;
+  font-size: 12.5px;
 }
 
 .oui-calendar-warning {
-  padding: 10px 14px;
-  border-radius: 13px;
+  padding: 9px 12px;
+  border-radius: 10px;
   background: #fbf3e4;
   color: #874716;
-  font-size: 13px;
+  font-size: 12.5px;
 }
 
 .oui-calendar-day {
   min-width: 0;
-  border-radius: 18px;
-  background: #f3f3f2;
+  border-radius: 0;
+  background: transparent;
+  border-top: 1px solid #ececea;
 }
 
 .oui-calendar-day h4 {
   display: flex;
   align-items: center;
-  gap: 9px;
-  padding: 12px 16px 8px;
+  gap: 7px;
+  padding: 12px 0 4px;
+  font-size: 13.5px;
+  color: #3f3f46;
 }
 
-.oui-calendar-day h4 svg { color: var(--oui-muted); }
+.oui-calendar-day h4 svg {
+  color: var(--oui-muted);
+}
 
 .oui-calendar-event {
-  --calendar-time-column: 76px;
-  padding: 10px 16px 15px;
+  --calendar-time-column: 72px;
+  padding: 10px 0 12px;
 }
 
-.oui-calendar-event + .oui-calendar-event { padding-top: 4px; }
+.oui-calendar-event+.oui-calendar-event {
+  border-top: 1px solid #f0f0ee;
+  padding-top: 10px;
+}
 
 .oui-calendar-event-line {
   display: grid;
@@ -2234,7 +2880,13 @@ button.oui-workspace-header-label {
   gap: 6px 12px;
 }
 
-.oui-calendar-time-needed { grid-area: 2 / 1 / auto / -1; }
+.oui-calendar-time-needed {
+  grid-area: 2 / 1 / auto / -1;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
 
 .oui-calendar-event-note {
   margin: 3px 0 0 calc(var(--calendar-time-column) + 12px);
@@ -2248,6 +2900,8 @@ button.oui-workspace-header-label {
   display: grid;
   gap: 12px;
   margin-top: 12px;
+  padding: 14px 0 4px;
+  border-top: 1px solid #ececea;
 }
 
 .oui-calendar-fields {
@@ -2262,28 +2916,65 @@ button.oui-workspace-header-label {
   align-items: center;
   flex-wrap: wrap;
   gap: 10px;
+  padding-top: 10px;
+  border-top: 1px solid #ececea;
 }
 
 .oui-calendar-submit {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: 7px;
   margin-inline-start: auto;
   border: 0;
   border-radius: 999px;
-  padding: 9px 15px;
-  background: #155ad6;
+  padding: 8px 15px;
+  background: #18181b;
   color: white;
   font: inherit;
   font-size: 13px;
-  font-weight: 600;
+  font-weight: 560;
   cursor: pointer;
 }
 
-.oui-calendar-submit:disabled { opacity: 0.5; cursor: default; }
-.oui-calendar-action-note { flex-basis: 100%; }
+.oui-dark-nav-btn:focus-visible,
+.oui-date-cell:focus-visible,
+.oui-time-cell:focus-visible,
+.oui-time-apply-btn:focus-visible,
+.oui-timeline-event:focus-visible,
+.oui-calendar-timeline-toggle:focus-visible,
+.oui-calendar-keep-btn:focus-visible,
+.oui-calendar-slot-btn:focus-visible,
+.oui-calendar-submit:focus-visible {
+  outline: 2px solid rgba(56, 189, 248, 0.75);
+  outline-offset: 2px;
+}
+
+.oui-calendar-submit:disabled {
+  opacity: 0.42;
+  cursor: default;
+}
+
+.oui-calendar-action-note {
+  flex-basis: 100%;
+}
 
 @media (max-width: 480px) {
-  .oui-calendar-event { --calendar-time-column: 62px; padding-inline: 12px; }
-  .oui-calendar-event-note { margin-inline-start: 0; }
+  .oui-calendar-event {
+    --calendar-time-column: 62px;
+    padding-inline: 0;
+  }
+
+  .oui-calendar-event-note,
+  .oui-calendar-conflict-box {
+    margin-inline-start: 0;
+  }
+
+  .oui-timeline-events {
+    inset: 0 0 0 50px;
+  }
+
+  .oui-timeline-hour-label {
+    width: 38px;
+    font-size: 10.5px;
+  }
 }
