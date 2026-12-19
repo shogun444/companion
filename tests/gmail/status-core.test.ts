@@ -142,6 +142,13 @@ test("status returns only whitelisted keys and no token values", () => {
   assert.ok(!JSON.stringify(expired.body).includes(REFRESH));
 });
 
+test("status exposes the connected account's stored profile photo", () => {
+  const picture = "https://lh3.googleusercontent.com/a/profile";
+  const result = handleStatus(STATUS_URL, connectedJar({ picture }), CFG);
+  assert.equal(result.body.picture, picture);
+  assert.equal(result.body.email, "demo@example.com");
+});
+
 test("status echoes only known error codes", () => {
   const known = new URL(`${STATUS_URL}?error=account_not_allowed`);
   assert.deepEqual(handleStatus(known, new MemoryJar(), CFG).body, {

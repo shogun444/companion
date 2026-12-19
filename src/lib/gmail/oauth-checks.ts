@@ -8,6 +8,7 @@ import type { AuthMode, OAuthTransaction } from "./types";
 export const READ_SCOPES = [
   "openid",
   "https://www.googleapis.com/auth/userinfo.email",
+  "https://www.googleapis.com/auth/userinfo.profile",
   "https://www.googleapis.com/auth/gmail.readonly",
 ] as const;
 
@@ -33,6 +34,7 @@ export const SEND_SCOPES = [
 export const ALL_SCOPES = [
   "openid",
   "https://www.googleapis.com/auth/userinfo.email",
+  "https://www.googleapis.com/auth/userinfo.profile",
   "https://www.googleapis.com/auth/gmail.readonly",
   SEND_SCOPE,
   CALENDAR_SCOPE,
@@ -50,6 +52,7 @@ export interface AuthUrlConfig {
 export interface IdentityPayload {
   sub?: unknown;
   email?: unknown;
+  picture?: unknown;
   email_verified?: unknown;
   nonce?: unknown;
 }
@@ -126,7 +129,7 @@ export function statesMatch(a: unknown, b: unknown): boolean {
 export function checkIdentity(
   payload: IdentityPayload | undefined,
   nonce: string,
-): { sub: string; email: string } | null {
+): { sub: string; email: string; picture?: string } | null {
   if (!payload) return null;
   if (!statesMatch(payload.nonce, nonce)) return null;
   if (payload.email_verified !== true) return null;
@@ -135,6 +138,10 @@ export function checkIdentity(
   if (typeof email !== "string") return null;
   const normalized = email.trim().toLowerCase();
   if (normalized.length === 0) return null;
+  const picture = payload.picture;
+  if (typeof picture === "string" && picture.length <= 600 && /^https:\/\/(?:[a-z0-9-]+\.)*googleusercontent\.com\//i.test(picture)) {
+    return { sub, email: normalized, picture };
+  }
   return { sub, email: normalized };
 }
 

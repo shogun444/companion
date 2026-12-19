@@ -25,6 +25,7 @@ export type ForbiddenBody = { error: { code: "forbidden_origin"; message: string
 function sanitizeStatus(s: PublicStatus): PublicStatus {
   const out: PublicStatus = { state: s.state };
   if (s.email !== undefined) out.email = s.email;
+  if (s.picture !== undefined) out.picture = s.picture;
   if (s.connectedAt !== undefined) out.connectedAt = s.connectedAt;
   if (s.scopes !== undefined) out.scopes = [...s.scopes];
   if (s.calendar !== undefined) out.calendar = s.calendar === true;

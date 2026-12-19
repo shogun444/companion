@@ -153,7 +153,7 @@ export function writeSession(
   const value: GmailSession = {
     v: 1,
     sub: s.sub,
-    email: s.email,
+    email: s.email, ...(s.picture ? { picture: s.picture } : {}),
     refreshToken: s.refreshToken,
     scopes: [...s.scopes],
     connectedAt: s.connectedAt,
@@ -249,7 +249,7 @@ export function clearAll(jar: CookieJar): void {
 export function toPublicStatus(s: GmailSession | null, error?: ErrorCode): PublicStatus {
   if (s) {
     const base = {
-      email: s.email,
+      email: s.email, ...(s.picture ? { picture: s.picture } : {}),
       connectedAt: s.connectedAt,
       scopes: [...s.scopes],
       calendar: s.scopes.includes(CALENDAR_SCOPE),
