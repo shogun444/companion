@@ -109,6 +109,18 @@ test("sort and limit apply to bar charts", () => {
   assert.deepEqual(c.points.map((p) => [p.label, p.value]), [["Central", 1], ["Coast", 1]]);
 });
 
+test("grouped scatter preserves filtered source rows and category labels", () => {
+  const c = computeChart(fixture(), {
+    chart: "scatter", x: "units", y: "revenue", seriesBy: "region",
+    filter: [{ column: "region", op: "eq", value: "East" }],
+  });
+  assert.equal(c.kind, "scatter");
+  if (c.kind !== "scatter") return;
+  assert.deepEqual(c.points.map(({ row, x, y, group }) => [row, x, y, group]), [
+    [1, 1, 100, "East"], [3, 3, 1200, "East"], [6, 6, 400, "East"],
+  ]);
+});
+
 test("scatter returns numeric pairs with row numbers", () => {
   const c = computeChart(fixture(), { chart: "scatter", x: "units", y: "revenue" });
   assert.equal(c.kind, "scatter");
@@ -152,4 +164,34 @@ test("pickDoc prefers a mentioned file, else the most recent", () => {
   assert.equal(pickDoc([a, b], "chart revenue in sales by month")?.id, a.id);
   assert.equal(pickDoc([a, b], "what is the total?")?.id, b.id);
   assert.equal(pickDoc([], "x"), undefined);
+});
+
+test("grouped charts aggregate beyond the display reference cap", () => {
+  const doc = fixture();
+  const csv = doc.csv!;
+  csv.rows = Array.from({ length: 125 }, (_, i) => ({
+    ...csv.rows[0], region: i < 70 ? "East" : "West", revenue: "2",
+  }));
+  const result = computeChart(doc, { chart: "heatmap", x: "date", y: "revenue", seriesBy: "region" });
+  assert.equal(result.kind, "points");
+  assert.equal(result.points[0].value, 250);
+  assert.deepEqual(result.groups?.map(g => g.points[0].value), [140, 110]);
+  assert.equal(result.groups?.[1].points[0].rows[0], 71);
+});
+
+test("grouped trends preserve filtered references, missing months and medians", () => {
+  const result = computeChart(fixture(), {
+    chart: "line", x: "date", y: "revenue", agg: "median", seriesBy: "region",
+    filter: [{ column: "units", op: "gt", value: 1 }],
+  });
+  assert.equal(result.kind, "points");
+  const west = result.groups?.find(g => g.name === "West");
+  assert.deepEqual(west?.points.map(p => [p.label, p.value, p.rows]), [["2026-01", 50, [2]], ["2026-03", 20, [7]]]);
+  assert.throws(() => computeChart(fixture(), { chart: "flow", x: "date", seriesBy: "unknown" }), AnalysisError);
+});
+
+test("the component schema accepts flow and grouped heatmaps, including seriesBy", () => {
+  const heat = parseRoot('root = DataChart("f_abcdefghij", "heatmap", "date", "revenue", "sum", "month", [], "label_asc", 12, "Revenue", "region")');
+  assert.equal(heat.props.seriesBy, "region");
+  assert.equal(parseRoot('root = DataChart("f_abcdefghij", "flow", "region", "units")').props.chart, "flow");
 });

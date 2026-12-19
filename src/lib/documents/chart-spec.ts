@@ -18,7 +18,7 @@ import {
 } from "./analysis.ts";
 import type { StoredCsv, StoredDoc } from "./doc-store.ts";
 
-export const CHART_TYPES = ["bar", "line", "pie", "donut", "scatter"] as const;
+export const CHART_TYPES = ["flow", "heatmap", "bar", "line", "pie", "donut", "scatter"] as const;
 export const AGGS = ["count", "sum", "avg", "min", "max", "median"] as const;
 export const BUCKETS = ["day", "month", "year"] as const;
 export const SORTS = ["value_desc", "value_asc", "label_asc"] as const;
@@ -33,6 +33,7 @@ export const TABLE_MAX_LIMIT = 500;
 
 export interface DataChartSpec {
   chart: DataChartType;
+  seriesBy?: string;
   x: string;
   y?: string;
   agg?: Agg;
@@ -48,6 +49,7 @@ export interface PointsChart {
   agg: Agg;
   bucket?: Bucket;
   points: Point[];
+  groups?: { name: string; points: Point[] }[];
   totalRows: number;
   usedRows: number;
   skipped: number;
@@ -55,7 +57,7 @@ export interface PointsChart {
 
 export interface ScatterChart {
   kind: "scatter";
-  points: { x: number; y: number; row: number }[];
+  points: { x: number; y: number; row: number; group?: string }[];
   totalRows: number;
   usedRows: number;
   skipped: number;
@@ -111,12 +113,18 @@ export function computeChart(doc: StoredDoc, spec: DataChartSpec): ChartComputat
   const filters = checkFilters(spec.filter);
   const { rows, indices } = subset(csv, filters);
 
+  const series = spec.seriesBy;
+  if (series && !columnInfo(csv.info, series)) {
+    throw new AnalysisError("unknown_column", 'Unknown series column "' + series + '"', csv.columns);
+  }
+  const groupName = (index: number) => rows[index][series!]?.trim() || "(blank)";
+
   if (chart === "scatter") {
     if (!spec.y) throw new AnalysisError("invalid_spec", "A scatter chart needs both x and y numeric columns.", csv.columns);
     const sc = scatterPoints(rows, spec.x, spec.y, SCATTER_LIMIT, csv.info);
     return {
       kind: "scatter",
-      points: sc.points.map((p) => ({ ...p, row: indices[p.row - 1] + 1 })),
+      points: sc.points.map((p) => ({ ...p, row: indices[p.row - 1] + 1, ...(series && { group: groupName(p.row - 1) }) })),
       totalRows: csv.rows.length,
       usedRows: sc.points.length,
       skipped: sc.skipped,
@@ -145,8 +153,30 @@ export function computeChart(doc: StoredDoc, spec: DataChartSpec): ChartComputat
     if (points.length > max) points = additive && max > 1 ? topN(points, max - 1, { other: true }) : topN(points, max);
   }
 
+  // Reuse the filtered source positions so each series has the same x domain and
+  // limit. Recompute aggregates from raw cells (especially for medians and means).
+  let groups: PointsChart["groups"];
+  if (series && !pie) {
+    const partitions = new Map<string, number[]>();
+    // Point.rows is capped for display. Partition the full filtered input instead.
+    const shown = new Set(points.map(p => p.label));
+    rows.forEach((_, index) => {
+      const name = groupName(index);
+      if (!partitions.has(name)) partitions.set(name, []);
+      partitions.get(name)!.push(index);
+    });
+    if (partitions.size > 24) {
+      throw new AnalysisError("invalid_spec", "Choose a series column with at most 24 groups or filter the results first.");
+    }
+    groups = Array.from(partitions, ([name, positions]) => {
+      const part = query(positions.map(i => rows[i]), { groupBy: spec.x, bucket, measure: spec.y, agg }, csv.info);
+      return { name, points: part.points.filter(p => shown.has(p.label)).map(p => ({ ...p, rows: p.rows.map(r => indices[positions[r - 1]] + 1) })) };
+    }).filter(group => group.points.length);
+  }
+
   return {
     kind: "points",
+    ...(groups && { groups }),
     chart,
     agg,
     bucket: xInfo?.type === "date" ? bucket : undefined,
