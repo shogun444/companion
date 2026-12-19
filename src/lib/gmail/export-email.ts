@@ -3,13 +3,22 @@
 // and renders an email-client-safe HTML message with a text alternative.
 
 import { createParser } from "@openuidev/lang-core";
+import { DEFAULT_TIMEZONE, isValidDate, parseTime } from "../calendar/plan.ts";
 import { computeChart, computeKpis, computeTable, type DataChartSpec, type DataTableSpec, type KpiMetricSpec } from "../documents/chart-spec.ts";
 import type { StoredDoc } from "../documents/doc-store.ts";
 import type { EmailResultTarget } from "./action-intent.ts";
+import { buildGoogleCalendarUrl, formatEventSummary, type InviteEventDetails } from "./ics.ts";
+import { displayPlaceName, parseItineraryLine, type InvitationAgendaItem, type InvitationDetails } from "./invitation.ts";
 
 export type ExportSourceLink = { label: string; url: string };
 
 export type ExportItem = {
+  series?:number[];
+  graphic?:string;
+  city?:string;
+  kind?: string;
+  rank?: number;
+  review?: {text:string;url:string};
   name: string;
   subtitle?: string;
   /** The item's address, else the card's location (used for calendar notes). */
@@ -18,6 +27,7 @@ export type ExportItem = {
   priceRange?: string;
   summary?: string;
   imageUrl?: string;
+  optional?: boolean;
   sourceUrls: ExportSourceLink[];
   mapsUrl?: string;
   details?: string[];
@@ -27,6 +37,21 @@ export type ExportItem = {
 export type ResultsEmail = { subject: string; html: string; text: string };
 
 export type ResultsEmailOptions = { title: string; subject?: string; intro?: string; from?: string };
+
+export type DraftEmailOptions = {
+  subject?: string;
+  invitation?: InvitationDetails | null;
+  /** Signed per-recipient or batch RSVP confirmation URLs (server send only). */
+  rsvpYesUrl?: string;
+  rsvpNoUrl?: string;
+  /** Override Google Calendar template URL (defaults to `buildGoogleCalendarUrl(invitation)`). */
+  calendarUrl?: string;
+  /** True when an `.ics` file is attached to the outgoing MIME message. */
+  icsAttached?: boolean;
+  /** When true, renders the RSVP action preview in composer without live tokenized links. */
+  previewRsvp?: boolean;
+  showFooter?: boolean;
+};
 
 type ParserSchema = Parameters<typeof createParser>[0];
 
@@ -151,10 +176,13 @@ function toItem(raw: Rec, cardLocation: string | undefined, rich: boolean): Expo
   const price = str(raw.priceRange) ?? str(raw.ticketPriceRange);
   if (price) item.priceRange = price;
   if (summaryRaw) item.summary = truncate(summaryRaw, SUMMARY_MAX);
-  const image = safeUrl(raw.imageUrl);
+  const image = safeEmailImage(raw.imageUrl) ?? safeEmailImage(raw.posterUrl) ?? safeEmailImage(raw.photoUrl);
   if (image) item.imageUrl = image;
   if (rich) {
-    const values = [raw.highlights, raw.peopleLove].flatMap((value) =>
+    item.rank = num(raw.rank);
+    const quote=records(raw.reviews).find(r=>str(r.snippet) && safeUrl(r.sourceUrl));
+    if(quote)item.review={text:truncate(str(quote.snippet)!,320),url:safeUrl(quote.sourceUrl)!};
+    const values = [raw.specs, raw.highlights, raw.peopleLove, [raw.bestFor,raw.highlightTag]].flatMap((value) =>
       Array.isArray(value) ? value.flatMap((entry) => str(entry) ?? []) : [],
     ).filter((entry) => !/^online reviews?:/i.test(entry));
     item.details = [...new Set([...values, str(raw.culturalNote), str(raw.hoursNote), str(raw.releaseInfo)].filter((value): value is string => Boolean(value)))]
@@ -176,7 +204,7 @@ function scalar(value: unknown): string | undefined {
   return str(value) ?? (typeof value === "number" || typeof value === "boolean" ? String(value) : undefined);
 }
 
-type EmailExtraction = { target?: EmailResultTarget; getDocument?: (id: string) => StoredDoc | undefined };
+type EmailExtraction = { target?: EmailResultTarget; getDocument?: (id: string) => StoredDoc | undefined; skipCalendar?: boolean };
 
 function collectDocument(type: string, props: Rec, out: ExportItem[], options: EmailExtraction): void {
   const id = str(props.fileId);
@@ -190,10 +218,10 @@ function collectDocument(type: string, props: Rec, out: ExportItem[], options: E
     const rows = chart.kind === "scatter"
       ? chart.points.map((point) => [String(point.x), String(point.y), String(point.row)])
       : chart.points.map((point) => [point.label, String(point.value)]);
-    if (rows.length) addItem(out, title, { summary, table: { headings, rows: rows.slice(0, 40) } });
+    if (rows.length) addItem(out, title, { kind:"chart", summary, table: { headings, rows } });
   } else if (type === "DataTable") {
     const table = computeTable(doc, props as DataTableSpec);
-    const rows = table.rows.slice(0, 40).map((row) => [String(row.row), ...table.columns.map((col) => scalar(row.cells[col]) ?? "")]);
+    const rows = table.rows.map((row) => [String(row.row), ...table.columns.map((col) => scalar(row.cells[col]) ?? "")]);
     if (rows.length) addItem(out, title, { summary, table: { headings: ["Source row", ...table.columns], rows } });
   } else {
     const { values } = computeKpis(doc, records(props.metrics) as unknown as KpiMetricSpec[]);
@@ -286,15 +314,15 @@ function collectStructured(type: string, props: Rec, out: ExportItem[], options:
         const url = safeUrl(source.url);
         return url ? [{ label: str(source.title) ?? hostname(url), url }] : [];
       });
-      addItem(out, props.title, { subtitle: str(props.subtitle), summary: str(props.summary), imageUrl: safeUrl(props.heroImageUrl), sourceUrls: sources });
+      addItem(out, props.title, { kind:"profile", subtitle: str(props.subtitle), summary: str(props.summary), imageUrl: safeUrl(props.heroImageUrl), sourceUrls: sources });
       for (const stat of records(props.stats)) {
         addItem(out, stat.label, { subtitle: str(stat.value), summary: str(stat.sublabel) });
       }
       for (const highlight of records(props.visualHighlights)) {
-        addItem(out, highlight.title, { summary: str(highlight.caption), imageUrl: safeUrl(highlight.imageUrl) });
+        addItem(out, highlight.title, { kind:"profile", summary: str(highlight.caption), imageUrl: safeUrl(highlight.imageUrl) });
       }
       for (const item of records(props.items)) {
-        addItem(out, item.name, { subtitle: str(item.group), summary: str(item.roleOrSubtitle), imageUrl: safeUrl(item.imageUrl) });
+        addItem(out, item.name, { kind:"profile", subtitle: str(item.group), summary: str(item.roleOrSubtitle), imageUrl: safeUrl(item.imageUrl) });
       }
       addItem(out, props.calloutTitle, { summary: str(props.calloutBody) });
       return true;
@@ -302,26 +330,19 @@ function collectStructured(type: string, props: Rec, out: ExportItem[], options:
     case "Table": {
       const columns = Array.isArray(props.columns) ? props.columns : [];
       const rows = Array.isArray(props.rows) ? props.rows : [];
-      for (const [index, row] of rows.entries()) {
-        if (!Array.isArray(row)) continue;
-        const cells = row.flatMap((cell, column) => {
-          const value = scalar(cell);
-          return value === undefined ? [] : [`${str(columns[column]) ?? `Column ${column + 1}`}: ${value}`];
-        });
-        if (cells.length) addItem(out, `Row ${index + 1}`, { summary: cells.join(" · ") });
-      }
+      const headings=columns.map((col,i)=>scalar(col) ?? "Column "+(i+1));
+      const values=rows.filter(Array.isArray).map(row=>row.map((cell:unknown)=>scalar(cell)??""));
+      if(values.length)addItem(out,str(props.title)??"Table",{table:{headings,rows:values}});
       return true;
     }
-    case "Chart":
-      for (const [index, row] of records(props.data).entries()) {
-        const x = str(props.x);
-        const metrics = Object.entries(row).filter(([key]) => key !== x);
-        addItem(out, (x && scalar(row[x])) || `Data point ${index + 1}`, {
-          summary: metrics.map(([key, value]) => `${key}: ${scalar(value) ?? ""}`).join(" · "),
-        });
-      }
+    case "Chart": {
+      const data=records(props.data);
+      const headings=[...new Set(data.flatMap(r=>Object.keys(r)))];
+      if(data.length)addItem(out,str(props.title)??str(props.y)??"Chart",{kind:"chart",table:{headings,rows:data.map(r=>headings.map(h=>scalar(r[h])??""))}});
       return true;
+    }
     case "CalendarPlan":
+      if (options.skipCalendar) return true;
       for (const event of records(props.events)) {
         const days = Array.isArray(event.days) ? event.days.map(str).filter(Boolean).join(", ") : undefined;
         addItem(out, event.title, {
@@ -369,7 +390,15 @@ function collect(node: unknown, out: ExportItem[], options?: EmailExtraction, de
           if (!isRec(raw)) continue;
           const item = toItem(raw, location, Boolean(options));
           if (item) {
-            if (options && (domain === "movie" || domain === "product")) delete item.mapsUrl;
+            if(options){
+              item.city=location;
+              item.kind=str(domain) ?? (raw.specs || raw.bestFor ? "product":"general");
+              if(item.kind==="movie" || item.kind==="product"){
+                delete item.mapsUrl;
+                delete item.address;
+                item.subtitle=str(raw.cuisineOrCategory) ?? str(raw.releaseInfo);
+              }
+            }
             out.push(item);
           }
         }
@@ -377,7 +406,7 @@ function collect(node: unknown, out: ExportItem[], options?: EmailExtraction, de
       if (options) {
         for (const extra of records(props.otherRecommendations)) {
           const score = num(extra.rating);
-          addItem(out, extra.name, { subtitle: str(extra.tag), summary: str(extra.note), rating: score === undefined ? undefined : String(score) });
+          addItem(out, extra.name, { optional: true, subtitle: str(extra.tag), summary: str(extra.note), rating: score === undefined ? undefined : String(score) });
         }
       }
       return;
@@ -415,6 +444,54 @@ export function extractEmailItems(program: string, schema: ParserSchema, options
   return out;
 }
 
+/** Extracts the first CalendarPlan event as a synchronized InviteEventDetails (never swallows venue cards). */
+export function extractCalendarInvite(program: string, schema: ParserSchema): InviteEventDetails | null {
+  let root: unknown;
+  try {
+    const parser = createParser(withDecisionCardAlias(schema), "root");
+    root = parser.parse(program).root;
+  } catch {
+    return null;
+  }
+  const findPlan = (node: unknown, depth = 0): Rec | null => {
+    if (depth > 48 || !node || typeof node !== "object") return null;
+    if (Array.isArray(node)) {
+      for (const child of node) {
+        const found = findPlan(child, depth + 1);
+        if (found) return found;
+      }
+      return null;
+    }
+    const rec = node as Rec;
+    if (rec.typeName === "CalendarPlan" && isRec(rec.props)) return rec.props;
+    const values = isRec(rec.props) ? Object.values(rec.props) : Object.values(rec);
+    for (const v of values) {
+      const found = findPlan(v, depth + 1);
+      if (found) return found;
+    }
+    return null;
+  };
+  const plan = findPlan(root);
+  if (!plan) return null;
+  const firstEvent = records(plan.events).find((ev) =>
+    ev.kind !== "info" && (!ev.recurrence || ev.recurrence === "once") &&
+    str(ev.title) && isValidDate(str(ev.date) ?? str(ev.startDate)),
+  );
+  if (!firstEvent) return null;
+  const date = str(firstEvent.date) ?? str(firstEvent.startDate) ?? "";
+  const start = parseTime(firstEvent.start);
+  const end = parseTime(firstEvent.end);
+  return {
+    title: str(firstEvent.title)!,
+    date,
+    allDay: !start,
+    ...(start ? { start } : {}),
+    ...(end ? { end } : {}),
+    timezone: str(plan.timezone) ?? DEFAULT_TIMEZONE,
+    ...(str(firstEvent.notes) ? { description: str(firstEvent.notes) } : {}),
+  };
+}
+
 // ---------- rendering ----------
 
 export class ExportEmailError extends Error {
@@ -430,16 +507,20 @@ export function headerSafe(s: string, max = SUBJECT_MAX): string {
 }
 
 const FONT =
-  "-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif";
-const TEXT = "#18181b";
-const MUTED = "#6b6b70";
-const LINK = "#007aff";
-const BORDER = "#e4e4e7";
+  "-apple-system,BlinkMacSystemFont,'SF Pro Text',Inter,'Helvetica Neue','Segoe UI',Arial,sans-serif";
+const CANVAS_BG = "#f5f5f7";
+const SHEET_BG = "#ffffff";
+const SUBTLE_BG = "#f3f4f6";
+const TEXT = "#1d1d1f";
+const BODY = "#424245";
+const MUTED = "#66666b";
+const ACCENT = "#0066cc";
+const HAIRLINE = "#ececea";
 
 function link(url: string, label: string): string {
   const safe = safeUrl(url, ["https:", "mailto:"]);
   if (!safe) return escapeHtml(label);
-  return `<a href="${escapeHtml(safe)}" style="color:${LINK};text-decoration:none;">${escapeHtml(label)}</a>`;
+  return `<a href="${escapeHtml(safe)}" style="color:${ACCENT};text-decoration:none;font-weight:500;">${escapeHtml(label)}</a>`;
 }
 
 function inlineText(text: string): string {
@@ -455,49 +536,182 @@ function inlineText(text: string): string {
   return html + escapeHtml(text.slice(offset));
 }
 
-function photoHtml(url: string, alt: string): string {
-  return `<img src="${escapeHtml(url)}" alt="${escapeHtml(alt)}" width="320" style="display:block;width:100%;max-width:320px;height:auto;border:0;border-radius:14px;">`;
+/**
+ * Normalizes shouting ALL-CAPS draft headings like "MOVIE:" or "HEALTHY & TASTY FOOD:"
+ * into calm editorial headings ("Movie", "Healthy & tasty food") while keeping short
+ * acronyms like INOX, PR, API, CSV, Q4, or URL untouched.
+ */
+function formatEditorialHeading(raw: string): string {
+  const trimmed = raw.trim().replace(/\s*:\s*$/, "");
+  if (!trimmed) return raw;
+  const letters = trimmed.replace(/[^A-Za-z]/g, "");
+  const isAllCaps = letters.length >= 4 && letters === letters.toUpperCase();
+  if (!isAllCaps) return trimmed;
+  const keepUpper = new Set(["INOX", "API", "CSV", "PR", "PRS", "URL", "Q1", "Q2", "Q3", "Q4", "USD", "INR", "AI", "UI", "UAE", "UK", "US", "TV", "IMAX"]);
+  const words = trimmed.split(/(\s+)/);
+  let sawFirstWord = false;
+  return words
+    .map((part) => {
+      if (/^\s+$/.test(part)) return part;
+      const clean = part.replace(/[^A-Za-z0-9]/g, "").toUpperCase();
+      if (keepUpper.has(clean)) {
+        sawFirstWord = true;
+        return part;
+      }
+      const lower = part.toLowerCase();
+      if (!sawFirstWord) {
+        sawFirstWord = true;
+        return lower.charAt(0).toUpperCase() + lower.slice(1);
+      }
+      return lower;
+    })
+    .join("");
 }
-function itemHtml(item: ExportItem): string {
-  const rows: string[] = [];
+
+/**
+ * Restrained editorial image tag. Keeps `src="..."` immediately after `<img `
+ * so `inline-photos.ts` CID-embedding matches 100%. Width attribute caps legacy
+ * email clients while `max-height` + `object-fit: cover` frames portrait photos cleanly.
+ */
+function photoHtml(url: string, alt: string): string {
+  return `<img src="${escapeHtml(url)}" alt="${escapeHtml(alt)}" width="220" class="oui-draft-img" style="display:block;width:100%;max-width:220px;max-height:165px;height:auto;object-fit:cover;object-position:center;border:0;border-radius:14px;background:${SUBTLE_BG};">`;
+}
+
+function chartHtml(item:ExportItem){
+  return item.graphic && /^data:image\/png;base64,[A-Za-z0-9+/]+=*$/.test(item.graphic)
+    ? `<img src="${item.graphic}" alt="${escapeHtml(item.name)} chart" style="width:100%;height:auto;display:block;margin-top:12px;border:0">`:"";
+}
+
+function stockRow(items:ExportItem[]){
+  return `<table role="presentation" width="100%" cellspacing="6" cellpadding="0" style="table-layout:fixed;margin:12px 0"><tr>${items.map(item=>{
+    const logo=safeEmailImage(item.imageUrl);
+    const url=safeUrl(item.sourceUrls[0]?.url);
+    return `<td class="oui-tile" valign="top" style="border:1px solid #e7eaf0;border-radius:18px;background:white;overflow:hidden">
+<div style="padding:14px 12px 0;font-size:14px">
+<strong style="color:${item.rating?.startsWith("-")?"#ef4444":"#009f55"};float:right">${escapeHtml(item.rating||"")}</strong>
+${logo?`<img src="${escapeHtml(logo)}" width="16" height="16" alt="">`:""} <b>${escapeHtml(item.name)}</b>
+<div style="color:#717784;margin:6px 0">${escapeHtml(item.subtitle||"")}</div>
+<strong style="font-size:21px;letter-spacing:-.6px">${escapeHtml(item.priceRange||"")}</strong></div>
+${chartHtml(item)}
+<div style="padding:10px;font-size:11px;color:#687386">${url?link(url,item.sourceUrls[0].label):""} ${escapeHtml(item.summary||"")}</div></td>`;
+  }).join("")}</tr></table>`;
+}
+
+function recommendationHtml(item: ExportItem, rank: number, extra = ""): string {
+  const esc = escapeHtml;
+  const src = safeEmailImage(item.imageUrl);
+  const product = item.kind === "product";
+  const media = src ? `<td class="oui-cover" width="132" valign="top" style="width:132px;padding-right:16px">
+    <img src="${esc(src)}" alt="${esc(item.name)}" width="132" height="132" style="display:block;width:132px;height:132px;object-fit:${product || item.kind==="movie" ? "contain":"cover"};background:white;border-radius:15px;border:0"></td>` : "";
+  const actions = [...(item.mapsUrl ? [{label:"Route",url:item.mapsUrl}] : []), ...item.sourceUrls];
+  const buttons = actions.flatMap(({label,url},i)=>{
+    const href = safeUrl(url);
+    if (!href) return [];
+    return [`<a href="${esc(href)}" style="display:inline-block;text-decoration:none;font-size:13px;font-weight:600;line-height:18px;padding:7px 13px;margin:6px 5px 0 0;border-radius:20px;background:${i?"#e5f1ff":"#007aff"};color:${i?"#0062ca":"white"}">${esc(label || hostname(href))}</a>`];
+  }).slice(0,3).join("");
+  const tags = item.details?.slice(0,4).map(t=>`<span style="display:inline-block;margin:8px 5px 0 0;padding:5px 11px;background:white;border-radius:18px;color:#36445a;font-size:13px">${esc(t)}</span>`).join("");
+  const review = item.review;
+  const source = safeUrl(review?.url);
+  const subtitle = item.subtitle?.split(" · ").filter(t=>t!==item.address).join(" · ");
+  return `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin:14px 0;border-spacing:0;table-layout:fixed">
+<tr><td class="oui-pick" style="background:#f6f7fa;border-radius:21px;padding:18px;overflow-wrap:anywhere;color:#17202e;font-size:15px;line-height:1.5">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>${media}<td valign="middle">
+<div style="color:#617187;font-size:13px;font-weight:500">#${item.rank || rank}${subtitle?" · "+esc(subtitle):""}</div>
+<h2 style="margin:4px 0;font-size:21px;line-height:1.2;letter-spacing:-.6px;color:#161e29">${esc(item.name)}</h2>
+${item.rating ? `<strong><span style="color:#ffad00">★</span> ${esc(item.rating.replace(/^★\s*/,""))}</strong> `:""}
+${item.priceRange ? `<strong>${esc(item.priceRange)}</strong>`:""}
+${item.address ? `<div style="color:#586981;font-size:14px;margin-top:4px">${esc(item.address)}</div>`:""}
+${buttons}</td></tr></table>
+${item.summary ? `<p style="margin:13px 0 2px;color:#35445a">${esc(item.summary)}</p>`:""}${tags || ""}
+${review && source ? `<div style="margin-top:12px;background:white;border-radius:15px;padding:13px"><span style="color:#ed5487;font-size:24px;line-height:16px">“</span> <em>${esc(review.text)}</em><br><a style="display:inline-block;margin-top:7px;color:#0066d4;text-decoration:none;font-size:13px" href="${esc(source)}">${esc(hostname(source))} ↗</a></div>`:""}
+</td></tr></table>${extra}`;
+}
+
+function pickKey(name:string){
+  return name.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}\p{M}]/gu,"");
+}
+
+type DraftChunk={title?:string;lines:string[]};
+function readPick(chunk:DraftChunk,kind:string,known:readonly ExportItem[]){
+  const heading=chunk.title?.replace(/\*\*/g,"").trim();
+  if(!heading)return;
+  const rated=parseStructuredDraftHeading(heading);
+  const [label,...description]=heading.split(/\s+[–—-]\s+/);
+  const suffix=label.match(/\s+\(([^()]+)\)$/);
+  const name=rated?.title ?? (suffix && !known.some(i=>pickKey(i.name)===pickKey(label)) && (kind==="place" || kind==="trip" || known.some(i=>pickKey(i.name)===pickKey(label.replace(suffix[0],"")))) ? label.replace(suffix[0],"") : label);
+  const source=known.find(i=>!i.table && i.kind!=="stock" && pickKey(i.name)===pickKey(name));
+  const rest:string[]=[];
+  const fields=new Map<string,string>();
+  for(const line of chunk.lines){
+    const pair=/^\s*(?:[-•*]\s+)?(?:\*\*)?(rating|address|location|details|description|price|cost|hours|photo|image)\s*:\s*(?:\*\*)?\s*(.+)$/i.exec(line);
+    if(pair && !fields.has(pair[1].toLowerCase()) && (!/photo|image/i.test(pair[1]) || safeEmailImage(pair[2])))fields.set(pair[1].toLowerCase(),pair[2].trim());
+    else if(!/^\s*[-_=]{3,}\s*$/.test(line))rest.push(line);
+  }
+  const address=fields.get("address")||fields.get("location");
+  if(!source && !rated && !(address && (fields.has("details") || fields.has("rating") || fields.has("description"))) &&
+    !(description.length && kind!=="general"))return;
+  const parts=rated?.subtitle?.split(/\s+\|\s+/) || [];
+  const price=fields.get("price")||fields.get("cost")||(/^[₹£$€¥]/.test(parts[0]||"")?parts.shift():undefined);
+  const item:ExportItem={...source,name,kind:source?.kind || (address?"place":kind),
+    address:address || source?.address || (!rated?suffix?.[1]:undefined),
+    rating:fields.get("rating")?.replace(/★/g,"").trim() || rated?.rating || source?.rating,
+    priceRange:price || source?.priceRange,subtitle:parts.join(" · ")||source?.subtitle,
+    summary:[!rated && description.join(" — "),fields.get("details"),fields.get("description"),fields.get("hours")].filter(Boolean).join(" · ") || source?.summary,
+    imageUrl:source?.imageUrl || safeEmailImage(fields.get("image")||fields.get("photo")),
+    sourceUrls:source?.sourceUrls??[]};
+  if(item.address && !item.mapsUrl && (item.kind==="place" || item.kind==="trip"))item.mapsUrl=mapsSearchUrl(name+", "+item.address);
+  return {item,rest};
+}
+
+export function draftPicks(body:string,subject:string,known:readonly ExportItem[]=[]):ExportItem[]{
+  const kind=/\b(movies?|films?|cinema)\b/i.test(subject)?"movie":
+    /\b(products?|skincare|moisturi[sz]ers?|creams?)\b/i.test(subject)?"product":
+    /\b(trips?|destinations?|travel|holidays?|itinerary)\b/i.test(subject)?"trip":
+    /\b(places?|spots?|outing|restaurants?|cafes?|parks?|hotels?|attractions?|sightseeing|dates?|visit|hangouts?)\b/i.test(subject+" "+body.slice(0,200))?"place":"general";
+  const chunks=draftChunks(body);
+  const listKind=kind==="general" && chunks.filter(c=>c.title && /\s[—–]\s/.test(c.title)).length>=2 &&
+    /\b(?:park|market|temple|bridge|monastery|museum|garden|beach|lake|zoo|falls|fort|valley|mountain|palace|cathedral|tower|plaza|stadium)\b/i.test(body)?"place":kind;
+  const picks=chunks.flatMap(chunk=>readPick(chunk,listKind,known)?.item??[]);
+  const included=new Set(picks.map(i=>pickKey(i.name)));
+  return [...picks,...known.filter(i=>!included.has(pickKey(i.name)))];
+}
+
+function itemHtml(item: ExportItem, column = false): string {
   const imageUrl = safeEmailImage(item.imageUrl);
-  if (imageUrl) {
-    rows.push(
-      `<tr><td style="padding:14px 18px 0;">${photoHtml(imageUrl, item.name)}</td></tr>`,
+  const name = item.mapsUrl || item.optional ? displayPlaceName(item.name) : item.name;
+  const rating = item.rating?.replace(/^(\d(?:\.\d+)?)\s*·\s*(?:Google\s+)?\1(?:\/5)?(?:\s+on Google)?$/i, "$1");
+  const meta = [rating && `★ ${rating}`, item.priceRange].filter((value): value is string => Boolean(value));
+  const body = [
+    `<div style="font-size:19px;line-height:23px;font-weight:650;letter-spacing:-.035em;color:${TEXT};">${escapeHtml(name)}</div>`,
+  ];
+  if (meta.length) body.push(`<div style="margin-top:6px;font-size:13px;line-height:19px;font-weight:600;color:${BODY};">${meta.map(value => `<div>${escapeHtml(value)}</div>`).join("")}</div>`);
+  if (item.subtitle) body.push(`<div style="margin-top:6px;font-size:13px;line-height:18px;color:${MUTED};">${escapeHtml(item.subtitle)}</div>`);
+  if (item.summary) body.push(`<div style="margin-top:10px;font-size:15px;line-height:21px;color:${BODY};">${escapeHtml(item.summary)}</div>`);
+  const highlights = item.details?.filter((detail) => !item.summary?.toLowerCase().includes(detail.toLowerCase())).slice(0, 3);
+  if (highlights?.length) {
+    body.push(`<div style="margin-top:8px;font-size:13px;line-height:19px;color:${MUTED};">${highlights.map(escapeHtml).join(" · ")}</div>`);
+  }
+  if(item.graphic)body.push(chartHtml(item));
+  if (item.table) {
+    const cell = (tag: "th" | "td", value: string) =>
+      `<${tag}${tag === "th" ? ' scope="col"' : ""} style="padding:8px 10px;text-align:left;overflow-wrap:anywhere;border-bottom:1px solid ${HAIRLINE};${tag === "th" ? `font-size:11.5px;font-weight:600;color:${MUTED};background:${SUBTLE_BG};` : `font-size:13px;color:${BODY};`}">${escapeHtml(value)}</${tag}>`;
+    body.push(
+      `<table width="100%" cellpadding="0" cellspacing="0" border="0" style="margin-top:12px;border-collapse:separate;border-spacing:0;table-layout:fixed;border-radius:10px;overflow:hidden;"><thead><tr>${item.table.headings.map((value) => cell("th", value)).join("")}</tr></thead><tbody>${item.table.rows.map((row) => `<tr>${row.map((value) => cell("td", value)).join("")}</tr>`).join("")}</tbody></table>`,
     );
   }
-  const body: string[] = [
-    `<div style="font-size:17px;line-height:24px;font-weight:600;color:${TEXT};">${escapeHtml(item.name)}</div>`,
-  ];
-  if (item.subtitle) {
-    body.push(`<div style="font-size:14px;line-height:20px;color:${MUTED};margin-top:2px;">${escapeHtml(item.subtitle)}</div>`);
-  }
-  const meta = [item.rating ? `Rating: ${item.rating}` : "", item.priceRange ?? ""].filter(Boolean);
-  if (meta.length) {
-    body.push(`<div style="font-size:14px;line-height:20px;color:${TEXT};margin-top:6px;">${escapeHtml(meta.join(" · "))}</div>`);
-  }
-  if (item.summary) {
-    body.push(`<div style="font-size:14px;line-height:21px;color:${TEXT};margin-top:8px;">${escapeHtml(item.summary)}</div>`);
-  }
-  if (item.details?.length) {
-    body.push(`<ul style="margin:8px 0 0;padding-left:20px;font-size:14px;line-height:21px;color:${TEXT};">${item.details.map((detail) => `<li>${escapeHtml(detail)}</li>`).join("")}</ul>`);
-  }
-  if (item.table) {
-    const cell = (tag: "th" | "td", value: string) => `<${tag}${tag === "th" ? ' scope="col"' : ""} style="padding:6px;text-align:left;overflow-wrap:anywhere;border-bottom:1px solid ${BORDER};">${escapeHtml(truncate(value, 160))}</${tag}>`;
-    body.push(`<table width="100%" style="margin-top:8px;border-collapse:collapse;table-layout:fixed;font-size:13px;"><thead><tr>${item.table.headings.map((value) => cell("th", value)).join("")}</tr></thead><tbody>${item.table.rows.map((row) => `<tr>${row.map((value) => cell("td", value)).join("")}</tr>`).join("")}</tbody></table>`);
-  }
   const links: string[] = [];
-  if (item.mapsUrl) links.push(link(item.mapsUrl, "Open in Maps"));
-  for (const s of item.sourceUrls) {
-    const host = hostname(s.url);
-    const label = host && host !== s.label ? `${s.label} (${host})` : s.label;
-    links.push(link(s.url, label));
+  if (item.mapsUrl) links.push(link(item.mapsUrl, "Open in Maps →"));
+  for (const s of item.sourceUrls.slice(0, 3)) {
+    links.push(link(s.url, s.label || hostname(s.url)));
   }
   if (links.length) {
-    body.push(`<div style="font-size:14px;line-height:22px;margin-top:10px;">${links.join(` <span style="color:${MUTED};">·</span> `)}</div>`);
+    body.push(`<div style="font-size:14px;line-height:23px;margin-top:12px;">${links.map(html => `<span style="display:inline-block;max-width:100%;margin-right:12px;">${html}</span>`).join("")}</div>`);
   }
-  rows.push(`<tr><td style="padding:16px 18px;">${body.join("")}</td></tr>`);
-  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:separate;background:#ffffff;border:1px solid ${BORDER};border-radius:12px;margin:0 0 16px 0;">${rows.join("")}</table>`;
+  const media = imageUrl
+    ? `<img src="${escapeHtml(imageUrl)}" alt="${escapeHtml(name)}" width="${column ? 260 : 552}" class="oui-card-img" style="display:block;width:100%;${column ? "height:178px;" : "height:auto;max-height:330px;"}object-fit:cover;border:0;border-radius:20px 20px 0 0;">`
+    : "";
+  return `<div style="background:${SUBTLE_BG};border-radius:20px;overflow:hidden;overflow-wrap:anywhere;">
+${media}<div style="padding:18px 19px 20px;">${body.join("")}</div></div>`;
 }
 
 function itemText(item: ExportItem, index: number): string {
@@ -518,56 +732,512 @@ function itemText(item: ExportItem, index: number): string {
   return lines.join("\n");
 }
 
+// ---------- reusable editorial & invitation blocks ----------
+// Static email-safe HTML + inline CSS only (no JS, forms, or AMP).
+// Every image tag keeps `src="https://..."` immediately after `<img ` so
+// `inline-photos.ts` CID-embedding matches 100%.
+
+function mapsSearchUrlSafe(location: string): string {
+  return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(location)}`;
+}
+
+export function renderSourceFooter(text = FOOTER): string {
+  return `<div style="margin-top:24px;padding:14px 16px;background:${SUBTLE_BG};border-radius:12px;font-size:12px;line-height:18px;color:${MUTED};">${escapeHtml(text)}</div>`;
+}
+
+export function renderInvitationHero(opts: {
+  title: string;
+  hostName?: string;
+  greeting?: string;
+  heroImageUrl?: string;
+}): string {
+  const imageUrl = safeEmailImage(opts.heroImageUrl);
+  const parts: string[] = [];
+  if (imageUrl) {
+    parts.push(
+      `<div style="margin:0 0 20px 0;"><img src="${escapeHtml(imageUrl)}" alt="${escapeHtml(opts.title)}" width="552" class="oui-hero-img" style="display:block;width:100%;max-width:552px;height:auto;max-height:260px;object-fit:cover;object-position:center;border:0;border-radius:20px;background:${SUBTLE_BG};"></div>`,
+    );
+  }
+  parts.push(
+    `<div style="font-size:15px;line-height:21px;font-weight:500;letter-spacing:-.012em;color:${MUTED};margin:0 0 6px 0;">${escapeHtml(opts.hostName ? `Invitation from ${opts.hostName}` : "Invitation")}</div>`,
+  );
+  parts.push(
+    `<h1 style="margin:0;font-size:30px;line-height:35px;font-weight:700;letter-spacing:-.04em;color:${TEXT};">${escapeHtml(opts.title)}</h1>`,
+  );
+  if (opts.greeting) {
+    parts.push(
+      `<p style="margin:10px 0 0 0;font-size:15px;line-height:23px;color:${BODY};">${escapeHtml(opts.greeting)}</p>`,
+    );
+  }
+  return `<div style="padding:0 0 20px 0;">${parts.join("")}</div>`;
+}
+
+export function renderEventDateTime(opts: {
+  dateLabel: string;
+  timeLabel: string;
+  timezoneLabel: string;
+  fullWidth?: boolean;
+}): string {
+  return `<td valign="top" style="padding:14px 16px;vertical-align:top;width:${opts.fullWidth ? "100%" : "50%"};">
+<div style="font-size:14px;line-height:19px;font-weight:500;letter-spacing:-.012em;color:${MUTED};margin-bottom:4px;">When</div>
+<div style="font-size:15px;line-height:20px;font-weight:650;color:${TEXT};letter-spacing:-0.015em;">${escapeHtml(opts.dateLabel)}</div>
+<div style="font-size:13px;line-height:18px;color:${BODY};margin-top:2px;">${escapeHtml(opts.timeLabel)}</div>
+<div style="font-size:11.5px;line-height:16px;color:${MUTED};margin-top:2px;">${escapeHtml(opts.timezoneLabel)}</div>
+</td>`;
+}
+
+export function renderEventLocation(opts: { location?: string; mapsUrl?: string }): string {
+  if (!opts.location) return "";
+  const href = safeUrl(opts.mapsUrl ?? mapsSearchUrlSafe(opts.location));
+  return `<td valign="top" style="padding:14px 16px;vertical-align:top;width:50%;">
+<div style="font-size:14px;line-height:19px;font-weight:500;letter-spacing:-.012em;color:${MUTED};margin-bottom:4px;">Where</div>
+<div style="font-size:14.5px;line-height:20px;font-weight:600;color:${TEXT};letter-spacing:-0.012em;">${escapeHtml(opts.location)}</div>
+${href ? `<div style="margin-top:6px;font-size:12.5px;line-height:16px;">${link(href, "Open in Google Maps →")}</div>` : ""}
+</td>`;
+}
+
+export function renderAgenda(items: readonly InvitationAgendaItem[]): string {
+  if (!items.length) return "";
+  const rows = items.map((entry) => `<tr>
+<td valign="top" width="80" style="width:80px;padding:16px 12px 0 0;white-space:nowrap;font-size:14px;line-height:22px;font-weight:500;color:${MUTED};font-variant-numeric:tabular-nums;">${escapeHtml(entry.time ?? "")}</td>
+<td valign="top" style="padding:16px 0 0;overflow-wrap:anywhere;">
+<div style="font-size:16px;line-height:22px;font-weight:600;letter-spacing:-.022em;color:${TEXT};">${inlineText(displayPlaceName(entry.title))}</div>
+${entry.detail ? `<div style="font-size:15px;line-height:22px;letter-spacing:-.012em;margin-top:4px;color:${MUTED};">${inlineText(entry.detail)}</div>` : ""}
+</td></tr>`);
+  return `<div class="oui-itinerary" style="margin:20px 0;padding:20px 22px 24px;background:${SUBTLE_BG};border-radius:20px;">
+<h2 style="font-size:19px;line-height:24px;font-weight:650;letter-spacing:-.03em;color:${TEXT};margin:0 0 4px;">Itinerary</h2>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;">${rows.join("")}</table>
+</div>`;
+}
+
+export function renderRsvpActions(opts: {
+  yesUrl?: string;
+  noUrl?: string;
+  rsvpNote?: string;
+  previewOnly?: boolean;
+}): string {
+  const yesHref = safeUrl(opts.yesUrl, ["https:", "http:"]);
+  const noHref = safeUrl(opts.noUrl, ["https:", "http:"]);
+  const note = opts.rsvpNote
+    ? `<div style="font-size:12.5px;line-height:18px;color:${MUTED};margin-top:10px;">${escapeHtml(opts.rsvpNote)}</div>`
+    : opts.previewOnly
+      ? `<div style="font-size:12px;line-height:17px;color:${MUTED};margin-top:10px;">Unique RSVP confirmation links are generated automatically when you send.</div>`
+      : "";
+  const yesBtn = yesHref
+    ? `<a href="${escapeHtml(yesHref)}" style="display:inline-block;padding:11px 22px;background:${TEXT};color:#ffffff;font-size:13.5px;font-weight:600;letter-spacing:-0.01em;text-decoration:none;border-radius:9999px;">Yes, I&rsquo;ll be there</a>`
+    : `<span style="display:inline-block;padding:11px 22px;background:${TEXT};color:#ffffff;font-size:13.5px;font-weight:600;letter-spacing:-0.01em;border-radius:9999px;">Yes, I&rsquo;ll be there</span>`;
+  const noBtn = noHref
+    ? `<a href="${escapeHtml(noHref)}" style="display:inline-block;padding:11px 20px;background:#ffffff;color:${TEXT};font-size:13.5px;font-weight:600;letter-spacing:-0.01em;text-decoration:none;border-radius:9999px;">Sorry, I can&rsquo;t make it</a>`
+    : `<span style="display:inline-block;padding:11px 20px;background:#ffffff;color:${TEXT};font-size:13.5px;font-weight:600;letter-spacing:-0.01em;border-radius:9999px;">Sorry, I can&rsquo;t make it</span>`;
+  return `<div style="margin:22px 0 0 0;padding:18px 20px;background:${SUBTLE_BG};border-radius:14px;">
+<div style="font-size:19px;line-height:24px;font-weight:650;letter-spacing:-.03em;color:${TEXT};margin:0 0 14px;">Will you make it?</div>
+<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;"><tr>
+<td class="oui-rsvp-choice" style="padding:0 10px 0 0;">${yesBtn}</td>
+<td class="oui-rsvp-choice">${noBtn}</td>
+</tr></table>
+${note}
+</div>`;
+}
+
+export function renderCalendarAction(opts: { calendarUrl?: string; icsAttached?: boolean }): string {
+  const href = safeUrl(opts.calendarUrl);
+  if (!href && !opts.icsAttached) return "";
+  const parts: string[] = [];
+  if (href) {
+    parts.push(
+      `<a href="${escapeHtml(href)}" style="display:inline-block;color:${ACCENT};font-size:13px;font-weight:600;text-decoration:none;">Add to Google Calendar →</a>`,
+    );
+  }
+  if (opts.icsAttached) {
+    parts.push(
+      `<span style="font-size:12.5px;color:${MUTED};">${href ? " · " : ""}Calendar invite (.ics) attached</span>`,
+    );
+  }
+  return `<div style="margin:14px 0 0 0;font-size:13px;line-height:20px;">${parts.join("")}</div>`;
+}
+
+export function renderRecommendationCollection(items: readonly ExportItem[], heading?: string): string {
+  if (!items.length) return "";
+  const cards = items;
+  const rows: string[] = [];
+  for (let i = 0; i < cards.length;) {
+    const first = cards[i++];
+    if(first.kind==="stock"){
+      const group=[first];
+      while(group.length<3 && cards[i]?.kind==="stock")group.push(cards[i++]);
+      rows.push(stockRow(group));
+      continue;
+    }
+    if(first.kind && first.kind!=="profile" && !first.table){
+      rows.push(recommendationHtml(first,i));
+      continue;
+    }
+    const second = cards[i];
+    if (!second || second.kind || first.table || second.table ||
+        Boolean(safeEmailImage(first.imageUrl)) !== Boolean(safeEmailImage(second.imageUrl)) ||
+        (!first.mapsUrl && !first.imageUrl && !first.optional)) {
+      rows.push(`<div style="margin-top:14px;">${itemHtml(first)}</div>`);
+      continue;
+    }
+    i++;
+    const left = rows.length % 2 ? 45 : 55;
+    const tileStyle = `background:${SUBTLE_BG};border-radius:20px;overflow:hidden;`;
+    rows.push(`<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;table-layout:fixed;border-collapse:separate;border-spacing:0;margin-top:14px;">
+<tr><td class="oui-tile" width="${left}%" valign="top" style="${tileStyle}">${itemHtml(first, true)}</td>
+<td class="oui-tile-gap" width="14" style="width:14px;"></td>
+<td class="oui-tile" valign="top" style="${tileStyle}">${itemHtml(second, true)}</td></tr></table>`);
+  }
+  return `<div style="margin-top:26px;">
+${heading ? `<h2 style="font-size:21px;line-height:26px;font-weight:650;letter-spacing:-.035em;color:${TEXT};margin:0;">${escapeHtml(heading)}</h2>` : ""}
+${rows.join("\n")}</div>`;
+}
+
+export function renderProfileSummary(opts: {
+  name: string;
+  subtitle?: string;
+  summary?: string;
+  imageUrl?: string;
+}): string {
+  const imageUrl = safeEmailImage(opts.imageUrl);
+  const avatar = imageUrl
+    ? `<td width="48" valign="middle" style="padding-right:12px;width:48px;"><img src="${escapeHtml(imageUrl)}" alt="${escapeHtml(opts.name)}" width="48" style="display:block;width:48px;height:48px;object-fit:cover;border:0;border-radius:9999px;background:${SUBTLE_BG};"></td>`
+    : "";
+  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;background:${SUBTLE_BG};border-radius:12px;margin:14px 0;"><tr><td style="padding:12px 14px;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>${avatar}<td valign="middle">
+<div style="font-size:14px;line-height:19px;font-weight:650;color:${TEXT};">${escapeHtml(opts.name)}</div>
+${opts.subtitle ? `<div style="font-size:12.5px;line-height:17px;color:${MUTED};">${escapeHtml(opts.subtitle)}</div>` : ""}
+${opts.summary ? `<div style="font-size:13px;line-height:18px;color:${BODY};margin-top:4px;">${escapeHtml(opts.summary)}</div>` : ""}
+</td></tr></table></td></tr></table>`;
+}
+
 function emailDocument(title: string, heading: string, content: string, showFooter = false): string {
   return `<!DOCTYPE html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><meta name="color-scheme" content="light"><title>${escapeHtml(title)}</title></head>
-<body style="margin:0;padding:0;background:#f4f4f5;font-family:${FONT};color:${TEXT};">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#f4f4f5;"><tr><td align="center" style="padding:18px 12px;">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:600px;width:100%;font-family:${FONT};">
-${heading ? `<tr><td style="padding:0 0 8px 0;">${heading}</td></tr>` : ""}
-<tr><td>${content}</td></tr>
-${showFooter ? `<tr><td style="padding:8px 4px 0 4px;font-size:12px;line-height:18px;color:${MUTED};">${escapeHtml(FOOTER)}</td></tr>` : ""}
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><meta name="color-scheme" content="light"><title>${escapeHtml(title)}</title><style>
+@media only screen and (max-width: 520px) {
+  .oui-pick { padding:14px !important; }
+  .oui-cover { width:92px !important; padding-right:11px !important; }
+  .oui-cover img { width:92px !important; height:92px !important; }
+  .oui-pick h2 { font-size:18px !important; }
+  .oui-tile { display:block !important; width:100% !important; box-sizing:border-box !important; }
+  .oui-tile-gap { display:block !important; height:14px !important; }
+  .oui-itinerary { padding:16px !important; }
+  .oui-sheet-pad { padding: 22px 18px !important; }
+  .oui-card-img, .oui-draft-img, .oui-hero-img { max-width: 100% !important; width: 100% !important; height: auto !important; max-height: 220px !important; }
+  .oui-invite-meta td { display:block !important; width:100% !important; box-sizing:border-box !important; }
+  .oui-rsvp-choice { display: block !important; padding: 0 0 8px !important; }
+}
+</style></head>
+<body style="margin:0;padding:0;background:${CANVAS_BG};font-family:${FONT};color:${TEXT};-webkit-font-smoothing:antialiased;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:${CANVAS_BG};"><tr><td align="center" style="padding:26px 14px;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:620px;width:100%;background:${SHEET_BG};border-radius:26px;overflow:hidden;font-family:${FONT};">
+<tr><td class="oui-sheet-pad" style="padding:32px 34px 28px;">
+${heading ? `<div style="padding:0 0 16px;">${heading}</div>` : ""}
+<div>${content}</div>
+${showFooter ? renderSourceFooter() : ""}
+</td></tr>
 </table></td></tr></table>
 </body></html>`;
 }
 
-/** Authored drafts always get HTML and retain the original plain-text alternative. */
-export function buildDraftEmail(body: string, items: readonly ExportItem[] = []): ResultsEmail {
+/**
+ * Formats a compact rated entry heading like `City Centre Mall (4.3/5) — Uttorayon, Matigara`
+ * into a clean editorial title + muted location/rating line so drafts never look like raw dumps.
+ */
+function parseStructuredDraftHeading(raw: string): { title: string; rating?: string; subtitle?: string } | null {
+  const m = /^(.+?)\s*\((\d(?:\.\d)?\s*(?:\/\s*5|★|stars?))\)\s*(?:[—–-]\s*(.+))?$/i.exec(raw.trim());
+  if (!m) return null;
+  return {
+    title: m[1].trim(),
+    rating: `★ ${m[2].replace(/\s*stars?$/i, "").replace(/\s+/g, "")}`,
+    subtitle: m[3]?.trim() || undefined,
+  };
+}
+
+function draftChunks(body:string):DraftChunk[]{
   const chunks: { title?: string; lines: string[] }[] = [{ lines: [] }];
-  for (const line of body.replace(/\r\n?/g, "\n").split("\n")) {
-    const heading = /^\s*(?:\d{1,2}[.)]\s+|#{1,6}\s+)(\S.*)$/.exec(line);
-    if (heading) chunks.push({ title: heading[1], lines: [] });
-    else chunks[chunks.length - 1].lines.push(line);
+  const FIELD_LABELS = new Set(["NOTE", "NOTES", "ADDRESS", "LOCATION", "TIME", "HOURS", "DATE", "PRICE", "COST", "BUDGET", "URL", "LINK", "TO", "CC", "FROM", "SUBJECT", "PHOTO", "IMAGE", "RATING", "PHONE"]);
+  const draftLines = body.replace(/\r\n?/g, "\n").split("\n");
+  const tableSeparator = /^\s*\|(?:\s*:?-{3,}:?\s*\|){3}\s*$/;
+  for (const [index, line] of draftLines.entries()) {
+    // Only consume table headers and dividers adjacent to an actual timed plan.
+    if (tableSeparator.test(line) && parseItineraryLine(draftLines[index + 1] ?? "")) continue;
+    if (line.trimStart().startsWith("|") && tableSeparator.test(draftLines[index + 1] ?? "") &&
+        !parseItineraryLine(line) && parseItineraryLine(draftLines[index + 2] ?? "")) continue;
+    if (/^\s*(?:#{1,6}\s+)?(?:\*\*)?(?:itinerary|schedule):?(?:\*\*)?\s*$/i.test(line)) {
+      let next = index + 1;
+      while (next < draftLines.length && !draftLines[next].trim()) next++;
+      if (parseItineraryLine(draftLines[next] ?? "") ||
+          (tableSeparator.test(draftLines[next + 1] ?? "") && parseItineraryLine(draftLines[next + 2] ?? ""))) continue;
+    }
+    const heading = /^\s*(?:\d+[.)]\s+|#{1,6}\s+)(\S.*)$/.exec(line) ??
+      /^\s*\*\*([^*]+)\*\*\s*$/.exec(line) ??
+      (/^\s*(?:rating|address|location):/i.test(draftLines[index+1]??"") && !line.includes(":")
+        ? /^\s*([^-=\s].{1,100})$/.exec(line):null);
+    const capsHeading = !heading && /^\s*([A-Z][A-Z0-9\s&/,'’()-]{2,48}):\s*(.*)$/.exec(line);
+    if(/^\s*[-_=]{5,}\s*$/.test(line) && /(?:Address|Details|Rating):/i.test(body))continue;
+    if (parseItineraryLine(line)) {
+      chunks[chunks.length - 1].lines.push(line);
+    } else if (heading) {
+      const innerCaps = /^([A-Z][A-Z0-9\s&/,'’()-]{2,48}):\s*(.+)$/.exec(heading[1]);
+      if (innerCaps && !FIELD_LABELS.has(innerCaps[1].trim())) {
+        chunks.push({ title: formatEditorialHeading(innerCaps[1]), lines: [innerCaps[2].trim()] });
+      } else {
+        chunks.push({ title: formatEditorialHeading(heading[1]), lines: [] });
+      }
+    } else if (capsHeading && !FIELD_LABELS.has(capsHeading[1].trim())) {
+      chunks.push({
+        title: formatEditorialHeading(capsHeading[1]),
+        lines: capsHeading[2]?.trim() ? [capsHeading[2].trim()] : [],
+      });
+    } else {
+      chunks[chunks.length - 1].lines.push(line);
+    }
   }
-  const rendered = chunks.filter(({ title, lines }) => title || lines.some((line) => line.trim())).map(({ title, lines }) => {
+  return chunks.filter(({ title, lines }) => title || lines.some((line) => line.trim()));
+}
+
+function renderDraftChunks(body:string,remaining:ExportItem[]){
+  const hasTrailingItems=remaining.length>0;
+  let pickNumber=0;
+  const visibleChunks=draftChunks(body);
+  return visibleChunks.map((chunk,idx)=>{
+    const {title}=chunk;
+    const parsed=readPick(chunk,"general",remaining);
+    const match=parsed ? remaining.findIndex(it=>!it.table && it.kind!=="stock" && pickKey(it.name)===pickKey(parsed.item.name)) : -1;
+    const card=match>=0 ? parsed?.item : undefined;
+    if(card)remaining.splice(match,1);
+    const lines=card && parsed?parsed.rest:chunk.lines;
     const content: string[] = [];
+    const kvRows: { label: string; value: string }[] = [];
+    const scheduleRows: { time: string; title: string; detail?: string }[] = [];
     let list: string[] = [];
-    const flush = () => {
-      if (list.length) content.push(`<ul style="margin:0 0 10px;padding-left:20px;">${list.join("")}</ul>`);
+    const flushList = () => {
+      if (list.length) content.push(`<ul style="margin:6px 0 8px;padding-left:18px;color:${BODY};">${list.join("")}</ul>`);
       list = [];
     };
-    for (const line of lines) {
+    const flushKv = () => {
+      if (!kvRows.length) return;
+      const rows = kvRows.map((row, rIdx) => {
+        const top = rIdx === 0 ? "none" : `1px solid ${HAIRLINE}`;
+        return `<tr><td valign="top" style="padding:7px 12px 7px 0;font-size:12px;font-weight:600;color:${MUTED};white-space:nowrap;border-top:${top};width:110px;">${escapeHtml(row.label)}</td><td valign="top" style="padding:7px 0;font-size:13.5px;line-height:19px;color:${BODY};border-top:${top};">${inlineText(row.value)}</td></tr>`;
+      });
+      content.push(
+        `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:8px 0 4px;background:${SUBTLE_BG};border-radius:12px;border-collapse:collapse;"><tr><td style="padding:4px 14px;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;">${rows.join("")}</table></td></tr></table>`,
+      );
+      kvRows.length = 0;
+    };
+    const flushSchedule = () => {
+      if (!scheduleRows.length) return;
+      content.push(renderAgenda(scheduleRows));
+      scheduleRows.length = 0;
+    };
+    const nextContent = (index: number) => {
+      while (index < lines.length && !lines[index].trim()) index += 1;
+      return index;
+    };
+    for (let li = 0; li < lines.length; li++) {
+      const line = lines[li];
       const photo = /^\s*(?:[-*]\s+)?(?:\*\*)?(?:photo|image)\s*:(?:\*\*)?\s*(https\\?:\/\/\S+)\s*$/i.exec(line);
       const markdownImage = /^\s*!\[([^\]]*)\]\((https:\/\/[^\s)]+)\)\s*$/.exec(line);
       const image = safeEmailImage(photo?.[1]?.replace("\\:", ":") ?? markdownImage?.[2]);
-      const bullet = /^\s*[-*•]\s+(\S.*)$/.exec(line);
-      if (!image && bullet) {
+      const timeMatch = parseItineraryLine(line);
+      const kv = !timeMatch && /^\s*[-*•]\s*(?:\*\*)?([A-Za-z][A-Za-z0-9\s&/-]{1,28})(?:\*\*)?\s*:\s+(.+)$/.exec(line);
+      const bullet = !timeMatch && /^\s*[-*•]\s+(\S.*)$/.exec(line);
+      if (image) {
+        flushSchedule();
+        flushList();
+        flushKv();
+        content.push(`<div style="margin:4px 0 12px;">${photoHtml(image, markdownImage?.[1] || title || "Photo")}</div>`);
+        continue;
+      }
+      if (timeMatch) {
+        flushList();
+        flushKv();
+        let detail = timeMatch.detail;
+        // Look ahead one non-empty line for a supporting description belonging to this stop.
+        const nextIndex = nextContent(li + 1);
+        const nextLine = lines[nextIndex];
+        if (
+          detail === undefined && nextLine &&
+          nextLine.trim() &&
+          !parseItineraryLine(nextLine) &&
+          !/^\s*(?:[-*•]\s+|!\[|(?:photo|image)\s*:|bonus\b|let me know\b|hope\b|best\b|warmly\b|cheers\b)/i.test(nextLine)
+        ) {
+          detail = nextLine.trim();
+          li = nextIndex;
+        }
+        scheduleRows.push({
+          time: timeMatch.time,
+          title: timeMatch.title,
+          detail,
+        });
+        continue;
+      }
+      if (!line.trim()) {
+        // Keep consecutive schedule stops inside ONE unified Itinerary card even across blank lines.
+        if (scheduleRows.length && parseItineraryLine(lines[nextContent(li + 1)] ?? "")) {
+          continue;
+        }
+        flushSchedule();
+        flushKv();
+        flushList();
+        continue;
+      }
+      flushSchedule();
+      if (kv) {
+        flushList();
+        kvRows.push({ label: kv[1].trim(), value: kv[2].trim() });
+        continue;
+      }
+      flushKv();
+      if (bullet) {
         list.push(`<li>${inlineText(bullet[1])}</li>`);
         continue;
       }
-      flush();
-      if (image) content.unshift(`<div style="margin:0 0 10px;">${photoHtml(image, markdownImage?.[1] || title || "Photo")}</div>`);
-      else if (line.trim()) content.push(`<div>${inlineText(line)}</div>`);
-      else if (content.length) content.push("<br>");
+      flushList();
+      content.push(`<p style="margin:0 0 9px;color:${BODY};">${inlineText(line)}</p>`);
     }
-    flush();
-    return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#fff;border:1px solid ${BORDER};border-radius:14px;margin:0 0 12px;"><tr><td style="padding:16px 18px;font-size:14px;line-height:1.6;">${title ? `<h2 style="font-size:16px;margin:0 0 8px;">${inlineText(title)}</h2>` : ""}${content.join("")}</td></tr></table>`;
+    flushSchedule();
+    flushKv();
+    flushList();
+
+    const parsedHeading = title ? parseStructuredDraftHeading(title) : null;
+    if(card)return recommendationHtml(card,++pickNumber,content.join(""));
+    const padTop = idx === 0 ? "0" : "18px";
+    const padBottom = idx === visibleChunks.length - 1 && !hasTrailingItems ? "0" : "16px";
+    let headingHtml = "";
+    if (parsedHeading) {
+      headingHtml = `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;margin:0 0 6px 0;"><tr>
+<td valign="baseline"><h2 style="font-size:16.5px;line-height:22px;font-weight:650;letter-spacing:-0.015em;color:${TEXT};margin:0;">${escapeHtml(parsedHeading.title)}</h2>${parsedHeading.subtitle ? `<div style="font-size:12.5px;line-height:17px;color:${MUTED};margin-top:2px;">${escapeHtml(parsedHeading.subtitle)}</div>` : ""}</td>
+${parsedHeading.rating ? `<td valign="top" align="right" style="white-space:nowrap;padding-left:12px;"><span style="display:inline-block;padding:3px 9px;background:${SUBTLE_BG};border-radius:9999px;font-size:12px;font-weight:650;color:${TEXT};">${escapeHtml(parsedHeading.rating)}</span></td>` : ""}
+</tr></table>`;
+    } else if (title) {
+      headingHtml = `<h2 style="font-size:16.5px;line-height:22px;font-weight:650;letter-spacing:-0.015em;color:${TEXT};margin:0 0 8px;">${inlineText(title)}</h2>`;
+    }
+    return `<div style="padding:${padTop} 0 ${padBottom};font-size:16px;line-height:1.52;letter-spacing:-.012em;color:${BODY};">${headingHtml}${content.join("")}</div>`;
   });
-  const selected = items.slice(0, 24);
+}
+
+/** Shared by the MIME message, composer, and RSVP page. All dynamic text and URLs
+ * go through the same escaping and protocol checks as the rest of the email. */
+export function renderInvitationContent(
+  body: string,
+  items: readonly ExportItem[],
+  agenda: readonly InvitationAgendaItem[] = [],
+) {
+  // Replace matching draft sections in place. Only unmentioned cards belong
+  // in a separate collection after the invitation.
+  const remaining = [...items];
+  const rendered = renderDraftChunks(body, remaining);
+  const stops = remaining.filter(item => !item.optional);
+  const extras = remaining.filter(item => item.optional);
+  const bodyStops = new Set(body.split(/\r?\n/).flatMap((line) => {
+    const stop = parseItineraryLine(line);
+    return stop ? [stop.time] : [];
+  }));
+  const extraAgenda = agenda.filter((item) => item.time
+    ? !bodyStops.has(item.time)
+    : !body.includes(item.detail ?? item.title));
+  const markup = [
+    ...rendered,
+    renderAgenda(extraAgenda),
+    renderRecommendationCollection(stops, stops.length === 1 ? "Featured stop" : `${stops.length} curated stops`),
+    renderRecommendationCollection(extras, "More suggestions"),
+  ].join("\n");
+  return { markup, extraAgenda, remaining };
+}
+
+/**
+ * Authored drafts always get one calm editorial HTML sheet (with structured
+ * cards/metadata rows instead of raw text dumps). When `opts.invitation` is
+ * supplied, renders the dedicated Invitation presentation mode with synchronized
+ * date/time/location, optional agenda, RSVP links, and Calendar actions.
+ */
+export function buildDraftEmail(
+  body: string,
+  items: readonly ExportItem[] = [],
+  opts: DraftEmailOptions = {},
+): ResultsEmail {
+  const selected = items;
+  const invitation = opts.invitation;
+
+  if (invitation) {
+    const timing = formatEventSummary(invitation);
+    const calUrl = opts.calendarUrl ?? buildGoogleCalendarUrl(invitation);
+    const heroImage = safeEmailImage(invitation.heroImageUrl) ?? selected.map((i) => safeEmailImage(i.imageUrl)).find(Boolean);
+    const heroHtml = renderInvitationHero({
+      title: opts.subject ? headerSafe(opts.subject, 160) : invitation.title,
+      hostName: invitation.hostName,
+      greeting: invitation.greeting,
+      heroImageUrl: heroImage,
+    });
+    // Patreon-inspired primary full-width dark pill button directly beneath hero.
+    const primaryCalCta = safeUrl(calUrl)
+      ? `<div style="margin:0 0 20px 0;"><a href="${escapeHtml(calUrl!)}" style="display:block;text-align:center;padding:14px 18px;background:${TEXT};color:#ffffff;font-size:14px;font-weight:600;letter-spacing:-0.012em;text-decoration:none;border-radius:10px;">Add to Google Calendar</a></div>`
+      : "";
+    const metaCells = [
+      renderEventDateTime({ ...timing, fullWidth: !invitation.location }),
+      renderEventLocation({ location: invitation.location }),
+    ].filter(Boolean).join("");
+    const metaStrip = `<table role="presentation" class="oui-invite-meta" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;background:${SUBTLE_BG};border-radius:14px;overflow:hidden;margin:0 0 18px 0;"><tr>${metaCells}</tr></table>`;
+    const { markup, extraAgenda, remaining } = renderInvitationContent(body, selected, invitation.agenda);
+    const rsvpHtml = invitation.rsvpEnabled
+      ? renderRsvpActions({
+          yesUrl: opts.rsvpYesUrl,
+          noUrl: opts.rsvpNoUrl,
+          rsvpNote: invitation.rsvpNote,
+          previewOnly: Boolean(opts.previewRsvp && !opts.rsvpYesUrl),
+        })
+      : "";
+    const calendarFooterNote = opts.icsAttached
+      ? `<div style="margin:12px 0 0 0;font-size:12px;color:${MUTED};text-align:center;">Calendar invite (.ics) attached for Apple Calendar, Outlook &amp; Google Calendar</div>`
+      : "";
+
+    const textLines: string[] = [
+      invitation.title,
+      `${timing.dateLabel} · ${timing.timeLabel} (${timing.timezoneLabel})`,
+    ];
+    if (invitation.location) textLines.push(`Location: ${invitation.location}`);
+    if (body.trim()) textLines.push("", body.trim());
+    if (extraAgenda.length) {
+      textLines.push("", "Plan:");
+      for (const a of extraAgenda) {
+        textLines.push(`- ${a.time ? `${a.time}: ` : ""}${a.title}${a.detail ? ` — ${a.detail}` : ""}`);
+      }
+    }
+    if (remaining.length) textLines.push("", ...remaining.map(itemText));
+    if (opts.rsvpYesUrl) textLines.push("", `Yes, I'll be there: ${opts.rsvpYesUrl}`);
+    if (opts.rsvpNoUrl) textLines.push(`Sorry, I can't make it: ${opts.rsvpNoUrl}`);
+    if (calUrl) textLines.push("", `Add to Google Calendar: ${calUrl}`);
+    if (opts.icsAttached) textLines.push("Calendar invite (.ics) attached.");
+    const signature = "Sent from OpenUI Companion";
+    if (opts.showFooter !== false) textLines.push("", "--", signature);
+    const footer = opts.showFooter === false ? "" :
+      `<div style="margin-top:24px;color:${MUTED};font-size:12px;line-height:18px;text-align:center;">${signature}</div>`;
+
+    return {
+      subject: opts.subject ? headerSafe(opts.subject) : headerSafe(invitation.title),
+      html: emailDocument(
+        invitation.title,
+        "",
+        `${heroHtml}${primaryCalCta}${metaStrip}${markup}${rsvpHtml}${calendarFooterNote}${footer}`,
+      ),
+      text: textLines.join("\n"),
+    };
+  }
+
+  const remaining=draftPicks(body,opts.subject||"",selected);
+  const hasPicks=remaining.length>0;
+  const rendered = renderDraftChunks(body,remaining);
+  const title = opts.subject ? headerSafe(opts.subject) : "Email draft";
+  const headingHtml =
+    hasPicks && opts.subject
+      ? `<h1 style="margin:0;font-size:24px;line-height:30px;font-weight:700;letter-spacing:-0.028em;color:${TEXT};">${escapeHtml(headerSafe(opts.subject, 160))}</h1>`
+      : "";
+  const itemsMarkup = renderRecommendationCollection(remaining);
   return {
-    subject: "",
-    html: emailDocument("Email draft", "", [...rendered, ...selected.map(itemHtml)].join("\n")),
-    text: [body, ...selected.map(itemText)].filter(Boolean).join("\n\n"),
+    subject: opts.subject ? headerSafe(opts.subject) : "",
+    html: emailDocument(title, headingHtml, `${rendered.join("\n")}${itemsMarkup}`, selected.length > 0 || Boolean(opts.showFooter)),
+    text: [body, ...remaining.map(itemText)].filter(Boolean).join("\n\n"),
   };
 }
 
@@ -580,12 +1250,13 @@ export function buildResultsEmail(items: ExportItem[], opts: ResultsEmailOptions
   const from = opts.from ? headerSafe(opts.from, 200) : "";
 
   const head: string[] = [
-    `<h1 style="margin:0 0 8px 0;font-size:22px;line-height:28px;font-weight:700;color:${TEXT};">${escapeHtml(title)}</h1>`,
+    `<h1 style="margin:0 0 8px 0;font-size:30px;line-height:35px;font-weight:700;letter-spacing:-.04em;color:${TEXT};">${escapeHtml(title)}</h1>`,
   ];
-  if (from) head.push(`<div style="font-size:13px;line-height:18px;color:${MUTED};margin:0 0 8px 0;">From ${escapeHtml(from)}</div>`);
-  if (intro) head.push(`<p style="margin:0 0 16px 0;font-size:15px;line-height:22px;color:${TEXT};">${escapeHtml(intro).replace(/\r?\n/g, "<br>")}</p>`);
+  const metaParts = [from ? `From ${from}` : "", `${items.length} ${items.length === 1 ? "item" : "items"}`].filter(Boolean);
+  head.push(`<div style="font-size:13px;line-height:18px;color:${MUTED};margin:0${intro ? " 0 12px 0" : ""};">${escapeHtml(metaParts.join(" · "))}</div>`);
+  if (intro) head.push(`<p style="margin:0;font-size:15px;line-height:23px;color:${BODY};">${escapeHtml(intro).replace(/\r?\n/g, "<br>")}</p>`);
 
-  const html = emailDocument(title, head.join(""), items.map(itemHtml).join("\n"), true);
+  const html = emailDocument(title, head.join(""), renderRecommendationCollection(items), true);
 
   const textParts = [title];
   if (from) textParts.push(`From ${from}`);
@@ -597,7 +1268,7 @@ export function buildResultsEmail(items: ExportItem[], opts: ResultsEmailOptions
 }
 
 export function safeEmailImage(value: unknown): string | undefined {
-  const safe = safeUrl(value);
+  const safe = safeUrl(typeof value==="string"?value.replace(/&amp;|\\&/g,"&"):value);
   if (!safe || safe.length > 2000) return undefined;
   const url = new URL(safe);
   const host = url.hostname.replace(/\.$/, "");
