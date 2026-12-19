@@ -39,18 +39,42 @@ async function downloadPhoto(url: string, fetchImpl: typeof fetch): Promise<Buff
   return bytes;
 }
 
-export async function embedRestaurantPhotos(html: string | undefined, fetchImpl: typeof fetch) {
+export async function embedRestaurantPhotos(
+  html: string | undefined,
+  fetchImpl: typeof fetch,
+  { allowRemoteFallback = false } = {},
+) {
   if (!html) return { html, inlinePhotos: [] };
+  const plots:{id:string;bytes:Buffer}[]=[];
+  html=html.replace(/<img src="data:image\/png;base64,([A-Za-z0-9+/]+=*)"/g,(_,data:string)=>{
+    const bytes=Buffer.from(data,"base64");
+    if(plots.length>=64 || bytes.length>MAX_PHOTO_BYTES || bytes.subarray(0,8).toString("hex")!=="89504e470d0a1a0a")throw Error("invalid_plot");
+    const id="plot-"+plots.length+"@openui.local";
+    plots.push({id,bytes});
+    return '<img src="cid:'+id+'"';
+  });
   const imageSrc = /(<img\s+src=")(https:\/\/[^"<>\s]+)(")/gi;
   const photos = new Map<string, string>();
+  for (const [, , raw] of html.matchAll(imageSrc)) {
+    const url = restaurantPhotoUrl(raw);
+    if (!url || photos.has(url)) continue;
+    if (allowRemoteFallback && photos.size >= MAX_PHOTOS) break;
+    photos.set(url, `restaurant-${photos.size + 1}@openui.local`);
+  }
+  if (photos.size > MAX_PHOTOS) throw new Error("too_many_photos");
+  const downloads = await Promise.all([...photos].map(async ([url, id]) => {
+    const bytes = await downloadPhoto(url, fetchImpl).catch((error: unknown) => {
+      if (!allowRemoteFallback) throw error;
+      photos.delete(url);
+      return null;
+    });
+    return bytes ? { id, bytes } : null;
+  }));
+  const inlinePhotos = downloads.filter((photo) => photo !== null);
   const rewritten = html.replace(imageSrc, (tag, before: string, raw: string, after: string) => {
     const url = restaurantPhotoUrl(raw);
-    if (!url) return tag;
-    const id = photos.get(url) ?? `restaurant-${photos.size + 1}@openui.local`;
-    photos.set(url, id);
-    return `${before}cid:${id}${after}`;
+    const id = url && photos.get(url);
+    return id ? `${before}cid:${id}${after}` : tag;
   });
-  if (photos.size > MAX_PHOTOS) throw new Error("too_many_photos");
-  const inlinePhotos = await Promise.all([...photos].map(async ([url, id]) => ({ id, bytes: await downloadPhoto(url, fetchImpl) })));
-  return { html: rewritten, inlinePhotos };
+  return { html: rewritten, inlinePhotos:[...inlinePhotos,...plots] };
 }
