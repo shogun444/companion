@@ -1,103 +1,53 @@
 import { NextRequest, NextResponse } from "next/server";
 import { localDemoOnly } from "@/lib/local-demo";
+import { destination, locality, locate, publishedPoint } from "@/lib/place-geocode";
+import { landmark } from "@/lib/landmark";
+import { z } from "zod";
 
-interface GeocodePlaceInput {
-  name: string;
-  address?: string;
+const input=z.object({
+  location:z.string().trim().default(""),
+  mode:z.enum(["local","destination"]).default("local"),
+  places:z.array(z.object({id:z.string().optional(),name:z.string().trim().min(1),address:z.string().optional()}))
+});
+
+// Reuse fallback lookups across restored copies of the same recommendation.
+const lookups=new Map<string,Promise<ReturnType<typeof publishedPoint>>>();
+function findPublishedPoint(name:string,city:string,address:string,center?:{lat:number;lng:number}){
+  const query=[name,address,city && !address.toLowerCase().includes(city.toLowerCase())?city:"","latitude longitude coordinates"].filter(Boolean).join(" ");
+  const key=JSON.stringify([name,city,address]);
+  const existing=lookups.get(key);
+  if(existing)return existing;
+  const task=import("@/lib/openui").then(async({openui})=>{
+    const data=await openui.search.web({query,numResults:5},{signal:AbortSignal.timeout(8500)});
+    return publishedPoint(name,city,address,data.results,center);
+  }).catch(()=>undefined);
+  if(lookups.size>=200)lookups.delete(lookups.keys().next().value!);
+  lookups.set(key,task);
+  setTimeout(()=>{if(lookups.get(key)===task)lookups.delete(key);},900000).unref();
+  return task;
 }
 
-interface NominatimHit {
-  lat: string;
-  lon: string;
-}
-
-async function queryNominatim(
-  query: string,
-  signal: AbortSignal,
-): Promise<{ lat: number; lng: number } | null> {
-  try {
-    const url = `https://nominatim.openstreetmap.org/search?format=json&limit=1&q=${encodeURIComponent(query)}`;
-    const res = await fetch(url, {
-      signal,
-      headers: {
-        "User-Agent": "smart-inbox-openui/1.0 (https://openui.com)",
-      },
-    });
-    if (!res.ok) return null;
-    const data = (await res.json()) as NominatimHit[];
-    const hit = data?.[0];
-    if (!hit) return null;
-    const lat = Number(hit.lat);
-    const lng = Number(hit.lon);
-    if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
-    return { lat, lng };
-  } catch {
-    return null;
-  }
-}
-
-export async function POST(req: NextRequest) {
-  const denied = localDemoOnly(req);
-  if (denied) return denied;
-  let body: { location?: string; places?: GeocodePlaceInput[] } = {};
-  try {
-    body = await req.json();
-  } catch {
-    return NextResponse.json({ error: "Invalid JSON" }, { status: 400 });
-  }
-
-  const location = (body.location ?? "").trim();
-  const places = Array.isArray(body.places) ? body.places.slice(0, 8) : [];
-
-  const cityCenter = location
-    ? await queryNominatim(location, req.signal)
-    : null;
-  const fallbackCenter = cityCenter ?? { lat: 26.7271, lng: 88.3953 };
-
-  const settled = await Promise.allSettled(
-    places.map(async (p, idx) => {
-      const queries = [
-        `${p.name}, ${location}`,
-        p.address ? `${p.address}, ${location}` : "",
-      ].filter(Boolean);
-
-      for (const q of queries) {
-        const hit = await queryNominatim(q, req.signal);
-        if (hit) {
-          return { name: p.name, lat: hit.lat, lng: hit.lng, exact: true };
-        }
-      }
-
-      // Deterministic clean spiral offset near the city center so unindexed venues still plot cleanly.
-      const angle = idx * 1.45;
-      const radius = 0.008 + idx * 0.004;
-      return {
-        name: p.name,
-        lat: Number((fallbackCenter.lat + Math.sin(angle) * radius).toFixed(5)),
-        lng: Number((fallbackCenter.lng + Math.cos(angle) * radius).toFixed(5)),
-        exact: false,
-      };
-    }),
-  );
-
-  const markers = settled.map((item, idx) =>
-    item.status === "fulfilled"
-      ? item.value
-      : {
-          name: places[idx]?.name ?? `Place ${idx + 1}`,
-          lat: fallbackCenter.lat,
-          lng: fallbackCenter.lng,
-          exact: false,
-        },
-  );
-
-  return NextResponse.json(
-    {
-      center: fallbackCenter,
-      markers,
-    },
-    {
-      headers: { "Cache-Control": "no-store" },
-    },
-  );
+export async function POST(req:NextRequest){
+  const denied=localDemoOnly(req);
+  if(denied)return denied;
+  const parsed=input.safeParse(await req.json().catch(()=>null));
+  if(!parsed.success)return NextResponse.json({error:"Invalid places"},{status:400});
+  const {location,places,mode}=parsed.data;
+  const center=mode==="local" || !places.length?await locality(location,req.signal,mode==="destination"):undefined;
+  const results=await Promise.all(places.map(async({id,name,address=""})=>{
+    let match=mode==="destination"
+      ? await destination(name,address,location,req.signal)
+      : await locate(name,location,req.signal,address);
+    if(!match && !req.signal.aborted){
+      const [title,...region]=name.split(",");
+      const {point}=await landmark(title.trim(),region.join(",").trim() || location);
+      if(point && (!center || Math.hypot(point.lat-center.lat,(point.lng-center.lng)*Math.cos(center.lat*Math.PI/180))<.5))match=point;
+    }
+    if(!match && mode==="local" && !req.signal.aborted)match=await findPublishedPoint(name,location,address,center);
+    return match?{id,name,...match,exact:true}:null;
+  }));
+  return NextResponse.json({
+    center,markers:results.filter(Boolean),
+    unlocated:places.filter((_,i)=>!results[i]).map(p=>p.name)
+  },{headers:{"Cache-Control":"no-store"}});
 }
