@@ -292,7 +292,7 @@ async function runCallback(
   // Incremental / send / upgrade modes merge with existing scopes for the same account.
   const scopes = [...new Set((sendMode || allMode) && existing ? [...existing.scopes, ...tokens.scopes] : tokens.scopes)];
   const connectedAt = incremental && existing ? existing.connectedAt : now;
-  writeConnected(jar, key, uid, cfg, identity, tokens.refreshToken, { ...tokens, scopes }, connectedAt, now);
+  writeConnected(jar, key, uid, cfg, { ...identity, picture: identity.picture ?? existing?.picture }, tokens.refreshToken, { ...tokens, scopes }, connectedAt, now);
   return redirect(`${cfg.appOrigin}/connectors?connected=1`);
 }
 
@@ -301,7 +301,7 @@ function writeConnected(
   key: Buffer,
   uid: string,
   cfg: GmailConfig,
-  identity: { sub: string; email: string },
+  identity: { sub: string; email: string; picture?: string },
   refreshToken: string,
   tokens: { accessToken: string; expiresAt: number; scopes: string[] },
   connectedAt: number,
@@ -317,6 +317,7 @@ function writeConnected(
       v: 1,
       sub: identity.sub,
       email: identity.email,
+      picture: identity.picture,
       refreshToken,
       scopes: [...tokens.scopes],
       connectedAt,
