@@ -642,17 +642,19 @@ export default function ConnectorsPage() {
             }
           : null;
 
+  const sidebarAccount = useMemo(() => {
+    const email = gmailConnected ? gmailStatus?.email : undefined;
+    const login = ghConnected && githubStatus?.configured && githubStatus.connected ? githubStatus.login : undefined;
+    return {
+      name: email ? email.split("@")[0] : login,
+      picture: gmailConnected ? gmailStatus?.picture : undefined,
+      email,
+      connected: gmailConnected || ghConnected,
+    };
+  }, [ghConnected, githubStatus, gmailConnected, gmailStatus?.email, gmailStatus?.picture]);
+
   return (
-    <div
-      style={{
-        height: "100vh",
-        width: "100%",
-        display: "flex",
-        background: "var(--oui-sidebar-bg, #f7f7f6)",
-        color: "#18181b",
-        overflow: "hidden",
-      }}
-    >
+    <div className="oui-app-shell">
       <WorkspaceSidebar
         sidebarOpen={sidebarOpen}
         onSetSidebarOpen={setSidebarOpen}
@@ -665,6 +667,8 @@ export default function ConnectorsPage() {
         showArchived={showArchived}
         onToggleShowArchived={() => setShowArchived((v) => !v)}
         assistantLabel={assistantLabel}
+        account={sidebarAccount}
+        onLogout={() => setDisconnectModal("all")}
         onSelectHome={() => router.push("/")}
         onOpenSearch={() => setChatSearchOpen(true)}
         onSelectThreadsNav={() => {
@@ -683,14 +687,8 @@ export default function ConnectorsPage() {
       />
 
       <main
+        className="oui-app-main"
         style={{
-          flex: 1,
-          minWidth: 0,
-          height: "100%",
-          borderLeft: "1px solid rgba(15, 23, 42, 0.06)",
-          display: "flex",
-          flexDirection: "column",
-          overflow: "hidden",
           background: "#fafafc",
           color: "#111827",
         }}
@@ -970,7 +968,7 @@ export default function ConnectorsPage() {
                     <SettingsRow
                       key={item.id}
                       divider={idx > 0}
-                      onClick={() => navigateApp(item.id)}
+                      onClick={() => { if (item.id !== "github" || item.connected) navigateApp(item.id); }}
                       style={{ padding: "18px 20px" }}
                     >
                       <div style={{ display: "flex", alignItems: "center", gap: 15, minWidth: 0 }}>
@@ -1003,7 +1001,9 @@ export default function ConnectorsPage() {
                       </div>
 
                       <div style={{ display: "flex", alignItems: "center", gap: 12, flexShrink: 0 }}>
-                        {item.connected ? (
+                        {item.id === "github" && !item.connected ? (
+                          <span style={{ fontSize: 12, color: "#71717a", fontWeight: 600 }}>Coming soon</span>
+                        ) : item.connected ? (
                           <SettingsBadge tone={item.badge.tone} label={item.badge.label} dot role="status" />
                         ) : item.canConnect ? (
                           <button
@@ -1077,7 +1077,7 @@ export default function ConnectorsPage() {
                 <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
                   {gmailConnected ? (
                     <>
-                      {!allGoogleGranted && (
+                      {(!allGoogleGranted || !gmailStatus?.picture) && (
                         <button
                           type="button"
                           className="oui-press"
@@ -1085,7 +1085,7 @@ export default function ConnectorsPage() {
                           onClick={() => startGoogleOAuth("all", "all")}
                           style={settingsButtonStyle("primary", gmailRedirecting)}
                         >
-                          {gmailPendingAction === "all" ? "Connecting…" : "Enable all access"}
+                          {gmailPendingAction === "all" ? "Connecting…" : !allGoogleGranted ? "Enable all access" : "Refresh profile photo"}
                         </button>
                       )}
                       <button
