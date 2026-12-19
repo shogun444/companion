@@ -1222,6 +1222,105 @@ button.oui-workspace-header-label {
   letter-spacing: -0.012em;
 }
 
+/* Shared sidebar-style tooltip language for incoming Gmail activity & source controls */
+.oui-email-receipt {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  border: none;
+  background: transparent;
+  padding: 6px 8px;
+  border-radius: 10px;
+  font-size: 13px;
+  line-height: 1.4;
+  color: #52525b;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 120ms ease;
+}
+
+.oui-email-receipt:hover {
+  background: rgba(17, 17, 17, 0.045);
+}
+
+.oui-email-receipt:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 2px rgba(24, 24, 27, 0.22);
+}
+
+.oui-email-receipt-tooltip {
+  position: absolute;
+  left: 16px;
+  bottom: calc(100% + 8px);
+  transform: translateY(4px);
+  width: max-content;
+  max-width: min(360px, calc(100vw - 48px));
+  padding: 7px 11px;
+  border-radius: 9px;
+  background: #18181b;
+  color: #ffffff;
+  font-size: 11.5px;
+  font-weight: 500;
+  line-height: 1.38;
+  letter-spacing: -0.01em;
+  display: grid;
+  gap: 2px;
+  text-align: left;
+  opacity: 0;
+  pointer-events: none;
+  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.2);
+  transition: opacity 140ms ease, transform 140ms ease;
+  z-index: 65;
+}
+
+.oui-email-receipt:hover .oui-email-receipt-tooltip,
+.oui-email-receipt:focus-visible .oui-email-receipt-tooltip {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+.oui-activity-group {
+  width: 100%;
+  max-width: min(100%, 760px);
+  margin-inline: auto;
+  display: grid;
+  gap: 2px;
+  padding: 4px 0;
+}
+
+.oui-activity-group-header {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 2px 8px 4px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #6b6b70;
+}
+
+.oui-activity-divider {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: #7b7b82;
+  font-size: 11.5px;
+  font-weight: 500;
+  padding: 6px 0 4px;
+  width: 100%;
+  max-width: min(100%, 760px);
+  margin-inline: auto;
+}
+
+.oui-activity-divider span:first-child,
+.oui-activity-divider span:last-child {
+  flex: 1;
+  height: 1px;
+  background: rgba(15, 23, 42, 0.08);
+}
+
 .oui-renderer-host .openui-intelligent-card,
 .oui-renderer-host .openui-intelligent-card--variant-outline,
 .oui-renderer-host .openui-intelligent-card--variant-soft {
@@ -1229,7 +1328,18 @@ button.oui-workspace-header-label {
   border: none !important;
   background: #f5f5f4 !important;
   box-shadow: none !important;
-  padding: 18px 22px !important;
+  padding: 16px 18px !important;
+  gap: 8px !important;
+  row-gap: 8px !important;
+}
+
+.oui-renderer-host .openui-intelligent-card>p {
+  margin: 0 !important;
+}
+
+.oui-renderer-host .openui-intelligent-card .openui-intelligent-col {
+  gap: 6px !important;
+  row-gap: 6px !important;
 }
 
 .oui-renderer-host .openui-intelligent-list-row {
