@@ -1,6 +1,12 @@
 "use client";
 
+import { ReviewMark } from "./review-mark";
 import { useEffect, useMemo, useState } from "react";
+import { InlineMap, PlaceCards } from "./inline-map";
+import type { Place } from "../turn-results";
+import { displayPlaceName } from "@/lib/gmail/invitation";
+import { matchesWikipediaPhotoSource } from "@/lib/gmail/photo-draft";
+import { BrandMark, PinFilledGlyph } from "@/components/brand-mark";
 
 export type DecisionDomain = "movie" | "place" | "product" | "trip" | "general";
 
@@ -76,7 +82,6 @@ export interface ReviewRankCardProps {
 
 export type DecisionCardProps = ReviewRankCardProps;
 
-type SortKey = "overall" | "loved" | "popular" | "value";
 
 function safeHttpUrl(url: string): string | null {
   try {
@@ -87,12 +92,6 @@ function safeHttpUrl(url: string): string | null {
   } catch {
     return null;
   }
-}
-
-/** Normalizes any 10-point score down to /5 so ratings always display out of 5. */
-function toFiveScale(score: number): number {
-  if (!Number.isFinite(score)) return 4.5;
-  return score > 5 ? Number((score / 2).toFixed(1)) : Number(score.toFixed(1));
 }
 
 function hasValidCoords(item: { lat?: number; lng?: number }): boolean {
@@ -112,7 +111,7 @@ function resolveDomain(
   category: string | undefined,
   items: RankedPlaceItem[],
 ): DecisionDomain {
-  if (explicitDomain) return explicitDomain;
+  if (explicitDomain && explicitDomain !== "general") return explicitDomain;
   const blob = `${title} ${category ?? ""}`.toLowerCase();
   if (
     items.some(
@@ -128,51 +127,28 @@ function resolveDomain(
   ) {
     return "movie";
   }
-  const hasGeo = items.some((i) => hasValidCoords(i));
+  if (/\b(trips?|itinerar(?:y|ies)|travel|vacations?|getaways?|tours?|destinations?|landmarks?|cities|towns?|hill stations?)\b/i.test(blob)) {
+    return "trip";
+  }
+  const hasGeo = items.some((i) => hasValidCoords(i) || i.address || i.culturalNote || i.mapUrl);
   if (
     !hasGeo &&
     (items.some((i) => Boolean(i.bestFor) || (i.specs && i.specs.length > 0)) ||
-      /\b(product|moisturizer|cream|serum|cleanser|sunscreen|skincare|beauty|laptop|phone|headphone|earbud|monitor|camera|gadget|gear|appliance|mattress|chair)\b/i.test(
+      /\b(products?|moisturizers?|creams?|serums?|cleansers?|sunscreens?|skincare|beauty|laptops?|phones?|headphones?|earbuds?|monitors?|cameras?|gadgets?|gear|appliances?|mattresses|mattress|chairs?)\b/i.test(
         blob,
       ))
   ) {
     return "product";
   }
-  if (/\b(trip|itinerary|travel|vacation|getaway|tour)\b/i.test(blob)) {
-    return "trip";
-  }
   if (
     hasGeo ||
-    /\b(restaurant|restaurants|food|dining|cafe|coffee|landmark|heritage|monument|place|places|hotel|resort|park|beach|visit)\b/i.test(
+    /\b(restaurants?|food|dining|cafés?|cafes?|coffee|landmarks?|heritage|monuments?|places?|hotels?|resorts?|parks?|beach(?:es)?|visit|spots?|venues?)\b/i.test(
       blob,
     )
   ) {
     return "place";
   }
   return "general";
-}
-
-function tagColors(tag?: string): { bg: string; color: string } {
-  const lower = (tag ?? "").toLowerCase();
-  if (
-    lower.includes("loved") ||
-    lower.includes("favorite") ||
-    lower.includes("iconic") ||
-    lower.includes("top pick") ||
-    lower.includes("watch")
-  ) {
-    return { bg: "#fce7f3", color: "#9d174d" };
-  }
-  if (lower.includes("value") || lower.includes("budget") || lower.includes("dermatologist")) {
-    return { bg: "#dcfce7", color: "#166534" };
-  }
-  if (lower.includes("popular") || lower.includes("trending") || lower.includes("buzz")) {
-    return { bg: "#dbeafe", color: "#1d4ed8" };
-  }
-  if (lower.includes("heritage") || lower.includes("history") || lower.includes("sci-fi")) {
-    return { bg: "#ede9fe", color: "#5b21b6" };
-  }
-  return { bg: "#fef3c7", color: "#92400e" };
 }
 
 function escapeXml(str: string): string {
@@ -184,48 +160,92 @@ function escapeXml(str: string): string {
     .replace(/'/g, "&apos;");
 }
 
-function getDomainFallbackSvg(domain: DecisionDomain, name: string): string {
-  const initials =
-    name
+function safeText(value: unknown): string {
+  return typeof value === "string" ? value.trim() : "";
+}
+
+function safeRating(score: unknown): number | null {
+  if (typeof score !== "number" || !Number.isFinite(score) || score <= 0) return null;
+  return score > 5 ? Number((score / 2).toFixed(1)) : Number(score.toFixed(1));
+}
+
+function safeInitials(name: unknown): string {
+  const clean = safeText(name);
+  if (!clean) return "·";
+  return (
+    clean
       .split(/\s+/)
       .filter(Boolean)
       .slice(0, 2)
       .map((w) => w[0]?.toUpperCase() ?? "")
-      .join("") || "UI";
+      .join("") || "·"
+  );
+}
 
-  let bg1 = "#eef2ff";
-  let bg2 = "#e0e7ff";
-  let accent = "#4f46e5";
-  const w = domain === "movie" ? 124 : 136;
-  const h = domain === "movie" ? 172 : 136;
+function getDomainFallbackSvg(domain: DecisionDomain, name: unknown): string {
+  const initials = safeInitials(name);
+  const w = domain === "movie" ? 116 : 112;
+  const h = domain === "movie" ? 162 : 112;
   const cx = Math.round(w / 2);
-  let glyph = `<circle cx="${cx}" cy="58" r="18" fill="none" stroke="${accent}" stroke-width="2.5"/><text x="${cx}" y="63" text-anchor="middle" font-family="system-ui, sans-serif" font-size="13" font-weight="700" fill="${accent}">${escapeXml(initials)}</text>`;
-
-  if (domain === "movie") {
-    bg1 = "#1e1b4b";
-    bg2 = "#312e81";
-    accent = "#c7d2fe";
-    glyph = `<rect x="34" y="48" width="56" height="44" rx="8" fill="none" stroke="${accent}" stroke-width="2.5"/><line x1="34" y1="62" x2="90" y2="62" stroke="${accent}" stroke-width="2"/><polygon points="57,74 57,86 70,80" fill="${accent}"/><text x="${cx}" y="120" text-anchor="middle" font-family="system-ui, sans-serif" font-size="13" font-weight="700" fill="${accent}">${escapeXml(initials)}</text>`;
-  } else if (domain === "product") {
-    bg1 = "#f8fafc";
-    bg2 = "#e2e8f0";
-    accent = "#0f172a";
-    glyph = `<rect x="52" y="34" width="32" height="10" rx="3" fill="none" stroke="${accent}" stroke-width="2.4"/><rect x="44" y="47" width="48" height="52" rx="10" fill="#ffffff" stroke="${accent}" stroke-width="2.4"/><text x="${cx}" y="77" text-anchor="middle" font-family="system-ui, sans-serif" font-size="13" font-weight="700" fill="${accent}">${escapeXml(initials)}</text>`;
-  } else if (domain === "place" || domain === "trip") {
-    bg1 = "#ecfdf5";
-    bg2 = "#d1fae5";
-    accent = "#047857";
-    glyph = `<path d="M68 32c-13.2 0-24 10.4-24 23.5 0 16.5 24 39.5 24 39.5s24-23 24-39.5C92 42.4 81.2 32 68 32z" fill="#ffffff" stroke="${accent}" stroke-width="2.5"/><circle cx="68" cy="55" r="7.5" fill="${accent}"/>`;
-  }
-
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="${bg1}"/><stop offset="100%" stop-color="${bg2}"/></linearGradient></defs><rect width="${w}" height="${h}" fill="url(#g)"/>${glyph}</svg>`;
+  const cy = Math.round(h / 2) + 5;
+  // Clean, restrained neutral fallback — no giant bright map-pin SVGs or gradients.
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}"><rect width="${w}" height="${h}" fill="#ecece9"/><text x="${cx}" y="${cy}" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, Inter, sans-serif" font-size="22" font-weight="600" letter-spacing="-0.03em" fill="#71717a">${escapeXml(initials)}</text></svg>`;
   return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
 }
 
-/**
- * Module-level cache keyed by entity query so streaming re-renders or image errors
- * NEVER re-trigger infinite fetch/shimmer loops.
- */
+function normalizeReviews(raw: unknown): ReviewQuote[] {
+  if (!Array.isArray(raw)) return [];
+  const out: ReviewQuote[] = [];
+  for (const r of raw) {
+    if (!r || typeof r !== "object") continue;
+    const obj = r as Partial<ReviewQuote>;
+    const snippet = safeText(obj.snippet);
+    if (!snippet) continue;
+    out.push({
+      author: safeText(obj.author),
+      rating: safeText(obj.rating),
+      snippet,
+      sourceName: safeText(obj.sourceName) || "Source",
+      sourceUrl: safeText(obj.sourceUrl),
+    });
+  }
+  return out;
+}
+
+function normalizeRankItem(raw: unknown, index: number): RankedPlaceItem | null {
+  if (!raw || typeof raw !== "object") return null;
+  const obj = raw as Partial<RankedPlaceItem>;
+  const name = safeText(obj.name);
+  if (!name) return null;
+  const score = typeof obj.overallScore === "number" && Number.isFinite(obj.overallScore) ? obj.overallScore : 0;
+  return {
+    ...obj,
+    rank: typeof obj.rank === "number" && Number.isFinite(obj.rank) ? obj.rank : index + 1,
+    name,
+    overallScore: score,
+    qualityScore: typeof obj.qualityScore === "number" && Number.isFinite(obj.qualityScore) ? obj.qualityScore : 0,
+    cleanlinessScore: typeof obj.cleanlinessScore === "number" && Number.isFinite(obj.cleanlinessScore) ? obj.cleanlinessScore : 0,
+    valueScore: typeof obj.valueScore === "number" && Number.isFinite(obj.valueScore) ? obj.valueScore : 0,
+    verdict: safeText(obj.verdict),
+    imageUrl: safeText(obj.imageUrl) || undefined,
+    reviewCount: safeText(obj.reviewCount) || undefined,
+    nearbyVenues: Array.isArray(obj.nearbyVenues)
+      ? obj.nearbyVenues
+          .filter((v): v is NearbyVenuePin => Boolean(v && safeText(v.name)))
+          .map((v) => ({ ...v, name: safeText(v.name) }))
+      : undefined,
+    bookingLinks: Array.isArray(obj.bookingLinks)
+      ? obj.bookingLinks.filter((l): l is PlaceBookingLink => Boolean(l && safeText(l.label) && safeHttpUrl(l.url)))
+      : undefined,
+    highlights: Array.isArray(obj.highlights) ? obj.highlights.map(safeText).filter(Boolean) : undefined,
+    peopleLove: Array.isArray(obj.peopleLove) ? obj.peopleLove.map(safeText).filter(Boolean) : undefined,
+    specs: Array.isArray(obj.specs) ? obj.specs.map(safeText).filter(Boolean) : undefined,
+    reviews: normalizeReviews(obj.reviews),
+  };
+}
+
+// Only cache URLs that a browser actually decoded. A temporary CDN failure
+// should never permanently suppress an image in later conversations.
 const PHOTO_CACHE = new Map<string, string>();
 
 function ShimmerPlacePhoto({
@@ -241,107 +261,78 @@ function ShimmerPlacePhoto({
   cuisineOrCategory?: string;
   initialImageUrl?: string;
 }) {
-  const query = useMemo(() => {
-    if (domain === "movie") return `${name} movie poster`.trim();
-    if (domain === "product") return `${name} ${cuisineOrCategory ?? "product"}`.trim();
-    return [name, location, cuisineOrCategory].filter(Boolean).join(" ").trim();
-  }, [domain, name, location, cuisineOrCategory]);
-
+  const safeName = safeText(name);
+  const query = domain === "movie" ? `${safeName} movie poster`
+    : domain === "product" ? safeName
+    : [safeName, safeText(location).split("·")[0].trim(), safeText(cuisineOrCategory)].filter(Boolean).join(" ");
   const fallbackSvg = useMemo(
     () => getDomainFallbackSvg(domain, name),
     [domain, name],
   );
-  const initialValid = initialImageUrl ? safeHttpUrl(initialImageUrl) : null;
+  const isPoster = domain === "movie";
+  const isVenue = domain === "place" || domain === "trip";
+  const [loadedUrl, setLoadedUrl] = useState<string | null>(null);
+  const [failed, setFailed] = useState<string[]>([]);
+  const [lookup, setLookup] = useState<{ query: string; urls: string[] } | null>(null);
+  const initial = initialImageUrl && safeHttpUrl(initialImageUrl.replace(/&amp;|\\&/g, "&"));
+  const urls = lookup?.query === query ? lookup.urls : undefined;
+  const resolvedUrl = [initial, PHOTO_CACHE.get(query), ...(urls ?? [])]
+    .find((url): url is string => Boolean(url && !failed.includes(url))) ?? fallbackSvg;
+  const isShowingFallback = resolvedUrl === fallbackSvg;
+  const waiting = Boolean(safeName && isShowingFallback && !urls);
+  const ready = isShowingFallback ? !waiting : loadedUrl === resolvedUrl;
 
-  const [resolvedUrl, setResolvedUrl] = useState<string>(() => {
-    if (initialValid) return initialValid;
-    return PHOTO_CACHE.get(query) || fallbackSvg;
-  });
-  const [status, setStatus] = useState<"loading" | "ready">("loading");
-  const [matchedSource, setMatchedSource] = useState<{ query: string; url: string } | null>(null);
+  // A stalled external host may never fire an error. Move on to the next
+  // candidate rather than leaving the card in its loading state indefinitely.
+  useEffect(() => {
+    if (isShowingFallback || ready) return;
+    const timeout = window.setTimeout(() => {
+      setFailed(prev => [...prev, resolvedUrl]);
+    }, 10000);
+    return () => window.clearTimeout(timeout);
+  }, [isShowingFallback, ready, resolvedUrl]);
 
   useEffect(() => {
-    if (initialValid) {
-      PHOTO_CACHE.set(query, initialValid);
-      setResolvedUrl(initialValid);
-      return;
-    }
-    if (!query) {
-      setResolvedUrl(fallbackSvg);
-      setStatus("ready");
-      return;
-    }
-    if (PHOTO_CACHE.has(query)) {
-      setResolvedUrl(PHOTO_CACHE.get(query) || fallbackSvg);
-      return;
-    }
-
-    let cancelled = false;
+    if (!waiting) return;
     const controller = new AbortController();
-
     async function fetchOnce() {
+      let candidates: string[] = [];
       try {
-        const res = await fetch(
-          `/api/place-photo?q=${encodeURIComponent(query)}`,
-          { signal: controller.signal },
-        );
-        if (!res.ok) {
-          PHOTO_CACHE.set(query, fallbackSvg);
-          if (!cancelled) {
-            setResolvedUrl(fallbackSvg);
-            setStatus("ready");
+        const params = new URLSearchParams({ q: query, domain });
+        const res = await fetch(`/api/place-photo?${params}`, { method: "POST", signal: controller.signal });
+        if (res.ok) {
+          const data = await res.json() as { images?: string[]; imageUrl?: string; pageUrl?: string };
+          candidates = (data.images ?? []).map(safeHttpUrl).filter((url): url is string => !!url);
+          if (data.imageUrl && matchesWikipediaPhotoSource(data.pageUrl, safeName)) {
+            const wiki = safeHttpUrl(data.imageUrl);
+            if (wiki) candidates.push(wiki);
           }
-          return;
-        }
-        const data = (await res.json()) as { imageUrl?: string | null; pageUrl?: string | null };
-        const valid = data.imageUrl ? safeHttpUrl(data.imageUrl) : null;
-        const chosen = valid || fallbackSvg;
-        PHOTO_CACHE.set(query, chosen);
-        if (!cancelled) {
-          setResolvedUrl(chosen);
-          if (valid && data.pageUrl) {
-            const page = new URL(data.pageUrl);
-            const article = decodeURIComponent(page.pathname.split("/").at(-1) ?? "")
-              .replace(/_/g, " ").replace(/\s*\([^)]*\)$/, "").trim().toLowerCase();
-            if (page.hostname === "en.wikipedia.org" && article === name.trim().toLowerCase()) {
-              setMatchedSource({ query, url: valid });
-            }
-          }
-          if (!valid) setStatus("ready");
         }
       } catch {
-        if (!cancelled && !controller.signal.aborted) {
-          PHOTO_CACHE.set(query, fallbackSvg);
-          setResolvedUrl(fallbackSvg);
-          setStatus("ready");
-        }
+        // Render the text fallback if the search service is unavailable.
       }
+      if (!controller.signal.aborted) setLookup({ query, urls: candidates });
     }
+    // Avoid searches for partial names while the model is streaming.
+    const timer = window.setTimeout(fetchOnce, 650);
+    return () => { window.clearTimeout(timer); controller.abort(); };
+  }, [domain, query, safeName, waiting]);
 
-    void fetchOnce();
-
-    return () => {
-      cancelled = true;
-      controller.abort();
-    };
-  }, [initialValid, query, fallbackSvg, name]);
-
-  const isPoster = domain === "movie";
+  if (isVenue && isShowingFallback && ready) return null;
 
   return (
     <div
       style={{
         position: "relative",
-        width: isPoster ? 124 : 136,
-        height: isPoster ? 172 : 136,
-        borderRadius: isPoster ? 18 : 20,
+        width: isVenue ? "100%" : isPoster ? 116 : 112,
+        height: isVenue ? "clamp(185px, 32cqw, 288px)" : isPoster ? 162 : 112,
+        borderRadius: isVenue ? 0 : isPoster ? 14 : 16,
         overflow: "hidden",
         flexShrink: 0,
-        background: domain === "movie" ? "#1e1b4b" : "#ecece9",
-        boxShadow: "0 6px 18px rgba(0, 0, 0, 0.08)",
+        background: domain === "product" ? "#fff" : "#ecece9",
       }}
     >
-      {status !== "ready" && (
+      {!ready && (
         <div
           className="oui-image-shimmer"
           aria-hidden="true"
@@ -353,162 +344,52 @@ function ShimmerPlacePhoto({
       )}
 
       <img
-        src={resolvedUrl}
-        alt={name}
-        data-email-photo={status === "ready" && matchedSource?.query === query && matchedSource.url === resolvedUrl ? name : undefined}
-        onLoad={() => setStatus("ready")}
-        onError={(e) => {
-          const img = e.currentTarget;
-          if (!img.dataset.fallbackApplied && resolvedUrl !== fallbackSvg) {
-            img.dataset.fallbackApplied = "1";
-            PHOTO_CACHE.set(query, fallbackSvg);
-            setResolvedUrl(fallbackSvg);
+        ref={(el) => {
+          // Cached images can finish before React attaches its load listener.
+          if (!ready && !isShowingFallback && el?.complete && el.naturalWidth > 0 && el.currentSrc === resolvedUrl) {
+            setLoadedUrl(resolvedUrl);
           }
-          setStatus("ready");
+        }}
+        key={resolvedUrl}
+        src={resolvedUrl}
+        alt={safeName || "Recommended item"}
+        loading="eager"
+        referrerPolicy="no-referrer"
+        data-email-photo={!isShowingFallback && ready ? safeName : undefined}
+        onLoad={(e) => {
+          if (!isShowingFallback && e.currentTarget.naturalWidth > 0) {
+            if (PHOTO_CACHE.size >= 200) PHOTO_CACHE.delete(PHOTO_CACHE.keys().next().value!);
+            PHOTO_CACHE.set(query, resolvedUrl);
+            setLoadedUrl(resolvedUrl);
+          }
+        }}
+        onError={() => {
+          if (isShowingFallback) return;
+          setFailed(prev => [...prev, resolvedUrl]);
         }}
         style={{
           position: "relative",
           width: "100%",
           height: "100%",
-          objectFit: "cover",
+          objectFit: domain === "product" ? "contain" : "cover",
           display: "block",
-          opacity: status === "ready" ? 1 : 0,
-          transition: "opacity 200ms ease",
+          opacity: ready ? 1 : 0,
         }}
       />
     </div>
   );
 }
 
-function ScoreProgressRow({
-  label,
-  value,
-  fill,
-}: {
-  label: string;
-  value: number;
-  fill: string;
-}) {
-  const score = toFiveScale(value);
-  const pct = Math.max(10, Math.min(100, (score / 5) * 100));
-  return (
-    <div
-      style={{
-        background: "#ffffff",
-        borderRadius: 12,
-        padding: "8px 10px",
-        display: "grid",
-        gap: 5,
-      }}
-    >
-      <div
-        style={{
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "space-between",
-          fontSize: 11.5,
-          fontWeight: 600,
-          color: "#27272a",
-        }}
-      >
-        <span>{label}</span>
-        <span>{score.toFixed(1)}/5</span>
-      </div>
-      <div
-        style={{
-          height: 5,
-          borderRadius: 9999,
-          background: "#ededeb",
-          overflow: "hidden",
-        }}
-      >
-        <div
-          style={{
-            width: `${pct}%`,
-            height: "100%",
-            borderRadius: 9999,
-            background: fill,
-          }}
-        />
-      </div>
-    </div>
-  );
-}
-
 function PinOnMapSvg() {
-  return (
-    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z" />
-      <circle cx="12" cy="10" r="3" />
-    </svg>
-  );
+  return <PinFilledGlyph size={13} />;
 }
 
 function GoogleMapsPinSvg() {
-  return (
-    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-      <path d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7z" fill="#EA4335" />
-      <path d="M12 2c-3.87 0-7 3.13-7 7 0 2.02.86 3.84 2.23 5.12L12 9V2z" fill="#4285F4" />
-      <path d="M12 15.5c2.25 0 4.2-1.22 5.24-3.04L12 9l-4.77 5.12C8.4 15 10.12 15.5 12 15.5z" fill="#34A853" />
-      <path d="M12 2v7l5.24 3.46C18.35 11.4 19 10.27 19 9c0-3.87-3.13-7-7-7z" fill="#FBBC05" />
-      <circle cx="12" cy="9" r="2.7" fill="#FFFFFF" />
-    </svg>
-  );
+  return <BrandMark hint="google maps" size={13} />;
 }
 
 function BookingLinkSvg({ label, url }: { label: string; url: string }) {
-  const txt = `${label} ${url}`.toLowerCase();
-  if (txt.includes("zomato") || txt.includes("dineout") || txt.includes("swiggy") || txt.includes("reserve") || txt.includes("table")) {
-    return (
-      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-        <path d="M3 2v7c0 1.1.9 2 2 2h4a2 2 0 0 0 2-2V2" />
-        <path d="M7 2v20" />
-        <path d="M21 15V2a5 5 0 0 0-5 5v6c0 1.1.9 2 2 2h3Zm0 0v7" />
-      </svg>
-    );
-  }
-  if (txt.includes("district")) {
-    return (
-      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-        <rect x="3" y="4" width="18" height="18" rx="4" />
-        <path d="M8 2v4M16 2v4M3 10h18" />
-        <circle cx="12" cy="15" r="1.5" fill="currentColor" />
-      </svg>
-    );
-  }
-  if (txt.includes("bookmyshow") || txt.includes("movie") || txt.includes("ticket")) {
-    return (
-      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-        <path d="M2 9a3 3 0 0 1 0 6v2a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-2a3 3 0 0 1 0-6V7a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2Z" />
-        <path d="M13 5v2M13 17v2M13 11v2" />
-      </svg>
-    );
-  }
-  if (txt.includes("amazon") || txt.includes("nykaa") || txt.includes("buy") || txt.includes("shop")) {
-    return (
-      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-        <path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4Z" />
-        <path d="M3 6h18" />
-        <path d="M16 10a4 4 0 0 1-8 0" />
-      </svg>
-    );
-  }
-  return (
-    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <circle cx="12" cy="12" r="10" />
-      <path d="M2 12h20" />
-      <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z" />
-    </svg>
-  );
-}
-
-function PriceTrendSvg() {
-  return (
-    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <polyline points="22 7 13.5 15.5 8.5 10.5 2 17" />
-      <polyline points="16 7 22 7 22 13" />
-    </svg>
-  );
+  return <BrandMark url={url} hint={label} size={14} />;
 }
 
 function FeatureChipSvg({ text }: { text: string }) {
@@ -585,111 +466,152 @@ function getMorePromptButtonLabel(
   return "Need more Picks?";
 }
 
-function getHeaderSubtitle(domain: DecisionDomain, title: string): string {
-  const txt = title.toLowerCase();
-  if (/restaurant|food|dining|dinner|ambience|cafe/i.test(txt)) {
-    return "Great food, warm vibes, and verified diner reviews.";
-  }
-  if (domain === "movie") {
-    return "Now playing specs, ticket price tiers, and nearby theaters.";
-  }
-  if (domain === "product") {
-    return "Active ingredients, scores, and verified buyer verdicts.";
-  }
-  if (domain === "trip" || domain === "place") {
-    return "Cultural stories, crowd favorites, and map-pinned highlights.";
-  }
-  return "Verified ratings, highlights, and real community reviews.";
+function compactMetaLabel(location: string, category: string, count: number): string {
+  const genericCategory = /^(verified(\s+online)?\s+reviews?|online\s+reviews?|reviews?|recommendations?)$/i;
+  const parts = [
+    location,
+    category && !genericCategory.test(category) ? category : "",
+    count > 0 ? `${count} ${count === 1 ? "pick" : "picks"}` : "",
+  ].filter(Boolean);
+  return parts.join(" · ");
 }
 
-function parseReviewCountNumber(raw?: string): number {
-  if (!raw) return 0;
-  const digits = raw.replace(/,/g, "").match(/\d+/);
-  return digits ? Number(digits[0]) : 0;
+function ReviewCarousel({ reviews }: { reviews: ReviewQuote[] }) {
+  const [idx, setIdx] = useState(0);
+  if (!reviews.length) return null;
+  const safeIdx = Math.min(idx, reviews.length - 1);
+  const rev = reviews[safeIdx];
+  const href = safeHttpUrl(rev.sourceUrl);
+  const hasPrev = safeIdx > 0;
+  const hasNext = safeIdx < reviews.length - 1;
+
+  return (
+    <div
+      role="region"
+      className="oui-review-carousel"
+      tabIndex={reviews.length > 1 ? 0 : undefined}
+      onKeyDown={(e) => {
+        if (reviews.length <= 1) return;
+        if (e.key === "ArrowLeft" && hasPrev) {
+          e.preventDefault();
+          setIdx(safeIdx - 1);
+        } else if (e.key === "ArrowRight" && hasNext) {
+          e.preventDefault();
+          setIdx(safeIdx + 1);
+        }
+      }}
+      aria-label="Reviews"
+    >
+      <div style={{ fontSize: 13.5, lineHeight: 1.5, color: "#1f1f23", fontStyle: "italic" }}>
+        <ReviewMark/>{rev.snippet}
+      </div>
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
+        <span style={{ fontSize: 11.5, color: "#6b6b70" }}>
+          {[rev.author, rev.rating].filter(Boolean).join(" · ")}
+          {[rev.author, rev.rating].filter(Boolean).length > 0 ? " · " : ""}
+          {href ? (
+            <a href={href} target="_blank" rel="noopener noreferrer" style={{ color: "#1a56db", fontWeight: 560, textDecoration: "none" }}>
+              {rev.sourceName} ↗
+            </a>
+          ) : (
+            <span>{rev.sourceName}</span>
+          )}
+        </span>
+
+        {reviews.length > 1 && (
+          <div className="oui-review-carousel-controls">
+            <span style={{ fontSize: 11, color: "#71717a", fontVariantNumeric: "tabular-nums", marginRight: 2 }}>
+              {safeIdx + 1} / {reviews.length}
+            </span>
+            <button
+              type="button"
+              className="oui-review-arrow-btn"
+              disabled={!hasPrev}
+              aria-label="Previous review"
+              onClick={() => setIdx(Math.max(0, safeIdx - 1))}
+            >
+              <svg width="13" height="13" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="m12.5 15-5-5 5-5" />
+              </svg>
+            </button>
+            <button
+              type="button"
+              className="oui-review-arrow-btn"
+              disabled={!hasNext}
+              aria-label="Next review"
+              onClick={() => setIdx(Math.min(reviews.length - 1, safeIdx + 1))}
+            >
+              <svg width="13" height="13" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="m7.5 15 5-5-5-5" />
+              </svg>
+            </button>
+          </div>
+        )}
+      </div>
+    </div>
+  );
 }
 
-function getTabSortWeight(place: RankedPlaceItem, tab: SortKey): number {
-  const tag = (place.highlightTag ?? "").toLowerCase();
-  const price = `${place.priceRange ?? ""} ${place.ticketPriceRange ?? ""}`.toLowerCase();
-  const reviewsNum = parseReviewCountNumber(place.reviewCount);
-  if (tab === "loved") {
-    const tagBonus = /loved|favorite|iconic|top pick|must/i.test(tag) ? 1.5 : 0;
-    return toFiveScale(place.qualityScore) * 3 + toFiveScale(place.overallScore) + tagBonus;
-  }
-  if (tab === "popular") {
-    const tagBonus = /popular|trending|classic|buzz/i.test(tag) ? 1.4 : 0;
-    const volumeBonus = reviewsNum > 0 ? Math.min(2.2, Math.log10(reviewsNum + 10) * 0.48) : 0;
-    return toFiveScale(place.cleanlinessScore) * 2.5 + volumeBonus + tagBonus;
-  }
-  if (tab === "value") {
-    const tagBonus = /value|budget|free/i.test(tag) ? 1.6 : 0;
-    const freeBonus = price.includes("free") ? 1.4 : /₹200|₹180|₹450|₹150/.test(price) ? 0.6 : 0;
-    return toFiveScale(place.valueScore) * 3 + tagBonus + freeBonus;
-  }
-  return toFiveScale(place.overallScore) * 3 - place.rank * 0.05;
+function ReviewRankCardSkeleton() {
+  return (
+    <div style={{ display: "grid", gap: 0, borderRadius: 20, overflow: "hidden", background: "#f5f5f4" }} aria-label="Loading recommendations">
+      {[0, 1, 2].map((i) => (
+        <div key={i} style={{ display: "flex", gap: 16, padding: "18px 20px", borderTop: i === 0 ? "none" : "1px solid #e7e7e4" }}>
+          <div className="oui-image-shimmer" style={{ width: 112, height: 112, borderRadius: 16, flexShrink: 0 }} />
+          <div style={{ flex: 1, display: "grid", gap: 9, alignContent: "start", paddingTop: 4 }}>
+            <div className="oui-image-shimmer" style={{ width: "42%", height: 18, borderRadius: 8 }} />
+            <div className="oui-image-shimmer" style={{ width: "62%", height: 13, borderRadius: 6 }} />
+            <div className="oui-image-shimmer" style={{ width: "84%", height: 13, borderRadius: 6 }} />
+            <div style={{ display: "flex", gap: 8, paddingTop: 4 }}>
+              <div className="oui-image-shimmer" style={{ width: 88, height: 28, borderRadius: 9999 }} />
+              <div className="oui-image-shimmer" style={{ width: 102, height: 28, borderRadius: 9999 }} />
+            </div>
+          </div>
+        </div>
+      ))}
+    </div>
+  );
 }
 
 export function ReviewRankCard({
   title,
   location,
   category = "Verified Reviews",
-  items,
+  items: rawItems,
   otherRecommendations,
   domain: explicitDomain,
 }: ReviewRankCardProps) {
-  const [sortBy, setSortBy] = useState<SortKey>("overall");
+
+  const items = useMemo(
+    () =>
+      Array.isArray(rawItems)
+        ? rawItems.map((it, idx) => normalizeRankItem(it, idx)).filter((it): it is RankedPlaceItem => Boolean(it))
+        : [],
+    [rawItems],
+  );
+
+  const safeTitle = safeText(title) || "Recommendations";
+  const safeLocation = safeText(location);
+  const safeCategory = safeText(category) || "Verified Reviews";
 
   const effectiveDomain = useMemo(
-    () => resolveDomain(explicitDomain, title, category, items ?? []),
-    [explicitDomain, title, category, items],
+    () => resolveDomain(explicitDomain, safeTitle, safeCategory, items),
+    [explicitDomain, safeTitle, safeCategory, items],
   );
 
-  const sortTabs: { key: SortKey; label: string }[] = useMemo(() => {
-    if (effectiveDomain === "movie") {
-      return [
-        { key: "overall", label: "Top Pick" },
-        { key: "loved", label: "Hype & Critics" },
-        { key: "popular", label: "Big Screen" },
-        { key: "value", label: "Best Value" },
-      ];
-    }
-    if (effectiveDomain === "product") {
-      return [
-        { key: "overall", label: "Top Rated" },
-        { key: "loved", label: "Quality / Efficacy" },
-        { key: "popular", label: "Safety / Build" },
-        { key: "value", label: "Best Value" },
-      ];
-    }
-    return [
-      { key: "overall", label: "Top Rated" },
-      { key: "loved", label: "Most Loved" },
-      { key: "popular", label: "Popular" },
-      { key: "value", label: "Best Value" },
-    ];
-  }, [effectiveDomain]);
-
-  const sorted = useMemo(() => {
-    const list = [...(items ?? [])];
-    list.sort((a, b) => getTabSortWeight(b, sortBy) - getTabSortWeight(a, sortBy));
-    return list;
-  }, [items, sortBy]);
-
-  const activeTabLabel =
-    sortTabs.find((t) => t.key === sortBy)?.label ?? "Top Rated";
   const moreCtaLabel = useMemo(
-    () => getMorePromptButtonLabel(effectiveDomain, title, category),
-    [effectiveDomain, title, category],
+    () => getMorePromptButtonLabel(effectiveDomain, safeTitle, safeCategory),
+    [effectiveDomain, safeTitle, safeCategory],
   );
-  const headerSubtitle = useMemo(
-    () => getHeaderSubtitle(effectiveDomain, title),
-    [effectiveDomain, title],
+  const headerMeta = useMemo(
+    () => compactMetaLabel(safeLocation, safeCategory, items.length),
+    [safeLocation, safeCategory, items.length],
   );
 
-  const triggerNextTurnTabSearch = (tabLabel: string) => {
+  const requestMore = () => {
     if (typeof window === "undefined") return;
-    const scope = location ? ` in ${location}` : "";
-    const prompt = `Find 5 distinct ${tabLabel} options for "${title}"${scope} that focus specifically on ${tabLabel.toLowerCase()}.`;
+    const scope = safeLocation ? ` in ${safeLocation}` : "";
+    const prompt = `Find 10 more distinct options for "${safeTitle}"${scope}. Exclude previous picks.`;
     window.dispatchEvent(
       new CustomEvent("smart-inbox:host-action", {
         detail: {
@@ -784,7 +706,7 @@ export function ReviewRankCard({
     return safeItems
       .filter((p) => hasValidCoords(p))
       .map((p) => {
-        const q = [p.name, location, p.cuisineOrCategory].filter(Boolean).join(" ").trim();
+        const q = [safeText(p.name), safeText(location).split("·")[0].trim(), safeText(p.cuisineOrCategory)].filter(Boolean).join(" ").trim();
         const cachedPhoto = PHOTO_CACHE.get(q);
         return {
           name: p.name,
@@ -802,65 +724,55 @@ export function ReviewRankCard({
           peopleLove: p.peopleLove,
           bookingLinks: p.bookingLinks,
           photoUrl:
-            (p.imageUrl ? safeHttpUrl(p.imageUrl) : null) ||
-            (cachedPhoto && !cachedPhoto.startsWith("data:") ? cachedPhoto : undefined),
+            cachedPhoto ?? (p.imageUrl ? safeHttpUrl(p.imageUrl) ?? undefined : undefined),
           reviews: p.reviews ?? [],
           topReview: p.reviews?.[0],
         };
       });
   }, [effectiveDomain, items, location]);
 
-  const dispatchMapSync = (focusName?: string, forceOpen = false) => {
-    if (typeof window === "undefined") return;
-    if (spatialPins.length === 0 && !forceOpen) {
-      window.dispatchEvent(new CustomEvent("smart-inbox:close-map"));
-      return;
-    }
-
-    const fallbackPins =
-      spatialPins.length > 0
-        ? spatialPins
-        : (items ?? []).map((p) => ({
-            name: p.name,
-            address: p.address,
-            rating: p.overallScore,
-            tag: p.highlightTag,
-            reviewCount: p.reviewCount,
-            cuisine: p.cuisineOrCategory,
-            priceRange: p.priceRange,
-            ticketPriceRange: p.ticketPriceRange,
-            hoursNote: p.hoursNote,
-            highlights: p.highlights,
-            peopleLove: p.peopleLove,
-            bookingLinks: p.bookingLinks,
-            photoUrl: p.imageUrl ? safeHttpUrl(p.imageUrl) ?? undefined : undefined,
-            reviews: p.reviews ?? [],
-            topReview: p.reviews?.[0],
-          }));
-
-    window.dispatchEvent(
-      new CustomEvent("smart-inbox:open-map", {
-        detail: {
-          location: location || title || items[0]?.address || items[0]?.name || "",
-          focusName: focusName ?? null,
-          autoOpen: spatialPins.length > 0,
-          forceOpen,
-          places: fallbackPins,
-        },
+  const [active,hover]=useState<string>();
+  const [focus,setFocus]=useState<{id:string}>();
+  const mapPlaces=useMemo<Place[]>(()=>spatialPins.map(pin=>{
+    const source=safeHttpUrl(pin.topReview?.sourceUrl||"") || "https://www.google.com/maps/search/?api=1&query="+encodeURIComponent(pin.name+" "+location);
+    return {
+      id:pin.name,name:pin.name,lat:pin.lat,lng:pin.lng,address:pin.address||location,
+      rating:pin.rating && pin.rating<=5?pin.rating:undefined,category:pin.cuisine||"",source,
+      description:items.find(p=>p.name===pin.name)?.verdict||"",reviews:pin.reviewCount,
+      hours:pin.hoursNote,price:pin.priceRange,highlight:pin.topReview?.snippet,
+      photos:pin.photoUrl && effectiveDomain!=="movie"?[{imageUrl:pin.photoUrl,pageUrl:source}]:[],
+      reservation:pin.bookingLinks?.find(link=>/reserv|book/i.test(link.label))?.url
+    };
+  }),[spatialPins,items,location,effectiveDomain]);
+  // Older OpenUI programs store all recommendations in items, even when
+  // only a subset arrived with coordinates. Never build the list from pins.
+  const restaurants=useMemo<Place[]>(()=>items.map(item=>{
+    const source=safeHttpUrl(item.reviews[0]?.sourceUrl||"") ||
+      "https://www.google.com/maps/search/?api=1&query="+encodeURIComponent([item.name,item.address,location].filter(Boolean).join(" "));
+    const image=safeHttpUrl(item.imageUrl||"");
+    const links=item.bookingLinks||[];
+    return {
+      id:JSON.stringify([item.name,item.address,location,item.rank]),
+      name:item.name,city:safeLocation.split("·")[0].trim(),address:item.address||safeLocation,
+      category:item.cuisineOrCategory||safeText(category),description:[item.verdict,item.culturalNote].filter(Boolean).join(" "),source,
+      rating:safeRating(item.overallScore)??undefined,reviews:item.reviewCount,
+      price:item.priceRange||item.ticketPriceRange,hours:item.hoursNote,
+      highlights:[...new Set([...(item.peopleLove||[]),...(item.highlights||[]),item.bestFor,item.highlightTag].filter((s):s is string=>!!s))],
+      feedback:item.reviews.flatMap(r=>{
+        const url=safeHttpUrl(r.sourceUrl);
+        const rating=Number.parseFloat(r.rating);
+        return url && r.snippet?[{text:r.snippet,url,rating:rating>0 && rating<=5?rating:undefined}]:[];
       }),
-    );
-  };
+      website:links.find(l=>/website|official/i.test(l.label))?.url,
+      reservation:links.find(l=>/reserv|book/i.test(l.label))?.url,
+      menu:links.find(l=>/menu/i.test(l.label))?.url,
+      photos:image?[{imageUrl:image,pageUrl:source}]:[],
+      ...(hasValidCoords(item)?{lat:item.lat,lng:item.lng}:{})
+    };
+  }),[items,safeLocation,category,location]);
+  const dispatchMapSync=(name?:string)=>{if(name)setFocus({id:name});};
 
-  useEffect(() => {
-    if (!items || items.length === 0) return;
-    if (spatialPins.length > 0) {
-      dispatchMapSync();
-    } else if (typeof window !== "undefined") {
-      window.dispatchEvent(new CustomEvent("smart-inbox:close-map"));
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [location, items?.length, spatialPins.length]);
-
+  const isVenue = effectiveDomain === "place" || effectiveDomain === "trip";
   const hasSpatialUi =
     effectiveDomain === "movie"
       ? spatialPins.length > 0 || items.some((i) => (i.nearbyVenues?.length ?? 0) > 0)
@@ -868,9 +780,20 @@ export function ReviewRankCard({
         effectiveDomain === "trip" ||
         spatialPins.length > 0;
 
+  if(items.length && (isVenue || (effectiveDomain==="general" &&
+    /restaurant|dining|steakhouse|caf[eé]|eatery|eateries|food spots/i.test([safeTitle,safeCategory,...items.map(p=>p.cuisineOrCategory)].join(" "))))){
+    return <section className="geo-ranked">
+      <h3>{safeTitle}</h3>
+      <PlaceCards places={restaurants} legacy destinations={effectiveDomain==="trip" || /\b(?:destinations?|itinerar(?:y|ies)|cities|states|weekend getaways|travel|trips?)\b/i.test(safeTitle+" "+safeCategory)}/>
+      {otherRecommendations?.map(rec=><p key={rec.name}><strong>{rec.name}</strong> {rec.note}</p>)}
+      <button type="button" className="geo-more" onClick={requestMore}>{moreCtaLabel}</button>
+    </section>;
+  }
   return (
     <section
+      className="oui-recommendations"
       style={{
+        containerType: "inline-size",
         width: "100%",
         maxWidth: "none",
         display: "grid",
@@ -907,41 +830,30 @@ export function ReviewRankCard({
                 WebkitFontSmoothing: "antialiased",
               }}
             >
-              {title}
+              {isVenue ? displayPlaceName(safeTitle) : safeTitle}
             </h3>
-            <div
-              style={{
-                fontSize: 13.5,
-                fontWeight: 500,
-                color: "#6e6e73",
-                letterSpacing: "-0.01em",
-                marginTop: 6,
-                lineHeight: 1.38,
-              }}
-            >
-              {location} · {category} · {sorted.length} picks
-            </div>
-            <div
-              style={{
-                fontSize: 15,
-                fontWeight: 450,
-                color: "#6e6e73",
-                letterSpacing: "-0.014em",
-                marginTop: 4,
-                lineHeight: 1.42,
-              }}
-            >
-              {headerSubtitle}
-            </div>
+            {headerMeta && (
+              <div
+                style={{
+                  fontSize: 13.5,
+                  fontWeight: 500,
+                  color: "#6e6e73",
+                  letterSpacing: "-0.01em",
+                  marginTop: 6,
+                  lineHeight: 1.38,
+                }}
+              >
+                {headerMeta}
+              </div>
+            )}
           </div>
 
           <button
             type="button"
             className="oui-pill-btn oui-press"
-            onClick={() => triggerNextTurnTabSearch(activeTabLabel)}
-            title={`Ask for more ${activeTabLabel.toLowerCase()} picks in a new turn`}
+            onClick={requestMore}
             style={{
-              border: "1px solid #e5e5ea",
+              border: "none",
               background: "#f5f5f7",
               color: "#111111",
               borderRadius: 9999,
@@ -957,71 +869,16 @@ export function ReviewRankCard({
             {moreCtaLabel}
           </button>
         </div>
-
-        <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-          <div
-            style={{
-              display: "inline-flex",
-              gap: 3,
-              background: "#f2f2f7",
-              padding: 4,
-              borderRadius: 9999,
-            }}
-          >
-            {sortTabs.map((tab) => {
-              const active = sortBy === tab.key;
-              return (
-                <button
-                  key={tab.key}
-                  type="button"
-                  className="oui-press"
-                  onClick={() => setSortBy(tab.key)}
-                  style={{
-                    border: "none",
-                    borderRadius: 9999,
-                    padding: "6px 14px",
-                    fontSize: 12.5,
-                    fontWeight: 600,
-                    letterSpacing: "-0.01em",
-                    cursor: "pointer",
-                    background: active ? "#ffffff" : "transparent",
-                    color: active ? "#111111" : "#6e6e73",
-                    boxShadow: active ? "0 1px 4px rgba(0, 0, 0, 0.08)" : "none",
-                    transition: "background-color 140ms ease, color 140ms ease, box-shadow 140ms ease",
-                  }}
-                >
-                  {tab.label}
-                </button>
-              );
-            })}
-          </div>
-        </div>
       </header>
 
-      {/* Seamless zero-gap vertical list with subtle hairline dividers */}
-      <div
-        style={{
-          display: "flex",
-          flexDirection: "column",
-          gap: 0,
-          borderRadius: 24,
-          overflow: "hidden",
-          background: "#f7f7f5",
-        }}
-      >
-        {sorted.map((place, index) => {
-          const rating5 = toFiveScale(place.overallScore);
-          const badge = place.highlightTag
-            ? tagColors(place.highlightTag)
-            : index === 0
-              ? { bg: "#fce7f3", color: "#9d174d" }
-              : index === 1
-                ? { bg: "#dbeafe", color: "#1d4ed8" }
-                : null;
-          const badgeLabel =
-            place.highlightTag ||
-            (index === 0 ? "Most Loved" : index === 1 ? "Popular" : null);
-
+      <div className={isVenue ? "oui-venue-grid" : "oui-result-list"}>
+        {items.length === 0 ? (
+          <ReviewRankCardSkeleton />
+        ) : items.map((place, index) => {
+          const rating5 = safeRating(place.overallScore);
+          const displayName = isVenue ? displayPlaceName(place.name) : place.name;
+          const displayPrice = place.ticketPriceRange?.trim() || place.priceRange?.trim();
+          const tags = [place.bestFor ? "Best for " + place.bestFor : place.highlightTag || place.buzzLabel];
           const mapsHref =
             hasSpatialUi &&
             (place.mapUrl
@@ -1040,7 +897,7 @@ export function ReviewRankCard({
               : place.name;
 
           const canClickToMap =
-            hasSpatialUi &&
+            hasSpatialUi && mapPlaces.some(p=>p.id===focusTargetName) &&
             (effectiveDomain !== "movie" || (place.nearbyVenues?.length ?? 0) > 0 || hasValidCoords(place));
 
           const chipList =
@@ -1057,176 +914,52 @@ export function ReviewRankCard({
                 canClickToMap
                   ? (e) => {
                       if ((e.target as HTMLElement).closest("a, button")) return;
-                      dispatchMapSync(focusTargetName, true);
+                      dispatchMapSync(focusTargetName);
                     }
                   : undefined
               }
               title={canClickToMap ? `Click card to focus ${focusTargetName} on map` : undefined}
-              style={{
-                border: "none",
-                borderTop: index === 0 ? "none" : "1px solid #e7e7e4",
-                borderRadius: 0,
-                padding: "20px 22px",
-                background: "#f7f7f5",
-                display: "flex",
-                flexDirection: "column",
-                gap: 14,
-                cursor: canClickToMap ? "pointer" : "default",
-              }}
+              onMouseEnter={()=>hover(focusTargetName)} onMouseLeave={()=>hover(undefined)}
+              data-active={active===focusTargetName}
+              className="oui-result-card oui-ranked-pick" data-kind={effectiveDomain}
+              style={{ cursor: canClickToMap ? "pointer" : "default" }}
             >
-              {/* Clean Editorial Row Header: Enlarged Image (136x136 / 124x172) + Meta + Compact Action Row */}
-              <div
-                style={{
-                  display: "flex",
-                  gap: 18,
-                  alignItems: "flex-start",
-                  minWidth: 0,
-                }}
-              >
-                <ShimmerPlacePhoto
-                  domain={effectiveDomain}
-                  name={place.name}
-                  location={location}
-                  cuisineOrCategory={place.cuisineOrCategory}
-                  initialImageUrl={place.imageUrl}
-                />
-
-                <div style={{ minWidth: 0, flex: 1, display: "grid", gap: 6 }}>
-                  <div
-                    style={{
-                      display: "flex",
-                      alignItems: "flex-start",
-                      justifyContent: "space-between",
-                      gap: 10,
-                    }}
-                  >
-                    <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-                      <span
-                        style={{
-                          fontSize: 11.5,
-                          fontWeight: 700,
-                          color: "#111111",
-                          background: "#ffffff",
-                          padding: "3px 9px",
-                          borderRadius: 9999,
-                        }}
-                      >
-                        #{index + 1}
-                      </span>
-                      {badge && badgeLabel && (
-                        <span
-                          style={{
-                            fontSize: 11.5,
-                            fontWeight: 650,
-                            padding: "3px 10px",
-                            borderRadius: 9999,
-                            background: badge.bg,
-                            color: badge.color,
-                          }}
-                        >
-                          {badgeLabel}
-                        </span>
-                      )}
-                      {place.buzzLabel && (
-                        <span
-                          style={{
-                            fontSize: 11.5,
-                            fontWeight: 600,
-                            color: "#6d28d9",
-                            background: "#f3e8ff",
-                            padding: "3px 10px",
-                            borderRadius: 9999,
-                          }}
-                        >
-                          {place.buzzLabel}
-                        </span>
-                      )}
-                      {place.bestFor && (
-                        <span
-                          style={{
-                            fontSize: 11.5,
-                            fontWeight: 600,
-                            color: "#065f46",
-                            background: "#d1fae5",
-                            padding: "3px 10px",
-                            borderRadius: 9999,
-                          }}
-                        >
-                          Best for: {place.bestFor}
-                        </span>
-                      )}
-                      {place.priceRange && (
-                        <span
-                          style={{
-                            fontSize: 11.5,
-                            fontWeight: 600,
-                            color: "#52525b",
-                            background: "#ffffff",
-                            padding: "3px 9px",
-                            borderRadius: 9999,
-                          }}
-                        >
-                          {place.priceRange}
-                        </span>
-                      )}
-                      {place.ticketPriceRange && (
-                        <span
-                          style={{
-                            fontSize: 11.5,
-                            fontWeight: 600,
-                            color: "#1d4ed8",
-                            background: "#eff6ff",
-                            padding: "3px 10px",
-                            borderRadius: 9999,
-                            display: "inline-flex",
-                            alignItems: "center",
-                            gap: 4,
-                          }}
-                        >
-                          <PriceTrendSvg />
-                          <span>{place.ticketPriceRange}</span>
-                        </span>
-                      )}
+              <div className="oui-result-head">
+                <div className="oui-result-media">
+                  <ShimmerPlacePhoto
+                    domain={effectiveDomain}
+                    name={place.name}
+                    location={location}
+                    cuisineOrCategory={place.cuisineOrCategory}
+                    initialImageUrl={place.imageUrl}
+                  />
+                  {isVenue && (
+                    <div className="oui-venue-caption">
+                      <div className="oui-venue-rank">
+                        {["#" + (index + 1), ...tags].filter(Boolean).join(" \u00b7 ")}
+                      </div>
+                      <h3>{displayName}</h3>
                     </div>
-
-                    {/* Sleek Rating Pill */}
-                    <div
-                      style={{
-                        display: "inline-flex",
-                        alignItems: "center",
-                        gap: 5,
-                        background: "#ffffff",
-                        padding: "5px 11px",
-                        borderRadius: 9999,
-                        boxShadow: "0 1px 4px rgba(0, 0, 0, 0.05)",
-                        flexShrink: 0,
-                      }}
-                    >
-                      <span style={{ color: "#f59e0b", fontSize: 13.5 }}>★</span>
-                      <span style={{ fontSize: 14, fontWeight: 700, color: "#111111" }}>
-                        {rating5.toFixed(1)}
-                      </span>
-                      <span style={{ fontSize: 11, color: "#71717a" }}>/5</span>
-                      {place.reviewCount && (
-                        <span style={{ fontSize: 11, color: "#71717a" }}>
-                          · {place.reviewCount.replace(/\s*reviews?/i, "")}
-                        </span>
+                  )}
+                </div>
+                <div className="oui-result-info">
+                  {!isVenue && (
+                    <>
+                      <div className="oui-venue-rank">
+                        {["#" + (index + 1), ...tags].filter(Boolean).join(" \u00b7 ")}
+                      </div>
+                      <h3>{displayName}</h3>
+                    </>
+                  )}
+                  {(rating5 !== null || displayPrice) && (
+                    <div className="oui-result-facts">
+                      {rating5 !== null && <strong>&#9733; {rating5.toFixed(1)}</strong>}
+                      {place.reviewCount && !/^(?:Google\s+)?\d(?:\.\d+)?\/5$/i.test(place.reviewCount) && (
+                        <span>{/^\d+$/.test(place.reviewCount) ? place.reviewCount + " reviews" : place.reviewCount}</span>
                       )}
+                      {displayPrice && <span className="oui-result-price">{displayPrice}</span>}
                     </div>
-                  </div>
-
-                  <h3
-                    style={{
-                      margin: 0,
-                      fontSize: 19,
-                      fontWeight: 750,
-                      color: "#111111",
-                      letterSpacing: "-0.024em",
-                      lineHeight: 1.24,
-                    }}
-                  >
-                    {place.name}
-                  </h3>
+                  )}
 
                   {place.releaseInfo && (
                     <div style={{ fontSize: 12.5, fontWeight: 550, color: "#52525b" }}>
@@ -1254,8 +987,7 @@ export function ReviewRankCard({
                         </span>
                       )}
                       {place.hoursNote && (
-                        <span style={{ fontSize: 12.2, color: "#15803d", fontWeight: 600 }}>
-                          {(place.cuisineOrCategory || place.address) ? "· " : ""}
+                        <span className="oui-result-season" style={{ fontSize: 12.2, color: "#15803d", fontWeight: 600 }}>
                           {place.hoursNote}
                         </span>
                       )}
@@ -1276,9 +1008,9 @@ export function ReviewRankCard({
                         <button
                           type="button"
                           className="oui-pill-btn oui-press"
-                          onClick={() => dispatchMapSync(focusTargetName, true)}
+                          onClick={() => dispatchMapSync(focusTargetName)}
                           style={{
-                            border: "1px solid #e4e4e7",
+                            border: "none",
                             background: "#ffffff",
                             color: "#111111",
                             borderRadius: 9999,
@@ -1303,7 +1035,7 @@ export function ReviewRankCard({
                           className="oui-pill-btn oui-press"
                           style={{
                             background: "#ffffff",
-                            border: "1px solid #e4e4e7",
+                            border: "none",
                             color: "#111111",
                             borderRadius: 9999,
                             padding: "6px 13px",
@@ -1330,9 +1062,9 @@ export function ReviewRankCard({
                             rel="noopener noreferrer"
                             className={bIdx === 0 ? "oui-press" : "oui-pill-btn oui-press"}
                             style={{
-                              background: bIdx === 0 ? "#111111" : "#ffffff",
-                              border: bIdx === 0 ? "none" : "1px solid #e4e4e7",
-                              color: bIdx === 0 ? "#ffffff" : "#111111",
+                              background: bIdx === 0 ? "#007aff" : "#e5f1ff",
+                              border: "none",
+                              color: bIdx === 0 ? "#ffffff" : "#0065ce",
                               borderRadius: 9999,
                               padding: "6px 14px",
                               fontSize: 12,
@@ -1406,7 +1138,7 @@ export function ReviewRankCard({
                           <button
                             key={`${venue.name}-${vIdx}`}
                             type="button"
-                            onClick={() => dispatchMapSync(venue.name, true)}
+                            onClick={() => dispatchMapSync(venue.name)}
                             style={{
                               border: "none",
                               background: "#ffffff",
@@ -1421,7 +1153,7 @@ export function ReviewRankCard({
                               gap: 4,
                             }}
                           >
-                            <span>🍿</span>
+                            <PinFilledGlyph size={12} />
                             <span>{venue.name}</span>
                             {venue.formats && (
                               <span style={{ color: "#6b6b70", fontWeight: 500 }}>
@@ -1439,9 +1171,7 @@ export function ReviewRankCard({
               {place.culturalNote && (
                 <div
                   style={{
-                    background: "#ffffff",
-                    borderRadius: 16,
-                    padding: "11px 14px",
+                    textAlign: "left",
                     fontSize: 13,
                     lineHeight: 1.5,
                     color: "#27272a",
@@ -1457,7 +1187,7 @@ export function ReviewRankCard({
               {/* Summary Verdict (shown outside movie synopsis when distinct or non-movie) */}
               {(effectiveDomain !== "movie" ||
                 (place.synopsis && place.verdict && place.synopsis !== place.verdict)) && (
-                <div style={{ fontSize: 13.8, lineHeight: 1.55, color: "#27272a" }}>
+                <div style={{ fontSize: 15, lineHeight: 1.46, letterSpacing: "-.012em", color: "#424245" }}>
                   {place.verdict}
                 </div>
               )}
@@ -1484,7 +1214,7 @@ export function ReviewRankCard({
                         key={i}
                         style={{
                           background: "#ffffff",
-                          border: "1px solid #ececee",
+                          border: "none",
                           color: "#18181b",
                           borderRadius: 9999,
                           padding: "5px 12px",
@@ -1503,134 +1233,9 @@ export function ReviewRankCard({
                 </div>
               )}
 
-              {/* 3-Axis Score Bars for Products */}
-              {effectiveDomain === "product" && (
-                <div
-                  style={{
-                    display: "grid",
-                    gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))",
-                    gap: 8,
-                  }}
-                >
-                  <ScoreProgressRow
-                    label="Quality / Efficacy"
-                    value={place.qualityScore}
-                    fill="#10b981"
-                  />
-                  <ScoreProgressRow
-                    label="Safety / Build"
-                    value={place.cleanlinessScore}
-                    fill="#3b82f6"
-                  />
-                  <ScoreProgressRow
-                    label="Value"
-                    value={place.valueScore}
-                    fill="#f59e0b"
-                  />
-                </div>
-              )}
-
-              {/* Quote Cards */}
+              {/* Compact Editorial Review Carousel (1 concise review at a time, prev/next arrows) */}
               {place.reviews && place.reviews.length > 0 && (
-                <div
-                  style={{
-                    display: "grid",
-                    gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))",
-                    gap: 10,
-                  }}
-                >
-                  {place.reviews.slice(0, 4).map((rev, idx) => {
-                    const href = safeHttpUrl(rev.sourceUrl);
-                    return (
-                      <div
-                        key={`${rev.sourceName}-${idx}`}
-                        style={{
-                          background: "#ffffff",
-                          border: "none",
-                          borderRadius: 16,
-                          padding: "12px 14px",
-                          display: "grid",
-                          gap: 8,
-                        }}
-                      >
-                        <div style={{ display: "flex", gap: 10, alignItems: "flex-start" }}>
-                          <span
-                            aria-hidden="true"
-                            style={{
-                              fontFamily: "Georgia, serif",
-                              fontSize: 34,
-                              fontWeight: 700,
-                              lineHeight: 0.8,
-                              color: "#f472b6",
-                              flexShrink: 0,
-                              marginTop: 2,
-                              userSelect: "none",
-                            }}
-                          >
-                            &ldquo;
-                          </span>
-                          <span
-                            style={{
-                              fontSize: 13.5,
-                              fontWeight: 480,
-                              lineHeight: 1.52,
-                              color: "#1f1f23",
-                              fontStyle: "italic",
-                            }}
-                          >
-                            {rev.snippet}
-                          </span>
-                        </div>
-
-                        <div
-                          style={{
-                            display: "flex",
-                            alignItems: "center",
-                            justifyContent: "space-between",
-                            gap: 8,
-                            paddingTop: 2,
-                          }}
-                        >
-                          <span style={{ fontSize: 11.5, color: "#6b6b70" }}>
-                            {rev.author} · {rev.rating}
-                          </span>
-
-                          {href ? (
-                            <a
-                              href={href}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              style={{
-                                fontSize: 11,
-                                fontWeight: 600,
-                                color: "#2563eb",
-                                background: "#eff6ff",
-                                padding: "2px 9px",
-                                borderRadius: 9999,
-                                textDecoration: "none",
-                                whiteSpace: "nowrap",
-                              }}
-                            >
-                              {rev.sourceName} ↗
-                            </a>
-                          ) : (
-                            <span
-                              style={{
-                                fontSize: 11,
-                                color: "#6b6b70",
-                                background: "#f2f2f0",
-                                padding: "2px 9px",
-                                borderRadius: 9999,
-                              }}
-                            >
-                              {rev.sourceName}
-                            </span>
-                          )}
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
+                <ReviewCarousel reviews={place.reviews} />
               )}
 
               {cleanHighlights.length > 0 && (
@@ -1639,68 +1244,25 @@ export function ReviewRankCard({
                     margin: 0,
                     paddingLeft: 18,
                     display: "grid",
-                    gap: 4,
+                    gap: 3,
                     fontSize: 12.8,
                     lineHeight: 1.48,
                     color: "#3f3f46",
                   }}
                 >
-                  {cleanHighlights.slice(0, 4).map((hl, i) => (
+                  {cleanHighlights.slice(0, 3).map((hl, i) => (
                     <li key={i}>{hl}</li>
                   ))}
                 </ul>
-              )}
-
-              {/* Compact Sub-scores out of 5 for non-product cards */}
-              {effectiveDomain !== "product" && (
-                <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-                  <span
-                    style={{
-                      fontSize: 11.5,
-                      fontWeight: 600,
-                      padding: "4px 10px",
-                      borderRadius: 9999,
-                      background: "#eefaf2",
-                      color: "#166534",
-                    }}
-                  >
-                    {effectiveDomain === "movie" ? "Hype & Critics" : "Love"}{" "}
-                    {toFiveScale(place.qualityScore).toFixed(1)}/5
-                  </span>
-                  <span
-                    style={{
-                      fontSize: 11.5,
-                      fontWeight: 600,
-                      padding: "4px 10px",
-                      borderRadius: 9999,
-                      background: "#edf5ff",
-                      color: "#1d4ed8",
-                    }}
-                  >
-                    {effectiveDomain === "movie" ? "Big Screen" : "Popularity"}{" "}
-                    {toFiveScale(place.cleanlinessScore).toFixed(1)}/5
-                  </span>
-                  <span
-                    style={{
-                      fontSize: 11.5,
-                      fontWeight: 600,
-                      padding: "4px 10px",
-                      borderRadius: 9999,
-                      background: "#fef7e6",
-                      color: "#a16207",
-                    }}
-                  >
-                    Value {toFiveScale(place.valueScore).toFixed(1)}/5
-                  </span>
-                </div>
               )}
             </article>
           );
         })}
       </div>
 
+      {mapPlaces.length>0 && <InlineMap places={mapPlaces} focus={focus} active={active} hover={hover}/>}
       {/* Other Recommendations (soft borderless Primary Purpose / Key Controls tiles) */}
-      {otherRecommendations && otherRecommendations.length > 0 && (
+      {Array.isArray(otherRecommendations) && otherRecommendations.length > 0 && (
         <div
           style={{
             display: "grid",
@@ -1708,33 +1270,38 @@ export function ReviewRankCard({
           }}
         >
           <div style={{ fontSize: 14, fontWeight: 650, letterSpacing: "-0.018em", color: "#111111", paddingLeft: 2 }}>
-            Other Recommendations
+            More suggestions
           </div>
-          <div className="oui-next-steps-grid">
-            {otherRecommendations.map((rec, i) => (
-              <div
-                key={`${rec.name}-${i}`}
-                style={{
-                  background: "#f5f5f4",
-                  border: "none",
-                  borderRadius: 18,
-                  padding: "16px 20px",
-                  boxShadow: "none",
-                  display: "grid",
-                  gap: 6,
-                  alignContent: "start",
-                }}
-              >
-                <div style={{ fontSize: 13.5, fontWeight: 600, color: "#111111", letterSpacing: "-0.014em" }}>
-                  {rec.name}
+          <div className="oui-next-steps-grid oui-more-venues">
+            {otherRecommendations.map((rec, i) => {
+              const recName = safeText(rec?.name);
+              if (!recName) return null;
+              const recNote = safeText(rec?.note);
+              const recTag = safeText(rec?.tag);
+              const recRating = safeRating(rec?.rating);
+              return (
+                <div
+                  key={`${recName}-${i}`}
+                  style={{
+                    background: "#f5f5f4",
+                    border: "none",
+                    borderRadius: 18,
+                    padding: "16px 20px",
+                    boxShadow: "none",
+                    display: "grid",
+                    gap: 6,
+                    alignContent: "start",
+                  }}
+                >
+                  <div style={{ fontSize: 13.5, fontWeight: 600, color: "#111111", letterSpacing: "-0.014em" }}>
+                    {isVenue ? displayPlaceName(recName) : recName}
+                  </div>
+                  <div style={{ fontSize: 13, lineHeight: 1.5, color: "#6b6b70" }}>
+                    {[recNote, recTag, recRating !== null ? `★ ${recRating.toFixed(1)}` : ""].filter(Boolean).join(" · ")}
+                  </div>
                 </div>
-                <div style={{ fontSize: 13, lineHeight: 1.5, color: "#6b6b70" }}>
-                  {rec.note}
-                  {rec.tag ? ` · ${rec.tag}` : ""}
-                  {rec.rating !== undefined ? ` · ★ ${toFiveScale(rec.rating).toFixed(1)}` : ""}
-                </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         </div>
       )}
