@@ -54,7 +54,7 @@ const backdropStyle: CSSProperties = {
 
 const cardStyle: CSSProperties = {
   width: "100%",
-  maxWidth: 560,
+  maxWidth: 680,
   maxHeight: "calc(100vh - 32px)",
   overflowY: "auto",
   background: "var(--oui-card-bg, #ffffff)",
@@ -239,10 +239,10 @@ export function GmailSendModal({ preview, richDraft, onEditRichDraft, canSend, b
             referrerPolicy="no-referrer"
             style={{
               width: "100%",
-              height: 360,
-              border: "1px solid var(--oui-divider, #eaeae7)",
-              borderRadius: 12,
-              background: "#f4f4f5",
+              height: 440,
+              border: "none",
+              borderRadius: 14,
+              background: "#f5f5f4",
             }}
           />
         ) : (
