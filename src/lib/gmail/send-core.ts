@@ -12,6 +12,10 @@
 
 import { createHash } from "node:crypto";
 import { embedRestaurantPhotos } from "./inline-photos.ts";
+import { buildDraftEmail } from "./export-email.ts";
+import { buildGoogleCalendarUrl, buildIcsContent, icsFilename, resolveEventWindow } from "./ics.ts";
+import { createRsvpToken, hashRecipientScope } from "./rsvp-token.ts";
+import { saveInvitation } from "./rsvp-store.ts";
 import { z } from "zod";
 import { isConfigError } from "./config.ts";
 import {
@@ -35,7 +39,7 @@ import {
 type Env = Record<string, string | undefined>;
 
 export const IDEMPOTENCY_TTL_MS = 10 * 60 * 1000;
-const MAX_BODY_BYTES = 512 * 1024;
+const MAX_BODY_BYTES = 3 * 1024 * 1024;
 const SEND_TIMEOUT_MS = 20_000;
 const MAX_REFERENCES = 20;
 
@@ -70,12 +74,56 @@ function sendError(code: SendErrorCode, status: number, extra: Record<string, un
 
 const Address = z.string().trim().max(320);
 
+const InvitationAgendaSchema = z.object({
+  time: z.string().max(24).optional(),
+  title: z.string().min(1).max(120),
+  detail: z.string().max(180).optional(),
+});
+
+const InvitationHighlightSchema = z.object({
+  kind: z.string().max(40).optional(),
+  rank: z.number().optional(),
+  name: z.string().min(1).max(160),
+  optional: z.boolean().optional(),
+  subtitle: z.string().max(220).optional(),
+  address: z.string().max(240).optional(),
+  rating: z.string().max(60).optional(),
+  priceRange: z.string().max(60).optional(),
+  summary: z.string().max(400).optional(),
+  imageUrl: z.string().max(2000).optional(),
+  mapsUrl: z.string().max(2000).optional(),
+  details: z.array(z.string().max(240)).max(4).optional(),
+  sourceUrls: z.array(z.object({ label: z.string().max(80), url: z.string().max(2000) })).max(5),
+});
+
+const InvitationSchema = z.object({
+  uid: z.string().max(180).optional(),
+  title: z.string().min(1).max(180),
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  allDay: z.boolean(),
+  start: z.string().regex(/^\d{2}:\d{2}$/).optional(),
+  end: z.string().regex(/^\d{2}:\d{2}$/).optional(),
+  endDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  timezone: z.string().min(1).max(64),
+  location: z.string().max(260).optional(),
+  description: z.string().max(2000).optional(),
+  hostName: z.string().max(100).optional(),
+  rsvpEnabled: z.boolean(),
+  rsvpNote: z.string().max(160).optional(),
+  heroImageUrl: z.string().max(2000).optional(),
+  greeting: z.string().max(300).optional(),
+  agenda: z.array(InvitationAgendaSchema).max(10).optional(),
+  highlightItems: z.array(InvitationHighlightSchema).max(12).optional(),
+  sequence: z.number().int().min(0).max(1000).optional(),
+});
+
 const SendBody = z.object({
   to: z.array(Address).min(1).max(MAX_RECIPIENTS),
   cc: z.array(Address).max(MAX_RECIPIENTS).optional(),
   subject: z.string().max(300),
   body: z.string().max(50_000),
-  html: z.string().max(200_000).optional(),
+  html: z.string().max(2_000_000).optional(),
+  invitation: InvitationSchema.optional(),
   threadId: z.string().max(64).optional(),
   inReplyToMessageId: z.string().max(64).optional(),
   idempotencyKey: z.uuid(),
@@ -219,9 +267,70 @@ async function sendOnce(
     }
   }
 
+  let outgoingHtml = body.html;
+  let outgoingText = body.body;
+  let rsvpLink: ReturnType<typeof createRsvpToken>["payload"] | undefined;
+  let icsAttachment: { filename: string; content: string; method: "PUBLISH" | "REQUEST" } | undefined;
+
+  if (body.invitation && !isConfigError(deps.cfg)) {
+    const window = resolveEventWindow({
+      ...body.invitation,
+      organizerEmail: auth.session.email,
+      description: body.invitation.description ?? body.body.slice(0, 1200),
+    });
+    if (!window.valid) {
+      return responseOutcome(sendError("invalid_body", 400), false);
+    }
+    const calendarUrl = buildGoogleCalendarUrl(window);
+    const icsContent = buildIcsContent(window, { method: "PUBLISH" });
+    icsAttachment = { filename: icsFilename(window.title), content: icsContent, method: "PUBLISH" };
+
+    let rsvpYesUrl: string | undefined;
+    let rsvpNoUrl: string | undefined;
+    if (body.invitation.rsvpEnabled) {
+      const recipients = [...body.to, ...(body.cc ?? [])];
+      const { token, payload } = createRsvpToken(
+        {
+          uid: window.uid,
+          scope: recipients.length === 1 ? "single" : "batch",
+          recipientHash: hashRecipientScope(recipients),
+          title: window.title,
+          date: window.date,
+          allDay: window.allDay,
+          start: window.start,
+          end: window.end,
+          endDate: window.endDate,
+          timezone: window.timezone,
+          location: window.location,
+          hostName: body.invitation.hostName ?? auth.session.email.split("@")[0],
+          rsvpNote: body.invitation.rsvpNote,
+          heroImageUrl: body.invitation.heroImageUrl,
+          agenda: body.invitation.agenda,
+        },
+        deps.cfg.sessionSecret,
+      );
+      rsvpLink = payload;
+      const base = `${deps.cfg.appOrigin}/rsvp/${encodeURIComponent(token)}`;
+      rsvpYesUrl = `${base}?choice=yes`;
+      rsvpNoUrl = `${base}?choice=no`;
+    }
+
+    const built = buildDraftEmail(body.body, body.invitation.highlightItems ?? [], {
+      subject: body.subject,
+      invitation: { ...body.invitation, ...window, organizerEmail: auth.session.email },
+      rsvpYesUrl,
+      rsvpNoUrl,
+      calendarUrl,
+      icsAttached: true,
+      showFooter: true,
+    });
+    outgoingHtml = built.html;
+    outgoingText = built.text;
+  }
+
   let photoMessage: Awaited<ReturnType<typeof embedRestaurantPhotos>>;
   try {
-    photoMessage = await embedRestaurantPhotos(body.html, fetchImpl);
+    photoMessage = await embedRestaurantPhotos(outgoingHtml, fetchImpl, { allowRemoteFallback: Boolean(body.invitation) });
   } catch {
     return responseOutcome(sendError("photo_unavailable", 422), false);
   }
@@ -232,8 +341,9 @@ async function sendOnce(
       to: body.to,
       cc: body.cc,
       subject: body.subject,
-      body: body.body,
+      body: outgoingText,
       ...photoMessage,
+      ...(icsAttachment ? { icsAttachment } : {}),
       inReplyTo,
       references,
     });
@@ -246,6 +356,18 @@ async function sendOnce(
     throw err;
   }
 
+  if (rsvpLink && body.invitation && !isConfigError(deps.cfg)) {
+    try {
+      await saveInvitation(rsvpLink, {
+        body: body.body,
+        items: body.invitation.highlightItems ?? [],
+        heroImageUrl: body.invitation.heroImageUrl,
+        agenda: body.invitation.agenda,
+      }, deps.cfg.sessionSecret, deps.env?.RSVP_STORE_PATH);
+    } catch {
+      return responseOutcome(sendError("send_failed", 502), false);
+    }
+  }
   let res: Response;
   try {
     res = await fetchImpl(`${GMAIL_API_BASE}/messages/send`, {
