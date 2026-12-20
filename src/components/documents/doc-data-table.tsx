@@ -4,7 +4,7 @@
 
 import { useMemo } from "react";
 import { DataTable } from "@/components/kit";
-import { formatNumber, type Filter } from "@/lib/documents/analysis";
+import { formatNumber, toNumber, type Filter } from "@/lib/documents/analysis";
 import { computeTable, type DataTableSpec, type TableComputation } from "@/lib/documents/chart-spec";
 import type { StoredDoc } from "@/lib/documents/doc-store";
 import { AnalysisFailure, Caption, DocGate, RemoveFileLink, plural, useDoc } from "./shared";
@@ -48,6 +48,11 @@ function DocDataTableView({ doc, columns, filter, sort, limit, mode, column, tit
   if (!result.ok) return <AnalysisFailure error={result.error} fileName={doc.name} />;
   const t = result.value;
 
+  const numeric = new Set(doc.csv?.info.filter(c => c.type === "number").map(c => c.name));
+  const measure = sort?.column ?? t.outlier?.column;
+  const values = measure && numeric.has(measure) ? t.rows.map(r => toNumber(r.cells[measure]) ?? 0) : [];
+  const maximum = values.length && Math.min(...values) >= 0 ? Math.max(...values) : 0;
+
   const heading =
     title?.trim() || (t.outlier ? `Outliers in ${t.outlier.column}` : undefined);
   const summary = t.outlier
@@ -55,10 +60,15 @@ function DocDataTableView({ doc, columns, filter, sort, limit, mode, column, tit
     : `Showing ${t.rows.length.toLocaleString()} of ${plural(t.matched, "matching row")} (${plural(t.totalRows, "row")} in ${doc.name})`;
 
   return (
-    <div style={{ display: "grid", gap: 8, minWidth: 0 }}>
-      {heading && <div style={{ fontSize: 13, fontWeight: 650 }}>{heading}</div>}
+    <div className="oui-analytics-card">
+      {heading && <div style={{ fontSize: 16, fontWeight: 650 }}>{heading}</div>}
       <DataTable
-        columns={t.columns.map((c) => ({ key: c, label: c }))}
+        columns={t.columns.map((c) => ({
+          key: c,
+          label: c.replace(/_/g, " ").toLowerCase().replace(/^./, first => first.toUpperCase()),
+          align: numeric.has(c) ? "right" : "left",
+          fraction: c === measure && maximum > 0 ? (value) => (toNumber(value) ?? 0) / maximum : undefined,
+        }))}
         rows={t.rows.map((r) => ({ ...r.cells, __row: r.row }))}
         rowRef={(r) => `Row ${r.__row as number}`}
       />

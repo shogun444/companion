@@ -46,6 +46,7 @@ export function ChatMessage({
       <div className="oui-message oui-message--user">
         {attachments}
         <div className="oui-message-bubble">{children}</div>
+        {footer}
       </div>
     );
   }

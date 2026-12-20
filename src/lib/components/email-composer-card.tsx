@@ -1,9 +1,15 @@
 "use client";
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
+import { previewArtwork } from "@/lib/gmail/stationery";
 import { sendBlockReason, type SendBlockAction } from "@/lib/gmail/draft-session";
 import { useDraftTurn, useGmailSendStatus } from "@/lib/gmail/status-store";
-import { buildDraftEmail } from "@/lib/gmail/export-email";
+import { buildDraftEmail, draftPicks, type ExportItem } from "@/lib/gmail/export-email";
+import { buildGoogleCalendarUrl, buildIcsContent, icsFilename, resolveEventWindow } from "@/lib/gmail/ics";
+import { buildInvitationSeed, declinesRsvp, detectInvitationIntent, extractDateFromText, extractTimeWindowFromText, type InvitationDetails, type InvitationSendDetails } from "@/lib/gmail/invitation";
+import { emailVisuals } from "@/lib/gmail/email-visuals";
+import { DarkDatePicker, DarkSelectPicker, DarkTimePicker, type DarkSelectOption } from "@/components/calendar/dark-pickers";
+import { RsvpConfirmClient } from "@/components/rsvp-confirm-client";
 
 export type EmailTone = "Concise" | "Warm" | "Formal" | "Casual";
 
@@ -26,6 +32,20 @@ export interface EmailComposerCardProps {
 }
 
 const TONES: EmailTone[] = ["Concise", "Warm", "Formal", "Casual"];
+const TIMEZONE_OPTIONS: DarkSelectOption[] = [
+  { value: "Asia/Kolkata", label: "Asia/Kolkata (IST)" },
+  { value: "UTC", label: "UTC" },
+  { value: "America/New_York", label: "America/New_York (ET)" },
+  { value: "America/Los_Angeles", label: "America/Los_Angeles (PT)" },
+  { value: "Europe/London", label: "Europe/London (UK)" },
+  { value: "Europe/Berlin", label: "Europe/Berlin (CET)" },
+  { value: "Asia/Tokyo", label: "Asia/Tokyo (JST)" },
+];
+
+function todayIsoLocal(): string {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
 
 function dispatchHostAction(type: string, params: Record<string, unknown>) {
   if (typeof window === "undefined") return;
@@ -92,12 +112,14 @@ export function EmailComposerCard({
   );
   // Recipients follow the host when it normalizes them ("me" → the account) or
   // rewrites them ("send it to me"). Adjusted during render, not in an effect.
+  const [editingRecipient, setEditingRecipient] = useState<number | null>(null);
   const [syncedRev, setSyncedRev] = useState<string | null>(
     () => (turnDraft ? `${turnDraft.draftId}:${turnDraft.rev}` : null),
   );
   const hostRev = turnDraft ? `${turnDraft.draftId}:${turnDraft.rev}` : null;
   if (hostRev !== null && hostRev !== syncedRev) {
     setSyncedRev(hostRev);
+    setEditingRecipient(null);
     setRecipients(turnDraft!.to);
   }
   const [recipientInput, setRecipientInput] = useState("");
@@ -114,7 +136,109 @@ export function EmailComposerCard({
     if (subject === sourceSubject) setSubject(initialSubject ?? "");
     setSourceSubject(initialSubject ?? "");
   }
-  const email = useMemo(() => buildDraftEmail(draft, turn?.emailItems), [draft, turn?.emailItems]);
+  const calendarEvent = turn?.calendarEvent;
+  const request = turn?.request ?? "";
+  const detectedInvite = detectInvitationIntent({
+    subject: initialSubject,
+    body: `${initialDraft ?? ""}
+${request}`,
+    hasExplicitEvent: Boolean(calendarEvent),
+  });
+  const [inviteEnabledOverride, setInviteEnabled] = useState<boolean | null>(null);
+  const [inviteEdits, setInviteEdits] = useState<Partial<InvitationDetails>>({});
+  const [previewRsvpOpen, setPreviewRsvpOpen] = useState(false);
+  const inviteEnabled = inviteEnabledOverride ?? detectedInvite;
+  const textOnly=/\b(?:text[- ]only|plain text|(?:no|without|omit|remove|exclude) (?:any |the |all )?(?:images?|photos?|pictures?))\b/i.test(request);
+  const sourceTurn=turn?.sourceTurnId ?? turn?.turnId;
+  const picks=inviteEnabled?turn?.emailItems??[]:draftPicks(draft,subject,turn?.emailItems);
+  const key=JSON.stringify([sourceTurn,textOnly,picks]);
+  const [enriched,setEnriched]=useState<{key:string;items:ExportItem[]}>();
+  useEffect(()=>{
+    const [source,plain,items]=JSON.parse(key) as [string|undefined,boolean,ExportItem[]];
+    if(plain || !items.length)return;
+    const controller=new AbortController();
+    const timer=setTimeout(()=>{
+      void emailVisuals(items,source,controller.signal).then(result=>{
+        if(!controller.signal.aborted)setEnriched({key,items:result});
+      });
+    },350);
+    return ()=>{clearTimeout(timer);controller.abort();};
+  },[key]);
+  const emailItems=useMemo(()=>{
+    const [,plain,items]=JSON.parse(key) as [unknown,boolean,ExportItem[]];
+    if(plain)return items.map(item=>({...item,imageUrl:undefined,graphic:undefined}));
+    return enriched?.key===key?enriched.items:items;
+  },[key,enriched]);
+  const loadingVisuals=!textOnly && emailItems.length>0 && enriched?.key!==key;
+  const activeInvitation = useMemo<InvitationDetails | null>(() => {
+    if (!inviteEnabled) return null;
+    const base = buildInvitationSeed({
+      subject,
+      body: draft,
+      items: emailItems,
+      organizerEmail: sendStatus.email || undefined,
+      fallbackDate: extractDateFromText(request),
+      fallbackTime: extractTimeWindowFromText(request),
+      timezone: calendarEvent?.timezone,
+      summaryLocation: summaryRightLabel && /location|where|venue/i.test(summaryRightLabel)
+        ? summaryRightValue
+        : undefined,
+    });
+    const invitation = {
+      ...base,
+      ...calendarEvent,
+      description: draft.slice(0, 1800),
+      rsvpEnabled: !declinesRsvp(`${subject}\n${draft}\n${request}`),
+      ...inviteEdits,
+    };
+    return {
+      ...invitation,
+      title: invitation.title.trim().slice(0, 180) || base.title,
+      hostName: invitation.hostName || sendStatus.email.split("@")[0] || undefined,
+    };
+  }, [inviteEnabled, subject, draft, emailItems, sendStatus.email, request, calendarEvent, inviteEdits, summaryRightLabel, summaryRightValue]);
+
+  const inviteWindow = useMemo(
+    () => (activeInvitation ? resolveEventWindow(activeInvitation) : null),
+    [activeInvitation],
+  );
+  const inviteNeedsTime = Boolean(inviteWindow?.missingTime);
+  const inviteNeedsDate = Boolean(inviteWindow && !inviteWindow.date);
+  const inviteCalendarUrl = inviteWindow?.valid ? buildGoogleCalendarUrl(inviteWindow) : undefined;
+
+  const invitationPayload = useMemo<InvitationSendDetails | undefined>(() => {
+    if (!activeInvitation || !inviteWindow?.valid) return undefined;
+    return {
+      ...activeInvitation,
+      ...inviteWindow,
+      highlightItems: emailItems?.slice(0, 12).map((item) => ({
+        ...item,
+        name: item.name.slice(0, 160),
+        subtitle: item.subtitle?.slice(0, 220),
+        address: item.address?.slice(0, 240),
+        rating: item.rating?.slice(0, 60),
+        priceRange: item.priceRange?.slice(0, 60),
+        summary: item.summary?.slice(0, 400),
+        details: item.details?.slice(0, 4).map((detail) => detail.slice(0, 240)),
+        mapsUrl: item.mapsUrl && item.mapsUrl.length <= 2000 ? item.mapsUrl : undefined,
+        sourceUrls: item.sourceUrls
+          .filter((source) => source.url.length <= 2000)
+          .slice(0, 5).map((source) => ({ ...source, label: source.label.slice(0, 80) })),
+      })),
+    };
+  }, [activeInvitation, inviteWindow, emailItems]);
+
+  const email = useMemo(
+    () =>
+      buildDraftEmail(draft, invitationPayload?.highlightItems ?? emailItems, {
+        subject,
+        invitation: invitationPayload ?? activeInvitation,
+        calendarUrl: inviteCalendarUrl,
+        icsAttached: Boolean(activeInvitation && inviteWindow?.valid),
+        previewRsvp: Boolean(activeInvitation?.rsvpEnabled),
+      }),
+    [draft, emailItems, subject, activeInvitation, invitationPayload, inviteCalendarUrl, inviteWindow?.valid],
+  );
   const emailHtml = email.text.trim() ? email.html : "";
   const [editText, setEditText] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -174,8 +298,17 @@ export function EmailComposerCard({
     { state: sendStatus.state, canSend: sendStatus.canSend },
   );
   // A failed send can be retried from the Send button itself.
-  const canSendHere = Boolean(draftId) && (!block || block.code === "error");
-  const sendTitle = block ? block.label : "Review and send via Gmail";
+  const invitationBlock = inviteNeedsDate
+    ? "Pick an event date before sending"
+    : inviteNeedsTime
+      ? "Pick a start time or switch to All day"
+      : undefined;
+  const canSendHere = Boolean(draftId) && !loadingVisuals && !invitationBlock && (!block || block.code === "error");
+  const sendTitle = invitationBlock ?? block?.label ?? "Review and send via Gmail";
+  const presentation = useMemo(
+    () => ({ html: emailHtml, invitation: invitationPayload, block: loadingVisuals ? "Preparing email visuals…" : invitationBlock }),
+    [emailHtml, invitationPayload, invitationBlock,loadingVisuals],
+  );
 
   const runBlockAction = (action: SendBlockAction) => {
     if (action.focus === "recipient") recipientInputRef.current?.focus();
@@ -183,11 +316,18 @@ export function EmailComposerCard({
     else if (action.retry) handleSend();
   };
 
-  // The host uses these same fields when a typed follow-up opens approval.
+  // The host uses these same fields (including rich HTML cards) when a typed follow-up opens approval.
   useEffect(() => {
     if (!draftId) return;
-    dispatchHostAction("DraftEdited", { draftId, to: recipients, subject, body: draft, tone });
-  }, [draftId, recipients, subject, draft, tone]);
+    dispatchHostAction("DraftEdited", {
+      draftId,
+      to: recipients,
+      subject,
+      body: draft,
+      tone,
+      presentation,
+    });
+  }, [draftId, recipients, subject, draft, tone, presentation]);
 
   const hasSummaryStrip = Boolean(
     summaryLeftLabel ||
@@ -204,6 +344,18 @@ export function EmailComposerCard({
       setRecipients((prev) => [...prev, cleaned]);
     }
     setRecipientInput("");
+  };
+
+  const finishRecipientEdit = (index: number, value: string) => {
+    setEditingRecipient(null);
+    const address = value.trim();
+    setRecipients((prev) => {
+      if (address === prev[index]) return prev;
+      if (!address || prev.some((item, i) => i !== index && item.toLowerCase() === address.toLowerCase())) {
+        return prev.filter((_, i) => i !== index);
+      }
+      return prev.map((item, i) => i === index ? address : item);
+    });
   };
 
   const removeRecipient = (email: string) => {
@@ -255,10 +407,37 @@ export function EmailComposerCard({
     await copyAndNotify(full);
   };
 
+  const handleDownloadIcs = () => {
+    if (!activeInvitation || !inviteWindow?.valid) return;
+    try {
+      const ics = buildIcsContent(
+        { ...inviteWindow, description: activeInvitation.description ?? draft.slice(0, 1200) },
+        { method: "PUBLISH" },
+      );
+      const blob = new Blob([ics], { type: "text/calendar;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = icsFilename(inviteWindow.title);
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch {
+      // Guarded by `inviteWindow?.valid`.
+    }
+  };
+
   const handleSend = () => {
     setMenuOpen(false);
     if (!canSendHere || !draftId) return;
-    dispatchHostAction("SendEmail", { draftId, to: currentRecipients(), subject, body: draft });
+    dispatchHostAction("SendEmail", {
+      draftId,
+      to: currentRecipients(),
+      subject,
+      body: draft,
+      presentation,
+    });
   };
 
   return (
@@ -397,10 +576,11 @@ export function EmailComposerCard({
             minHeight: 44,
           }}
         >
-          {recipients.map((email) => (
+          {recipients.map((email, index) => (
             <span
               key={email}
               style={{
+                maxWidth: "100%",
                 display: "inline-flex",
                 alignItems: "center",
                 gap: 6,
@@ -415,11 +595,43 @@ export function EmailComposerCard({
                 letterSpacing: "-0.008em",
               }}
             >
-              <span>{email}</span>
+              {editingRecipient === index ? (
+                <input
+                  autoFocus
+                  type="text"
+                  inputMode="email"
+                  autoCapitalize="none"
+                  spellCheck={false}
+                  aria-label="Edit recipient address"
+                  defaultValue={email}
+                  onFocus={(event) => event.currentTarget.select()}
+                  onBlur={(event) => finishRecipientEdit(index, event.currentTarget.value)}
+                  onKeyDown={(event) => {
+                    if (event.nativeEvent.isComposing) return;
+                    if (["Enter", ",", "Escape"].includes(event.key)) {
+                      event.preventDefault();
+                      event.stopPropagation();
+                      if (event.key === "Escape") event.currentTarget.value = email;
+                      event.currentTarget.blur();
+                    }
+                  }}
+                  style={{ width: "32ch", minWidth: 0, border: 0, font: "inherit", color: "inherit", background: "transparent" }}
+                />
+              ) : (
+                <button
+                  type="button"
+                  aria-label={`Edit ${email}`}
+                  onClick={() => setEditingRecipient(index)}
+                  style={{ padding: 0, border: 0, background: "transparent", color: "inherit", font: "inherit", cursor: "text", overflowWrap: "anywhere" }}
+                >
+                  {email}
+                </button>
+              )}
               <button
                 type="button"
                 aria-label={`Remove ${email}`}
-                onClick={() => removeRecipient(email)}
+                onMouseDown={(event) => { if (editingRecipient === index) event.preventDefault(); }}
+                onClick={() => { setEditingRecipient(null); removeRecipient(email); }}
                 style={{
                   border: "none",
                   background: "transparent",
@@ -507,8 +719,8 @@ export function EmailComposerCard({
         />
       </div>
 
-      {/* Tone Selector Pill */}
-      <div>
+      {/* Tone Selector Pill + Invitation Toggle */}
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap" }}>
         <div
           style={{
             display: "inline-flex",
@@ -546,7 +758,220 @@ export function EmailComposerCard({
             );
           })}
         </div>
+
+        {(detectedInvite || inviteEnabled) && (
+          <div style={{ display: "inline-flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+            <button
+              type="button"
+              className="oui-press"
+              aria-pressed={inviteEnabled}
+              onClick={() => setInviteEnabled(!inviteEnabled)}
+              style={{
+                border: inviteEnabled ? "1px solid #18181b" : "1px solid #e4e4e7",
+                borderRadius: 9999,
+                padding: "5px 12px",
+                fontSize: 12,
+                fontWeight: 600,
+                cursor: "pointer",
+                background: inviteEnabled ? "#18181b" : "#f7f7f5",
+                color: inviteEnabled ? "#ffffff" : "#3f3f46",
+              }}
+            >
+              {inviteEnabled ? "RSVP invitation on" : "Enable RSVP"}
+            </button>
+
+            {activeInvitation && activeInvitation.rsvpEnabled && (
+              <button
+                type="button"
+                className="oui-press"
+                onClick={() => setPreviewRsvpOpen(true)}
+                style={{
+                  border: "none",
+                  borderRadius: 9999,
+                  padding: "5px 12px",
+                  fontSize: 12,
+                  fontWeight: 600,
+                  cursor: "pointer",
+                  background: "#f2f2f0",
+                  color: "#111111",
+                }}
+              >
+                Preview RSVP
+              </button>
+            )}
+          </div>
+        )}
       </div>
+
+      {/* Synchronized Invitation Event Controls (reuses DarkDatePicker / DarkTimePicker / DarkSelectPicker) */}
+      {activeInvitation && (
+        <div
+          style={{
+            background: "#f7f7f5",
+            borderRadius: 18,
+            padding: "14px 16px",
+            display: "grid",
+            gap: 12,
+          }}
+        >
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: 10 }}>
+            <label style={{ display: "grid", gap: 4, fontSize: 11.5, fontWeight: 600, color: "#52525b" }}>
+              Event title
+              <input
+                type="text"
+                value={inviteEdits.title ?? activeInvitation.title}
+                onChange={(e) => {
+                  setInviteEdits((s) => ({ ...s, title: e.target.value }));
+                }}
+                style={{
+                  border: "none",
+                  background: "#ffffff",
+                  borderRadius: 10,
+                  padding: "7px 11px",
+                  fontSize: 13,
+                  color: "#111111",
+                  outline: "none",
+                }}
+              />
+            </label>
+            <label style={{ display: "grid", gap: 4, fontSize: 11.5, fontWeight: 600, color: "#52525b" }}>
+              Location
+              <input
+                type="text"
+                placeholder="Venue or address"
+                value={activeInvitation.location ?? ""}
+                onChange={(e) => {
+                  setInviteEdits((s) => ({ ...s, location: e.target.value || undefined }));
+                }}
+                style={{
+                  border: "none",
+                  background: "#ffffff",
+                  borderRadius: 10,
+                  padding: "7px 11px",
+                  fontSize: 13,
+                  color: "#111111",
+                  outline: "none",
+                }}
+              />
+            </label>
+          </div>
+
+          <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+            <DarkDatePicker
+              label="Event date"
+              value={activeInvitation.date}
+              today={todayIsoLocal()}
+              onChange={(date) => {
+                setInviteEdits((s) => ({ ...s, date }));
+              }}
+            />
+
+            <button
+              type="button"
+              aria-pressed={activeInvitation.allDay}
+              onClick={() => {
+                setInviteEdits((s) => ({ ...s, allDay: !activeInvitation.allDay }));
+              }}
+              style={{
+                border: "none",
+                borderRadius: 10,
+                padding: "7px 12px",
+                fontSize: 12.5,
+                fontWeight: 600,
+                cursor: "pointer",
+                background: activeInvitation.allDay ? "#18181b" : "#ffffff",
+                color: activeInvitation.allDay ? "#ffffff" : "#3f3f46",
+              }}
+            >
+              All day
+            </button>
+
+            {!activeInvitation.allDay && (
+              <>
+                <DarkTimePicker
+                  label="Start time"
+                  placeholder="Start time"
+                  date={activeInvitation.date}
+                  value={activeInvitation.start ?? ""}
+                  onChange={(start) => {
+                    setInviteEdits((s) => ({ ...s, start }));
+                  }}
+                />
+                <DarkTimePicker
+                  label="End time"
+                  placeholder="End time"
+                  date={activeInvitation.date}
+                  value={activeInvitation.end ?? ""}
+                  onChange={(end) => {
+                    setInviteEdits((s) => ({ ...s, end }));
+                  }}
+                />
+              </>
+            )}
+
+            <div style={{ minWidth: 185, maxWidth: 220 }}>
+              <DarkSelectPicker
+                label="Timezone"
+                value={activeInvitation.timezone}
+                options={TIMEZONE_OPTIONS}
+                onChange={(timezone) => {
+                  setInviteEdits((s) => ({ ...s, timezone }));
+                }}
+              />
+            </div>
+          </div>
+
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap" }}>
+            <label style={{ display: "inline-flex", alignItems: "center", gap: 7, fontSize: 12.5, fontWeight: 550, color: "#3f3f46", cursor: "pointer" }}>
+              <input
+                type="checkbox"
+                checked={activeInvitation.rsvpEnabled}
+                onChange={(e) => {
+                  setInviteEdits((s) => ({ ...s, rsvpEnabled: e.target.checked }));
+                }}
+              />
+              Include Yes / No RSVP buttons
+            </label>
+
+            <div style={{ display: "inline-flex", alignItems: "center", gap: 12, fontSize: 12 }}>
+              {inviteCalendarUrl && (
+                <a
+                  href={inviteCalendarUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  style={{ color: "#1a56db", fontWeight: 600, textDecoration: "none" }}
+                >
+                  Google Calendar ↗
+                </a>
+              )}
+              {inviteWindow?.valid && (
+                <button
+                  type="button"
+                  onClick={handleDownloadIcs}
+                  style={{
+                    border: "none",
+                    background: "transparent",
+                    padding: 0,
+                    color: "#3f3f46",
+                    fontWeight: 600,
+                    cursor: "pointer",
+                  }}
+                >
+                  Download .ics
+                </button>
+              )}
+            </div>
+          </div>
+
+          {(inviteNeedsDate || inviteNeedsTime) && (
+            <div role="alert" style={{ fontSize: 12, fontWeight: 550, color: "#b45309" }}>
+              {inviteNeedsDate
+                ? "Choose an event date to synchronize the invitation preview, Calendar link, and .ics attachment."
+                : "Choose a start time for this timed invitation, or switch to All day."}
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Email Draft Body */}
       <div style={{ display: "grid", gap: 6 }}>
@@ -566,9 +991,10 @@ export function EmailComposerCard({
             {editText ? "Preview email" : "Edit email text"}
           </button>
         )}
+        {loadingVisuals && <small role="status" style={{color:"#687386"}}>Preparing email visuals…</small>}
         {emailHtml && !editText ? (
-          <iframe title="Formatted email draft" sandbox="" referrerPolicy="no-referrer" srcDoc={emailHtml}
-            style={{ width: "100%", height: 460, border: 0, borderRadius: 18, background: "#f7f7f5" }} />
+          <iframe title="Formatted email draft" sandbox="" referrerPolicy="no-referrer" srcDoc={previewArtwork(emailHtml)}
+            style={{ width: "100%", height: emailItems?.length ? 680 : 540, border: 0, borderRadius: 18, background: "#fff" }} />
         ) : <textarea
           ref={draftRef}
           className="oui-field-surface"
@@ -754,8 +1180,8 @@ export function EmailComposerCard({
                   opacity: canSendHere ? 1 : 0.55,
                 }}
               >
-                Send to {recipients.length || 1} recipient
-                {recipients.length === 1 ? "" : "s"}
+                Send to {currentRecipients().length || 1} recipient
+                {currentRecipients().length === 1 ? "" : "s"}
               </button>
               <button
                 type="button"
@@ -818,6 +1244,51 @@ export function EmailComposerCard({
               {block.action.label}
             </button>
           ) : null}
+        </div>
+      )}
+
+      {previewRsvpOpen && activeInvitation && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Preview RSVP page"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) setPreviewRsvpOpen(false);
+          }}
+          style={{
+            position: "fixed",
+            inset: 0,
+            zIndex: 1100,
+            background: "rgba(17, 17, 17, 0.34)",
+            backdropFilter: "blur(6px)",
+            WebkitBackdropFilter: "blur(6px)",
+            display: "grid",
+            placeItems: "center",
+            padding: 16,
+            overflowY: "auto",
+          }}
+        >
+          <RsvpConfirmClient
+            previewMode
+            onClosePreview={() => setPreviewRsvpOpen(false)}
+            event={{
+              uid: inviteWindow?.uid ?? activeInvitation.uid,
+              title: activeInvitation.title,
+              hostName: activeInvitation.hostName,
+              date: activeInvitation.date,
+              allDay: activeInvitation.allDay,
+              start: activeInvitation.start,
+              end: activeInvitation.end,
+              endDate: activeInvitation.endDate,
+              timezone: activeInvitation.timezone,
+              location: activeInvitation.location,
+              description: draft,
+              highlightItems: invitationPayload?.highlightItems ?? emailItems,
+              rsvpNote: activeInvitation.rsvpNote,
+              heroImageUrl: activeInvitation.heroImageUrl,
+              agenda: activeInvitation.agenda,
+            }}
+          />
         </div>
       )}
     </div>

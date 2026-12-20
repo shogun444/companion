@@ -151,7 +151,7 @@ export function GithubContributions({ year, owner, repo, login: requested }: Git
         </Note>
       )}
       <ActivityHeatmap weeks={d.calendarWeeks} totalLabel={`${d.total.toLocaleString()} contributions in ${d.year}`} />
-      <ChartRenderer type="bar" title="Contributions per month" data={monthly} height={200} />
+      <ChartRenderer type="line" title="Contributions per month" data={monthly} height={200} />
       <div>
         <EvidenceLink href={d.sourceUrl} label={`Contribution activity ${d.year} on GitHub`} />
       </div>

@@ -60,9 +60,11 @@ Set these in `.env` yourself (see `.env.example`): `GOOGLE_CLIENT_ID`, `GOOGLE_C
 
 Multi-user flags:
 
-- `GMAIL_ALLOWED_ACCOUNTS`: comma-separated addresses allowed to connect. When set, it always wins.
+- `GMAIL_ALLOWED_ACCOUNTS`: comma-separated addresses allowed to connect or a standalone `*` for any verified account.
 - `GMAIL_ALLOW_ANY_ACCOUNT=1` (with the allowlist empty): any verified Google account that the OAuth client permits may connect. In Testing mode that is still only the listed test users.
-- `GMAIL_SEND_ALLOWLIST` (optional): when set, every To/Cc recipient must be listed.
+- `GMAIL_SEND_ALLOWLIST` (optional): use a standalone `*` for unrestricted To/Cc, or list allowed recipient addresses.
+
+Set `GOOGLE_REDIRECT_URI` to the HTTPS production origin plus `/api/gmail/callback` and register that exact URL in Google Cloud. On Vercel production, a loopback callback falls back to the project production domain. Local .env changes do not configure Vercel.
 
 Open the app at `http://localhost:3000`, not `127.0.0.1`. OAuth cookies are host-scoped, so the connect flow redirects to the `GOOGLE_REDIRECT_URI` origin.
 

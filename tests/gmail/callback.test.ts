@@ -245,6 +245,21 @@ test("non-allowlisted account is rejected and its refresh token revoked", async 
   assertTxDeleted(res);
 });
 
+test("standalone wildcard accepts verified accounts and still rejects unverified identities", async () => {
+  const env = { ...ENV, GMAIL_ALLOWED_ACCOUNTS: " * " };
+  for (const verified of [true, false]) {
+    const { res } = await flow({
+      env,
+      payload: (nonce) => ({ sub: "42", email: "new@example.org", email_verified: verified, nonce }),
+    });
+    if (verified) assert.ok(cookieNamed(res, "si_gmail_session"));
+    else {
+      assert.equal(errorOf(res), "identity_invalid");
+      assertNoSessionCookies(res);
+    }
+  }
+});
+
 test("allowlist comparison is case-insensitive", async () => {
   const { res, net } = await flow({
     payload: (n) => ({ sub: "3", email: "ALLOWED@example.com", email_verified: true, nonce: n }),

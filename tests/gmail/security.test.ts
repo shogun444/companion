@@ -61,10 +61,11 @@ test("buildAuthUrl: read-only scopes, PKCE S256, and exact parameters", () => {
 
   const scopes = p.get("scope")!.split(" ");
   assert.deepEqual([...scopes].sort(), [...READ_SCOPES].sort());
-  assert.equal(scopes.length, 3);
+  assert.equal(scopes.length, 4);
   assert.deepEqual([...READ_SCOPES].sort(), [
     "https://www.googleapis.com/auth/gmail.readonly",
     "https://www.googleapis.com/auth/userinfo.email",
+    "https://www.googleapis.com/auth/userinfo.profile",
     "openid",
   ]);
   assert.equal(/gmail\.(send|modify|compose)|mail\.google\.com/.test(p.get("scope")!), false);
@@ -169,4 +170,11 @@ test("static: Gmail lib sources avoid localStorage, raw HTML, and module-level t
     assert.equal(src.includes("dangerouslySetInnerHTML"), false, `${f} uses dangerouslySetInnerHTML`);
     assert.equal(/^let\s+\w*(token|session)/im.test(src), false, `${f} has module-level token state`);
   }
+});
+
+test("verified accounts retain only Google-hosted profile photos", () => {
+  const identity = { sub: "123", email: "person@example.org", email_verified: true, nonce: "n" };
+  const picture = "https://lh3.googleusercontent.com/a/photo";
+  assert.equal(checkIdentity({ ...identity, picture }, "n")?.picture, picture);
+  assert.equal(checkIdentity({ ...identity, picture: "https://evil.example/photo" }, "n")?.picture, undefined);
 });

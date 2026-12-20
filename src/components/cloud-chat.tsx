@@ -1,5 +1,6 @@
 "use client";
 
+import { AttachmentStrip, AssistantReaction } from "./message-previews";
 import { useRouter } from "next/navigation";
 import React, {
   Component,
@@ -20,13 +21,14 @@ import {
   parseNameIntent,
   resetText,
 } from "@/lib/assistant/assistant-name";
+import { BrandMark, MailFilledGlyph } from "@/components/brand-mark";
 import { GmailShareDialog } from "@/components/gmail-share-dialog";
-import { GmailSourcesPopover, formatShortReceived } from "@/components/gmail-sources-popover";
+import { GmailSourcesPopover, formatShortReceived, splitSender } from "@/components/gmail-sources-popover";
 import { GmailEmailDrawer, type DrawerDraftNotice } from "@/components/gmail-email-drawer";
 import { GmailSendModal, type GmailSendPreview } from "@/components/gmail-send-modal";
 import { ActionStatus } from "@/components/kit/display";
 import { isAutomatedMessage, type AutomatedReason } from "@/lib/gmail/automated";
-import { detectActionIntent, emailResultCount, emailResultTarget, RICH_DRAFT_FOLLOW_UP, type ActionIntent } from "@/lib/gmail/action-intent";
+import { detectActionIntent, type ActionIntent } from "@/lib/gmail/action-intent";
 import {
   activeDraft,
   activeDraftId,
@@ -35,7 +37,6 @@ import {
   createChatGuard,
   draftForTurn,
   emptyDraftSession,
-  isVerifiable,
   markDraftSent,
   needsReplaceConfirm,
   registerDraft,
@@ -49,8 +50,7 @@ import {
   type SendBlock,
 } from "@/lib/gmail/draft-session";
 import {
-  EMAIL_RESULTS_RE,
-  earlierDraftResults,
+  draftContextForTurn,
   findComposerProps,
   hasComposer,
   hasResultsTurn,
@@ -58,10 +58,9 @@ import {
   NO_DRAFT_TEXT,
   routeSendIntent,
   sendOpenDecision,
+  type DraftPresentation,
 } from "@/lib/gmail/send-flow";
-import type { PrDetail } from "@/lib/github/mappers";
-import { createRichDraft, editRichDraft, richDraftInScope, richDraftPreview, validRichRecipient, type RichDraft } from "@/lib/gmail/rich-draft";
-import { buildDraftEmail, extractEmailItems, type ExportItem } from "@/lib/gmail/export-email";
+import { buildDraftEmail } from "@/lib/gmail/export-email";
 import {
   DraftTurnContext,
   markDraftSentInStore,
@@ -81,7 +80,7 @@ import {
   type GmailSource,
 } from "@/lib/gmail/summary-context";
 import type { MessageDetail, MessageSummary, ThreadDetail } from "@/lib/gmail/types";
-import { cleanActivitySnippet, cleanSnippet } from "@/lib/gmail/text-clean";
+import { cleanSnippet } from "@/lib/gmail/text-clean";
 import type { ChannelType } from "@/lib/components/channel-frame";
 import {
   PlaceMapPanel,
@@ -91,6 +90,7 @@ import {
   addInboxItem,
   appendThreadTurn,
   ASSISTANT_ITEM_ID,
+  GUITAR_ITEM_ID,
   loadInboxItems,
   markItemArchived,
   markItemUnarchived,
@@ -113,13 +113,18 @@ import {
   SIDEBAR_CLEANUP_TITLES,
 } from "@/lib/sidebar-cleanup";
 import { FormattedProseMarkdown } from "@/components/formatted-prose-markdown";
-import { LookupStatus } from "@/components/lookup-status";
-import { ChatMessage, TypingIndicator } from "@/components/chat-message";
+import { AgentActivity } from "./agent-activity";
+import { stockEmailItems,placeEmailItems,selectItems } from "@/lib/gmail/send-flow";
+import { collectResults } from "@/lib/turn-results";
+import { PlaceCards } from "@/lib/components/inline-map";
+import { StockMarket } from "@/lib/components/stock-market";
+import { ChatMessage } from "@/components/chat-message";
 import { messageBodyMaxWidth, messageLayout } from "@/lib/message-layout";
 import { DemoShowcaseGallery } from "@/components/demo-showcase-gallery";
-import { HalftoneWinterDither } from "@/components/halftone-winter-dither";
-import { HeroMascot } from "@/components/hero-mascot";
 import { InlineComposer } from "@/components/inline-composer";
+import { LiquidBackground } from "@/components/liquid-background";
+import { OpenUISantaLogo } from "@/components/openui-santa-logo";
+import { Toaster, toast } from "sonner";
 import { SearchWorkspaceModal } from "@/components/search-workspace-modal";
 import {
   useSidebarOpen,
@@ -127,8 +132,14 @@ import {
   type SidebarFilter,
 } from "@/components/workspace-sidebar";
 import { library } from "@/lib/library";
-import { documentContextFor, type PendingDoc } from "@/lib/documents/chat-context";
-import { addDoc, docsReady, getDoc, getVersion as getDocsVersion, isHydrated as isDocsHydrated, removeChat, subscribe as subscribeDocs } from "@/lib/documents/doc-store";
+import { salesReport } from "@/lib/documents/sales-report";
+import { reportCsv } from "@/lib/documents/report-csv";
+import { documentContextFor, pickDoc, type PendingDoc } from "@/lib/documents/chat-context";
+import { addDoc, listDocs, docsReady, getDoc, getVersion as getDocsVersion, isHydrated as isDocsHydrated, removeChat, subscribe as subscribeDocs } from "@/lib/documents/doc-store";
+import { Eraser } from "lucide-react";
+import { ScoreMailContext, emailScores, type ScoreMail } from "@/components/guitar/share";
+import { createRichDraft, editRichDraft, richDraftPreview, type RichDraft } from "@/lib/gmail/rich-draft";
+import { openScores, controlScore } from "@/lib/guitar/session";
 import { DocTurnScope } from "@/components/documents";
 import {
   CONTEXT_EVENT,
@@ -190,11 +201,15 @@ const AUTOMATED_LABEL: Record<AutomatedReason, string> = {
 
 /** Pending Gmail send, held in memory only while the send modal is open. */
 type PendingSend = {
+  richDraft?: RichDraft;
+  preview: GmailSendPreview;
   idempotencyKey: string;
   draft?: { draftId: string; turnId: string; origin: "host" | "generated"; threadId?: string; messageId?: string };
+  invitation?: DraftPresentation["invitation"];
+  chatId: string | null;
   /** Reason sending is unavailable, shown in the modal. */
   block?: SendBlock | null;
-} & ({ preview: GmailSendPreview; richDraft?: never } | { richDraft: RichDraft; preview?: never });
+};
 
 /** Keeps a not-yet-ready streaming result mounted (so it can parse) but out of view. */
 const HIDDEN_HOST_STYLE: React.CSSProperties = {
@@ -234,31 +249,22 @@ function findTurn(items: InboxItem[], turnId: string): { chatId: string; turn: T
   return null;
 }
 
-let composerParser: Parser | null = null;
-let emailSchema: Parameters<typeof extractEmailItems>[1] | undefined;
-
-function emailItemsFromTurn(content: string, chatId: string): ExportItem[] {
+function draftProgramOf(content: string): string {
   const clean = cleanOpenUIResponse(splitLookupAnnouncement(content).content || content, false);
-  const program = splitLeadingProse(clean).program || clean;
-  try {
-    emailSchema ??= library.toJSONSchema();
-    return extractEmailItems(program, emailSchema, {
-      getDocument: (id) => {
-        const doc = getDoc(id);
-        return doc?.chatId === chatId ? doc : undefined;
-      },
-    });
-  } catch {
-    // Invalid visual blocks should not prevent an authored draft from opening.
-    return [];
-  }
+  return splitLeadingProse(clean).program || clean;
 }
+
+function readDraftPresentation(value: unknown): DraftPresentation | undefined {
+  if (!value || typeof value !== "object" || !("html" in value) || typeof value.html !== "string") return undefined;
+  return value as DraftPresentation;
+}
+
+let composerParser: Parser | null = null;
 
 /** Props of the EmailComposerCard in a saved turn's own program (host data, not card events). */
 function composerPropsOf(content: string): Record<string, unknown> | null {
   if (!hasComposer(content)) return null;
-  const clean = cleanOpenUIResponse(splitLookupAnnouncement(content).content || content, false);
-  const program = splitLeadingProse(clean).program || clean;
+  const program = draftProgramOf(content);
   try {
     composerParser ??= createParser(library.toJSONSchema(), "root");
     return findComposerProps(composerParser.parse(program).root);
@@ -282,7 +288,7 @@ function fromLine(from: { name?: string; email?: string } | undefined): string {
 
 /** First string argument of the latest DecisionCard/ReviewRankCard call (its title). */
 function exportTitle(program: string): string | null {
-  const m = /\b(?:DecisionCard|ReviewRankCard|EntityDeepDiveCard)\s*\(\s*("(?:[^"\\]|\\.)*")/.exec(program);
+  const m = /\b(?:DecisionCard|ReviewRankCard)\s*\(\s*("(?:[^"\\]|\\.)*")/.exec(program);
   if (!m) return null;
   try {
     const v = JSON.parse(m[1]) as unknown;
@@ -342,7 +348,7 @@ interface ErrorBoundaryState {
 }
 
 class RendererErrorBoundary extends Component<
-  { children: React.ReactNode; onReset?: () => void },
+  { children: React.ReactNode; onReset?: () => void; fallback?:string },
   ErrorBoundaryState
 > {
   state: ErrorBoundaryState = { hasError: false, message: "" };
@@ -376,7 +382,7 @@ class RendererErrorBoundary extends Component<
             Recovered from malformed stream output
           </div>
           <div style={{ fontSize: 12.5, color: "#6b6b70" }}>
-            {this.state.message}
+            {this.props.fallback || this.state.message}
           </div>
           <div>
             <button
@@ -503,6 +509,20 @@ function createChatItem(trimmed: string, now: string, messages: ThreadTurn[]): I
   };
 }
 
+const studioGreeting = "Hi! I'm openUI's Guitar Studio agent. What would you like to call me?";
+
+function ensureStudio(items: InboxItem[]) {
+  const item = items.find(i => i.id === GUITAR_ITEM_ID);
+  if (item?.messages.length) return items;
+  const greeting = localAssistantTurn(studioGreeting);
+  if (item) return appendThreadTurn(items, item.id, greeting);
+  return addInboxItem(items, {
+    id: GUITAR_ITEM_ID, slug: GUITAR_ITEM_ID, channel: "gmail",
+    sender: "OpenUI", handleOrEmail: GUITAR_ITEM_ID, subject: "Guitar Studio",
+    timestamp: formatNowTime(), status: "needs_reply", messages: [greeting],
+  });
+}
+
 /** Adds the reserved assistant conversation once; optional first turns. */
 function ensureAssistantItem(prev: InboxItem[], firstTurns: ThreadTurn[] = []): InboxItem[] {
   if (prev.some((item) => item.id === ASSISTANT_ITEM_ID)) return prev;
@@ -623,9 +643,7 @@ function isPotentialOpenUIPrefix(text: string): boolean {
   return /^\s*(?:\/\/|\$|root\b|[a-zA-Z_][a-zA-Z0-9_]*\s*(?:=|$))/m.test(text);
 }
 
-const lookupTools = new Set(["universal_lookup", "search_reviews", "search_entity_images", "web_search", "image_search", "lookup_booking_options"]);
-const lookupCompleteMessage = "Here’s what I found.";
-const lookupAnnouncement = /^(?:let me (?:look up|search for|check)|i(?:['’]ll| will) (?:look up|search for|check)|looking up)\b/i;
+const lookupAnnouncement = /^(?:let me |i(?:['’]ll| will) )(?:look|search|check|gather|find|fetch|retrieve)\b|^looking up\b/i;
 
 function splitLookupAnnouncement(text: string) {
   const clean = text.trimStart();
@@ -635,18 +653,6 @@ function splitLookupAnnouncement(text: string) {
   const sentenceEnd = /[.!?](?:\s|$)/.exec(firstLine);
   const end = sentenceEnd ? sentenceEnd.index + 1 : firstLine.length;
   return { announcement: clean.slice(0, end), content: clean.slice(end).trimStart() };
-}
-
-function describeLookup(args: string) {
-  try {
-    const query: unknown = JSON.parse(args)?.query;
-    if (typeof query === "string" && query.trim()) {
-      return `Looking up information for: ${query.trim().slice(0, 140)}`;
-    }
-  } catch {
-    // Streaming tool arguments may not be complete yet.
-  }
-  return "Let me look up the latest information and relevant images.";
 }
 
 let leadInParser: Parser | null = null;
@@ -792,7 +798,7 @@ function OpenUIResponseBody({
       mode="light"
       lightTheme={OPENUI_LIGHT_THEME_OVERRIDES}
     >
-      <RendererErrorBoundary onReset={onReset}>
+      <RendererErrorBoundary onReset={onReset} fallback={rendererText}>
         <Renderer
           library={library}
           response={rendererText || response}
@@ -822,7 +828,6 @@ function OpenUIWorkspace({
   const {
     messages,
     isRunning,
-    executingToolCallIds,
     threadError,
     processMessage,
     cancelMessage,
@@ -843,7 +848,7 @@ function OpenUIWorkspace({
   const [sidebarOpen, setSidebarOpen] = useSidebarOpen();
   const [searchOpen, setSearchOpen] = useState(false);
   const [commandInput, setCommandInput] = useState("");
-  const [toast, setToast] = useState<string | null>(null);
+
   const [liveTargetId, setLiveTargetId] = useState<string | null>(null);
   const [showScrollBtn, setShowScrollBtn] = useState(false);
 
@@ -867,12 +872,11 @@ function OpenUIWorkspace({
   const autoFollowRef = useRef(true);
   const wasRunningRef = useRef(false);
   const liveAssistantSnapRef = useRef("");
-  const lookupDismissedRef = useRef(false);
-  const [lookupExitTurnId, setLookupExitTurnId] = useState<string | null>(null);
+  const [run,setRun]=useState({request:"",start:0,previous:""});
   const [streamingCardReady, setStreamingCardReady] = useState(false);
 
   const showToast = useCallback((msg: string) => {
-    setToast(msg);
+    toast(msg);
   }, []);
 
   // Gmail data is held in the hook's memory only (never in `items` or
@@ -909,6 +913,7 @@ function OpenUIWorkspace({
   // Draft / send / export state (Requirements 16.10–16.14). Memory only: the
   // original email is never stored; only the draft card program is persisted.
   const draftSessionRef = useRef<DraftSessionState>(emptyDraftSession());
+  const draftPresentationRef = useRef(new Map<string, DraftPresentation>());
   const [draftGuard] = useState(createChatGuard);
   // Chat the user is looking at; async draft results for another chat are dropped.
   const activeChatIdRef = useRef<string | null>(null);
@@ -928,8 +933,6 @@ function OpenUIWorkspace({
   const [draftConsent, setDraftConsent] = useState<GmailSource | null>(null);
   const pendingConsentRef = useRef<((ok: boolean) => void) | null>(null);
   const [pendingSend, setPendingSend] = useState<PendingSend | null>(null);
-  const savedRichDraft = useRef<RichDraft | null>(null);
-  const currentGmailAccount = useRef(gmailAccountEmail);
   const [sendBusy, setSendBusy] = useState(false);
   const sendBusyRef = useRef(false);
   const [sendError, setSendError] = useState<string | null>(null);
@@ -1069,11 +1072,7 @@ function OpenUIWorkspace({
     }
   }, [items]);
 
-  useEffect(() => {
-    if (!toast) return;
-    const timer = window.setTimeout(() => setToast(null), 2600);
-    return () => window.clearTimeout(timer);
-  }, [toast]);
+
 
   const didApplyInitialRouteRef = useRef(false);
   const assistantNameRef = useRef(assistantName);
@@ -1124,7 +1123,10 @@ function OpenUIWorkspace({
       if (!waitingForAssistant) {
         didApplyInitialRouteRef.current = true;
         if (chatParam) {
-          if (chatParam === ASSISTANT_ITEM_ID) {
+          if (chatParam === GUITAR_ITEM_ID) {
+            nextItems = ensureStudio(nextItems);
+            setSelectedId(GUITAR_ITEM_ID);
+          } else if (chatParam === ASSISTANT_ITEM_ID) {
             const existing = nextItems.find((i) => i.id === ASSISTANT_ITEM_ID);
             if (!assistantNameRef.current && (!existing || existing.messages.length === 0)) {
               const greeting = localAssistantTurn(greetingText(null));
@@ -1206,11 +1208,7 @@ function OpenUIWorkspace({
       }
 
       setMapState((prev) => ({
-        open: detail?.forceOpen
-          ? true
-          : hasCoordinates && detail?.autoOpen !== false
-            ? true
-            : prev.open,
+        open: Boolean(detail?.forceOpen),
         location: detail.location ?? prev.location,
         places: incomingPlaces,
         activePlaceName: detail.focusName ?? prev.activePlaceName,
@@ -1307,7 +1305,7 @@ function OpenUIWorkspace({
   // The assistant conversation stays in `items` (persisted, selectable) but is
   // opened from its own sidebar entry, so it is not listed with normal chats.
   const sidebarItems = useMemo(
-    () => items.filter((item) => item.id !== ASSISTANT_ITEM_ID),
+    () => items.filter((item) => item.id !== ASSISTANT_ITEM_ID && item.id !== GUITAR_ITEM_ID),
     [items],
   );
 
@@ -1330,34 +1328,9 @@ function OpenUIWorkspace({
     return items.find((i) => i.id === selectedId) ?? null;
   }, [items, selectedId]);
   const activeChatId = activeItem?.id ?? null;
-  const docsVersion = useSyncExternalStore(subscribeDocs, getDocsVersion, () => 0);
-  const draftItemsByTurn = useMemo(() => {
-    const result = new Map<string, ExportItem[]>();
-    if (!activeItem) return result;
-    for (const [index, turn] of activeItem.messages.entries()) {
-      if (turn.role !== "assistant" || !hasComposer(turn.content)) continue;
-      let items = emailItemsFromTurn(turn.content, activeItem.id);
-      if (!items.length) {
-        const earlier = earlierDraftResults(activeItem.messages, index);
-        if (earlier) items = emailItemsFromTurn(earlier.content, activeItem.id);
-      }
-      result.set(turn.id, items);
-    }
-    return result;
-  // A document can hydrate or change without the saved program changing.
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeItem, docsVersion]);
-  const [richDraftScope, setRichDraftScope] = useState({ chatId: activeChatId, account: gmailAccountEmail });
-  if (richDraftScope.chatId !== activeChatId || richDraftScope.account !== gmailAccountEmail) {
-    setRichDraftScope({ chatId: activeChatId, account: gmailAccountEmail });
-    if (pendingSend) setPendingSend(null);
-  }
   useEffect(() => {
     activeChatIdRef.current = activeChatId;
-    currentGmailAccount.current = gmailAccountEmail;
-    guards.exportBuild.cancel();
-    if (!richDraftInScope(savedRichDraft.current, activeChatId, gmailAccountEmail)) savedRichDraft.current = null;
-  }, [activeChatId, gmailAccountEmail, guards]);
+  }, [activeChatId]);
 
   // Opening an email in the drawer selects it (IDs and subject only).
   const drawerSource = drawer ? drawer.sources[drawer.index] : null;
@@ -1380,6 +1353,7 @@ function OpenUIWorkspace({
     for (let i = activeItem.messages.length - 1; i >= 0 && (!results || !calendarTurnId); i--) {
       const t = activeItem.messages[i];
       if (t.role !== "assistant") continue;
+      if (!results && t.places?.length) results={turnId:t.id,kind:"places"};
       if (!results && isResultsProgram(t.content)) results = { turnId: t.id, kind: resultsKindOf(t.content) };
       if (!calendarTurnId && /\bCalendarPlan\s*\(/.test(t.content)) calendarTurnId = t.id;
     }
@@ -1392,7 +1366,13 @@ function OpenUIWorkspace({
    * active run. Kept active until liveTargetId is cleared after appendThreadTurn so
    * streaming text never flickers away on completion.
    */
+  const turnMessages = useMemo(()=>{
+    const latest = messages.findLast(m=>m.role==="user");
+    return liveTargetId && latest && latest.id!==run.previous ? messages : [];
+  },[messages,liveTargetId,run.previous]);
+  const results = useMemo(()=>collectResults(turnMessages,run.request),[turnMessages,run.request]);
   const streamingAssistantText = useMemo(() => {
+    const messages=turnMessages;
     if (!liveTargetId) return "";
     let lastUserIdx = -1;
     for (let i = messages.length - 1; i >= 0; i--) {
@@ -1409,48 +1389,40 @@ function OpenUIWorkspace({
       }
     }
     return "";
-  }, [messages, liveTargetId]);
+  }, [turnMessages, liveTargetId]);
 
-  const lookupCall = useMemo(() => {
-    if (!liveTargetId) return undefined;
-    const lastUser = messages.findLastIndex(({ role }) => role === "user");
-    if (lastUser < 0) return undefined;
-    return messages.slice(lastUser + 1).flatMap((message) =>
-      message.role === "assistant" ? message.toolCalls ?? [] : [],
-    ).filter((call) => lookupTools.has(call.function.name)).at(-1);
-  }, [messages, liveTargetId]);
-
-  const { announcement, content: lookupResult } = splitLookupAnnouncement(cleanOpenUIResponse(streamingAssistantText, true));
-  const isLookupReply = Boolean(lookupCall || announcement);
-  const lookupPending = isLookupReply && (
-    !lookupResult || !streamingCardReady || Boolean(lookupCall && executingToolCallIds.has(lookupCall.id))
+  const structured = results.stocks || results.places;
+  const liveResponse = splitLookupAnnouncement(cleanOpenUIResponse(streamingAssistantText,true)).content;
+  const isStreamingActiveItem = Boolean(
+    liveTargetId && activeItem && liveTargetId === activeItem.id && liveTurnId,
   );
-  const lookupMessage = isLookupReply ? (
-    lookupPending ? announcement || (lookupCall ? describeLookup(lookupCall.function.arguments) : "") : lookupCompleteMessage
-  ) : null;
-  const liveResponse = isLookupReply ? lookupResult : streamingAssistantText;
   const streamingLeadIn = useMemo(
     () => (streamingCardReady ? deriveLeadInNarrative(streamingAssistantText) : null),
     [streamingCardReady, streamingAssistantText],
   );
 
-  const dismissLiveLookup = useCallback(() => {
-    lookupDismissedRef.current = true;
-  }, []);
-
   useEffect(() => {
-    if (liveTargetId && streamingAssistantText) {
-      liveAssistantSnapRef.current = streamingAssistantText;
-    }
-  }, [liveTargetId, streamingAssistantText]);
+    if (!liveTargetId || !liveResponse) return;
+    // Keep the last complete program if a later assistant step contains only prose.
+    if (isOpenUILangProgram(liveResponse)) {
+      leadInParser ??= createParser(library.toJSONSchema(),"root");
+      try {
+        if (leadInParser.parse(splitLeadingProse(liveResponse).program).root) liveAssistantSnapRef.current=liveResponse;
+      } catch { /* incomplete stream */ }
+    } else if (!isOpenUILangProgram(liveAssistantSnapRef.current)) liveAssistantSnapRef.current=liveResponse;
+  },[liveTargetId,liveResponse]);
 
   useEffect(() => {
     const justFinished = wasRunningRef.current && !isRunning;
     wasRunningRef.current = isRunning;
     if (justFinished && liveTargetId) {
-      const rawFinalText = liveAssistantSnapRef.current;
+      const rawFinalText = liveAssistantSnapRef.current || streamingAssistantText;
       const cleaned = cleanOpenUIResponse(rawFinalText, false) || rawFinalText;
-      const { announcement: finalAnnouncement, content: finalText } = splitLookupAnnouncement(cleaned);
+      const {content: answer} = splitLookupAnnouncement(cleaned);
+      const finalText = structured && !hasComposer(answer)
+        ? splitLeadingProse(answer).prose.split(/^\s*\|/m)[0].trim()
+        : answer;
+      const activity = results.steps.length ? {steps:results.steps,elapsed:Date.now()-run.start} : undefined;
       // Consume this run's metadata whether or not the run produced output.
       const pending = pendingTurnMetaRef.current;
       pendingTurnMetaRef.current = null;
@@ -1459,29 +1431,25 @@ function OpenUIWorkspace({
       // so a re-run of this effect can't save the reply twice.
       const id = liveTurnIdRef.current ?? `turn-a-${newUuid()}`;
       liveTurnIdRef.current = null;
-      if (finalText) {
-        if ((lookupCall || finalAnnouncement) && !lookupDismissedRef.current) {
-          setLookupExitTurnId(id);
-        }
+      if (finalText || structured || activity) {
         setItems((prev) =>
           appendThreadTurn(prev, liveTargetId, {
             id,
             role: "assistant",
             content: finalText,
             timestamp: formatNowTime(),
-            lookupStatus: lookupCall || finalAnnouncement ? lookupCompleteMessage : undefined,
+            activity, stocks:results.stocks, places:results.places,
             ...(meta?.gmailSources?.length ? { gmailSources: meta.gmailSources } : {}),
             ...(meta?.gmailSources?.length && meta.gmailBatch ? { gmailBatch: meta.gmailBatch } : {}),
           }),
         );
       }
       liveAssistantSnapRef.current = "";
-      lookupDismissedRef.current = false;
       setStreamingCardReady(false);
       setLiveTargetId(null);
       setLiveTurnId(null);
     }
-  }, [isRunning, liveTargetId, lookupCall]);
+  }, [isRunning, liveTargetId, results, structured, run.start, streamingAssistantText]);
 
   useEffect(() => {
     const el = scrollContainerRef.current;
@@ -1510,13 +1478,11 @@ function OpenUIWorkspace({
   const resetThreadContext = useCallback(() => {
     if (isRunning) cancelMessage();
     liveAssistantSnapRef.current = "";
-    lookupDismissedRef.current = false;
     pendingTurnMetaRef.current = null;
     liveTurnIdRef.current = null;
     setLiveTurnId(null);
     setDrawer(null);
     setGithubPr(null);
-    setLookupExitTurnId(null);
     setLiveTargetId(null);
     setMapState({
       open: false,
@@ -1556,6 +1522,20 @@ function OpenUIWorkspace({
   // to the greeting) locally. Returns true when the message was consumed.
   const handleNameIntent = useCallback(
     (text: string): boolean => {
+      if (activeItem?.id === GUITAR_ITEM_ID) {
+        const last = activeItem.messages.at(-1);
+        const intent = parseNameIntent(text, {awaitingName: last?.localOnly === true && last.content === studioGreeting});
+        if (!intent) return false;
+        const sender = intent.kind === "set" ? intent.name : "OpenUI";
+        const reply = intent.kind === "set"
+          ? "Call me " + sender + ". Upload a tab PDF or paste a screenshot to start playing."
+          : studioGreeting;
+        const turns = [localUserTurn(text),localAssistantTurn(reply)];
+        setItems(prev => turns.reduce((items,turn) => appendThreadTurn(items,GUITAR_ITEM_ID,turn),
+          prev.map(i => i.id === GUITAR_ITEM_ID ? {...i,sender} : i)));
+        setCommandInput("");
+        return true;
+      }
       const inAssistant = activeItem?.id === ASSISTANT_ITEM_ID;
       const awaitingName =
         inAssistant && !assistantName && isAwaitingNameTurn(activeItem?.messages.at(-1));
@@ -1696,7 +1676,6 @@ function OpenUIWorkspace({
 
         const now = formatNowTime();
         liveAssistantSnapRef.current = "";
-        lookupDismissedRef.current = false;
         autoFollowRef.current = true;
         setStreamingCardReady(false);
         let targetId = activeItem?.id ?? null;
@@ -1741,7 +1720,10 @@ function OpenUIWorkspace({
             /^\s*(create|make|build|show|open|generate)\b.*\b(mock\s*ui|telegram|whatsapp|messages?|imessage|discord|slack|signal|canvas|game|restaurants?|places?)\b/i.test(
               trimmed,
             );
-          if (lastAssistant && !isFreshUiRequest) {
+          const prior = activeItem.messages.findLast(m=>m.places?.length && !m.localOnly);
+          if (prior?.places && !isFreshUiRequest && /\b(top|first|second|third|these|those|them|email|draft|recommendations)\b/i.test(trimmed)){
+            outboundPrompt = "Previous recommendations in order: "+JSON.stringify(prior.places.map(({name,address,description,rating})=>({name,address,description,rating})))+"\nFollow-up request: "+outboundPrompt;
+          } else if (lastAssistant && !isFreshUiRequest) {
             outboundPrompt = `Context for #${activeItem.slug} (${channelDisplayName(activeItem.channel)} with ${activeItem.sender}):\nPrevious OpenUI output:\n${lastAssistant.content}\n\nFollow-up request: ${trimmed}${extraModelContext ? `\n\n${extraModelContext}` : ""}`;
           }
         }
@@ -1754,6 +1736,17 @@ function OpenUIWorkspace({
             addDoc({ ...doc, chatId: targetId });
             conversationContext.dispatch(targetId, { type: "doc", docId: doc.id });
           }
+          const programs = attachments?.length ? await openScores(trimmed, attachments, documents ?? [], targetId === GUITAR_ITEM_ID) : [];
+          const guitar = !attachments?.length && activeItem?.id === targetId
+            ? controlScore(activeItem.messages, trimmed) : undefined;
+          const reply = guitar?.reply;
+          if (programs.length || reply) {
+            const turns = reply ? [localAssistantTurn(reply)] : programs.map(program =>
+              localProgramTurn(program, "Guitar Studio"));
+            const chat = targetId;
+            setItems(prev => turns.reduce((items, turn) => appendThreadTurn(items, chat, turn), prev));
+            return;
+          }
           if (!isDocsHydrated()) {
             const stale = guards.chat.begin(targetId);
             await docsReady();
@@ -1764,7 +1757,14 @@ function OpenUIWorkspace({
               return;
             }
           }
-          const docContext = documentContextFor(targetId, trimmed);
+          const sales = salesReport(pickDoc(listDocs(targetId),trimmed),trimmed);
+          if (sales && !/\b(?:mail|email|send|draft)\b/i.test(trimmed)) {
+            const turn = localProgramTurn(sales.program,sales.title);
+            const chat = targetId;
+            setItems(prev => appendThreadTurn(prev,chat,turn));
+            return;
+          }
+          const docContext = guitar?.context ?? documentContextFor(targetId, trimmed);
           if (docContext) outboundPrompt = `${outboundPrompt}\n\n${docContext}`;
           // IDs, filters, and subjects only (Requirement 17.12).
           const line = contextLine(conversationContext.get(targetId), {
@@ -1774,7 +1774,9 @@ function OpenUIWorkspace({
         }
 
         // Outbound prompt only; the saved user turn above keeps the typed text.
-        if (assistantName) {
+        if (activeItem?.id === GUITAR_ITEM_ID) {
+          outboundPrompt += "\n\nYou are the Guitar Studio practice assistant. " + assistantIdentityLine(activeItem.sender);
+        } else if (assistantName) {
           outboundPrompt = `${outboundPrompt}\n\n${assistantIdentityLine(assistantName)}`;
         }
         // The connected address only (no other account data), so drafts "to me"
@@ -1789,13 +1791,14 @@ function OpenUIWorkspace({
         pendingTurnMetaRef.current = turnMeta && targetId ? { targetId, meta: turnMeta } : null;
         liveTurnIdRef.current = `turn-a-${newUuid()}`;
         setLiveTurnId(liveTurnIdRef.current);
+        setRun({request:trimmed,start:Date.now(),previous:messages.findLast(m=>m.role==="user")?.id??""});
         setLiveTargetId(targetId);
         await processMessage({ role: "user", content: outboundPrompt });
       } finally {
         sendingRef.current = false;
       }
     },
-    [activeItem, isRunning, processMessage, switchToNewThread, assistantName, gmailAccountEmail, gmailCanSend, guards, showToast],
+    [activeItem, messages, isRunning, processMessage, switchToNewThread, assistantName, gmailAccountEmail, gmailCanSend, guards, showToast],
   );
 
   // Appends a typed user turn plus a local (non-AI) assistant reply. With no
@@ -2194,6 +2197,36 @@ function OpenUIWorkspace({
     [gmailAccountEmail],
   );
 
+  const docsVersion = useSyncExternalStore(subscribeDocs, getDocsVersion, () => 0);
+  const draftSchema = useMemo(() => library.toJSONSchema(), []);
+  const draftContextByTurn = useMemo(() => {
+    const contexts = new Map<string, NonNullable<ReturnType<typeof draftContextForTurn>>>();
+    if (!activeItem) return contexts;
+    const turns = activeItem.messages;
+    for (const [index, turn] of turns.entries()) {
+      const context = draftContextForTurn(turns, index, draftSchema, draftProgramOf, (id) => {
+        const doc = getDoc(id);
+        return doc?.chatId === activeItem.id ? doc : undefined;
+      });
+      if (context) contexts.set(turn.id, context);
+    }
+    return contexts;
+    // A scoped document may hydrate without the saved turns changing.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeItem, draftSchema, docsVersion]);
+
+  const liveDraftContext = useMemo(() => {
+    if (!activeItem || !isStreamingActiveItem || !hasComposer(liveResponse)) return undefined;
+    const turns = [
+      ...activeItem.messages,
+      { id: "live-draft", role: "assistant", content: liveResponse },
+    ];
+    return draftContextForTurn(turns, turns.length - 1, draftSchema, draftProgramOf, (id) => {
+      const doc = getDoc(id);
+      return doc?.chatId === activeItem.id ? doc : undefined;
+    });
+  }, [activeItem, draftSchema, isStreamingActiveItem, liveResponse]);
+
   // Registers every draft card in the open chat (cards restored from storage,
   // and cards whose mount event fired before the host listener existed). The
   // latest card becomes the chat's active draft.
@@ -2216,7 +2249,11 @@ function OpenUIWorkspace({
    * draft can't be sent. Returns the reason text when nothing opened.
    */
   const openSendForDraft = useCallback(
-    (draftId: string, fields: DraftFields | null, opts: { toSelf?: boolean } = {}): string | null => {
+    (
+      draftId: string,
+      fields: DraftFields | null,
+      opts: { toSelf?: boolean; presentation?: DraftPresentation } = {},
+    ): string | null => {
       let session = draftSessionRef.current;
       if (fields) session = applyDraftEdit(session, draftId, fields, newUuid);
       if (opts.toSelf) {
@@ -2237,11 +2274,14 @@ function OpenUIWorkspace({
       if (opts.toSelf && !entry.account) {
         return gmailState === "expired" ? GMAIL_EXPIRED_TEXT : GMAIL_NOT_CONNECTED_TEXT;
       }
-      const email = buildDraftEmail(entry.body, draftItemsByTurn.get(entry.turnId));
-      const outgoing = { ...entry, body: email.text };
-      const decision = sendOpenDecision({ ...outgoing, verified: isVerifiable(outgoing) }, sendStatusInput);
+      const decision = sendOpenDecision(entry, sendStatusInput);
       if (decision.kind === "reply") return decision.block.label;
-      if (email.html.length > 200_000 || email.text.length > 50_000) return "This draft is too large to send. Shorten the message or select fewer results.";
+      const presentation = opts.presentation ?? draftPresentationRef.current.get(draftId);
+      if (presentation?.block) return presentation.block;
+      if (!presentation && entry.origin === "generated" && !decision.block) {
+        return "The email preview is still loading. Try again when the draft is visible.";
+      }
+      const html = presentation?.html || buildDraftEmail(entry.body, [], { subject: entry.subject }).html;
       setSendError(null);
       setPendingSend({
         preview: {
@@ -2250,8 +2290,8 @@ function OpenUIWorkspace({
           to: entry.to,
           ...(entry.cc.length ? { cc: entry.cc } : {}),
           subject: entry.subject,
-          body: email.text,
-          html: email.html,
+          body: entry.body,
+          html,
         },
         idempotencyKey: entry.idempotencyKey,
         draft: {
@@ -2261,126 +2301,95 @@ function OpenUIWorkspace({
           ...(entry.threadId ? { threadId: entry.threadId } : {}),
           ...(entry.messageId ? { messageId: entry.messageId } : {}),
         },
+        chatId: entry.chatId,
+        invitation: presentation?.invitation,
         block: decision.block,
       });
       conversationContext.dispatch(entry.chatId, { type: "draft", draftId });
       conversationContext.dispatch(entry.chatId, { type: "pending", pending: { kind: "send", turnId: entry.turnId } });
       return null;
     },
-    [activeChatId, draftItemsByTurn, gmailAccountEmail, gmailState, sendStatusInput],
+    [activeChatId, gmailAccountEmail, gmailState, sendStatusInput],
   );
 
-  const openRichDraft = useCallback((draft: RichDraft) => {
-    savedRichDraft.current = draft;
-    setSendError(null);
-    setPendingSend({ richDraft: draft, idempotencyKey: draft.id });
-  }, []);
-
+  /** "Email me these places": exports the latest place results to the user's own address. */
   const startExport = useCallback(
     async (typed: string, resultsTurnId?: string) => {
       const reply = (text: string) => appendLocalExchange(typed, text, true);
-      const chatId = activeItem?.id;
-      const self = gmailAccountEmail;
-      if (!self) return reply(gmailState === "expired" ? GMAIL_EXPIRED_TEXT : GMAIL_NOT_CONNECTED_TEXT);
-      if (!chatId || sendBusyRef.current) return;
-      const stale = guards.exportBuild.begin(chatId);
-      const changed = () => stale(activeChatIdRef.current) || currentGmailAccount.current !== self;
-      const count = emailResultCount(typed);
-      const target = emailResultTarget(typed);
-      const existing = savedRichDraft.current;
-      if (!resultsTurnId && richDraftInScope(existing, chatId, self) &&
-          ((count && target === "any") || RICH_DRAFT_FOLLOW_UP.test(typed))) {
-        const intro = /short/i.test(typed) ? existing.intro.match(/^[^.!?]*[.!?]?/)?.[0].slice(0, 160) ?? "" : existing.intro;
-        openRichDraft(editRichDraft(existing, { intro, ...(count ? { count } : {}) }));
-        setCommandInput("");
-        return;
-      }
-
-      const componentPattern = {
-        places: /\b(?:DecisionCard|ReviewRankCard)\s*\(/,
-        movies: /\b(?:DecisionCard|ReviewRankCard)\s*\(/,
-        profile: /\bEntityDeepDiveCard\s*\(/,
-        github: /\bGithubPullRequests\s*\(/,
-        data: /\b(?:(?:Data)?(?:Chart|Table)|DataKpi)\s*\(/,
-        calendar: /\bCalendarPlan\s*\(/,
-        any: EMAIL_RESULTS_RE,
-      }[target];
-      const matching = activeItem.messages.filter((turn) =>
-        turn.role === "assistant" && (!resultsTurnId || turn.id === resultsTurnId) && componentPattern.test(turn.content)).reverse();
-      const multiple = !resultsTurnId && /\b(?:both|last (?:two|2)) (?:result sets|results|reports)\b/i.test(typed);
-      const chosen = matching.slice(0, multiple ? 2 : 1).reverse();
-      if (chosen.length < (multiple ? 2 : 1)) return reply("I couldn't find those structured results in this chat. Open the result you want to email and try again.");
-      if (target !== "github" && richDraftInScope(existing, chatId, self) &&
-          existing.sourceTurnIds.length === chosen.length &&
-          chosen.every((turn, index) => turn.id === existing.sourceTurnIds[index]) &&
-          !/\b(?:new|another) (?:rich )?(?:email|draft)\b/i.test(typed)) {
-        openRichDraft(count ? editRichDraft(existing, { count }) : existing);
-        setCommandInput("");
-        return;
-      }
-
-      try {
-        const [{ extractEmailItems, githubReportItem, resolveEmailPhotos, probeEmailPhoto }, spec] = await Promise.all([
-          import("@/lib/gmail/export-email"),
-          import("@/generated/spec.json"),
-        ]);
-        if (changed()) return;
-        if (chosen.some((turn) => /\bData(?:Chart|Table|Kpi)\s*\(/.test(turn.content))) await docsReady();
-        if (changed()) return;
-        const schema = (spec as unknown as { schema: Parameters<typeof extractEmailItems>[1] }).schema;
-        const groups = [];
-        let title = multiple ? "Selected results" : "Your results";
-        for (const turn of chosen) {
-          const content = splitLookupAnnouncement(turn.content).content || turn.content;
-          const program = splitLeadingProse(cleanOpenUIResponse(content, false)).program;
-          const items = extractEmailItems(program, schema, {
-            target,
-            getDocument: (id) => {
-              const doc = getDoc(id);
-              return doc?.chatId === chatId ? doc : undefined;
-            },
-          });
-          if (!multiple) title = exportTitle(program) ?? title;
-          if (items.length === 0 && (target === "github" || target === "any") && /\bGithubPullRequests\s*\(/.test(program)) {
-            const prTarget = conversationContext.get(chatId).github?.pr;
-            if (!prTarget || multiple) return reply("Open the pull request you want to email in this chat first.");
-            const params = new URLSearchParams({ owner: prTarget.owner, repo: prTarget.repo, number: String(prTarget.number) });
-            const response = await fetch(`/api/github/pull-request?${params}`, { cache: "no-store" });
-            if (changed()) return;
-            const pr = response.ok ? await response.json().catch(() => null) as PrDetail | null : null;
-            if (changed()) return;
-            if (!pr?.title) return reply("I couldn't load that pull request. Check your GitHub connection and try again.");
-            title = "GitHub pull request report";
-            items.push(githubReportItem(pr));
-          }
-          if (!items.length) return reply("I couldn't read the selected results for this email. If they use a document, make sure it is still available in this chat.");
-          // Only use a runtime photo from this exact, mounted source turn.
-          // The card marks a fallback only when its source identifies the entity.
-          const host = scrollContainerRef.current?.querySelector(`[data-email-result-turn="${CSS.escape(turn.id)}"]`);
-          const shown = Array.from(host?.querySelectorAll<HTMLImageElement>("img[data-email-photo]") ?? []);
-          groups.push(items.map((item) => {
-            if (item.imageUrl) return item;
-            const matches = shown.filter((photo) => photo.dataset.emailPhoto === item.name && photo.naturalWidth > 0);
-            return matches.length === 1 ? { ...item, imageUrl: matches[0].currentSrc } : item;
-          }));
+      const turns = activeItem?.messages ?? [];
+      let program: string | null = null;
+      let sourceTurnId: string | null = null;
+      let places:ThreadTurn["places"];
+      let stocks:ThreadTurn["stocks"];
+      for (let i = turns.length - 1; i >= 0; i--) {
+        const t = turns[i];
+        if (t.role !== "assistant") continue;
+        // The selected results turn from conversation context, when given.
+        if (resultsTurnId && t.id !== resultsTurnId) continue;
+        if(t.stocks?.length){stocks=t.stocks;sourceTurnId=t.id;program="";break;}
+        if(t.places?.length){places=t.places;sourceTurnId=t.id;program="";break;}
+        const content = splitLookupAnnouncement(t.content).content || t.content;
+        if (/\b(?:DecisionCard|ReviewRankCard|EntityDeepDiveCard|(?:Data)?Chart|(?:Data)?Table|DataKpi)\s*\(/.test(content)) {
+          program = splitLeadingProse(cleanOpenUIResponse(content, false)).program;
+          sourceTurnId = t.id;
+          break;
         }
-        const items = await resolveEmailPhotos(groups.flat().slice(0, 30), (url) => changed() ? Promise.resolve(false) : probeEmailPhoto(url));
-        if (changed()) return;
-        const draft = createRichDraft({
-          id: newUuid(), chatId, account: self, sourceTurnIds: chosen.map((turn) => turn.id), title, items, count,
-        });
-        if (draft.content.html.length > 200_000 || draft.content.text.length > 50_000) {
-          return reply("These results exceed Gmail's draft size limit here. Try selecting a smaller set.");
+      }
+      if (program===null) return reply(NO_EXPORT_RESULTS_TEXT);
+      const self = gmail.status?.state === "connected" ? gmail.status.email ?? "" : "";
+      if (!self) {
+        return reply(gmailState === "expired" ? GMAIL_EXPIRED_TEXT : GMAIL_NOT_CONNECTED_TEXT);
+      }
+      const stale = guards.exportBuild.begin(activeItem?.id ?? null);
+      // Loaded on demand to keep the schema and export builder out of the main chunk.
+      const [{ extractEmailItems, buildResultsEmail }, spec, {emailVisuals}] = await Promise.all([
+        import("@/lib/gmail/export-email"), import("@/generated/spec.json"), import("@/lib/gmail/email-visuals")
+      ]);
+      if (stale(activeChatIdRef.current)) return;
+      const schema = (spec as unknown as { schema: Parameters<typeof extractEmailItems>[1] }).schema;
+      const items: ReturnType<typeof extractEmailItems> = stocks?stockEmailItems(stocks):places?placeEmailItems(places):extractEmailItems(program,schema,{skipCalendar:true,getDocument:id=>{
+        const doc=getDoc(id);
+        return doc?.chatId===activeItem?.id?doc:undefined;
+      }});
+      const panels = items.filter(item => item.dataset);
+      const wantsCsv = /\bcsv\b/i.test(typed);
+      if (wantsCsv && !panels.length) return reply("Reopen the report with its source CSV before attaching it.");
+      const selected = panels.length && (wantsCsv || /\b(?:graphs?|charts?|tables?|sales|revenue)\b/i.test(typed))
+        ? panels : selectItems(items, typed);
+      let attachment;
+      if (wantsCsv && panels.length) {
+        const scope = panels[0].dataset!;
+        if (panels.some(item => item.dataset?.id !== scope.id ||
+            JSON.stringify(item.dataset.filter ?? []) !== JSON.stringify(scope.filter ?? []))) {
+          return reply("These panels use different data or filters. Select a single report before attaching the CSV.");
         }
-        setItems((prev) => appendThreadTurn(prev, chatId, localUserTurn(typed)));
-        setCommandInput("");
-        openRichDraft(draft);
-        conversationContext.dispatch(chatId, { type: "pending", pending: { kind: "export", turnId: chosen[0].id } });
-      } catch {
-        if (!changed()) reply("I couldn't prepare this rich email. Your current draft is still available.");
+        const doc = getDoc(scope.id);
+        if (!doc || doc.chatId !== activeItem?.id) return reply("Reattach this report's CSV first.");
+        try { attachment = reportCsv(doc, scope.filter); }
+        catch (error) { return reply(error instanceof Error ? error.message : "Could not prepare the CSV."); }
+      }
+      if (!selected.length) return reply(NO_EXPORT_RESULTS_TEXT);
+      const visualItems=await emailVisuals(selected,sourceTurnId??undefined,AbortSignal.timeout(18000));
+      if(stale(activeChatIdRef.current))return;
+      const title = exportTitle(program) ?? (panels.length ? activeItem?.messages.find(t=>t.id===sourceTurnId)?.leadIn || panels[0].name : "Your results");
+      const richDraft = panels.length && activeItem && sourceTurnId ? createRichDraft({
+        id:newUuid(), chatId:activeItem.id, account:self, title, items:visualItems, sourceTurnIds:[sourceTurnId],
+      }) : undefined;
+      const email = richDraft?.content ?? buildResultsEmail(visualItems, { title });
+      if (activeItem) setItems((prev) => appendThreadTurn(prev, activeItem.id, localUserTurn(typed)));
+      setCommandInput("");
+      setSendError(null);
+      setPendingSend({
+        chatId: activeItem?.id ?? null,
+        richDraft,
+        preview: { mode: "export", reportCsv: attachment, from: self, to: [self], subject: email.subject, body: email.text, html: email.html },
+        idempotencyKey: newUuid(),
+      });
+      if (activeItem && sourceTurnId) {
+        conversationContext.dispatch(activeItem.id, { type: "pending", pending: { kind: "export", turnId: sourceTurnId } });
       }
     },
-    [activeItem, appendLocalExchange, gmailAccountEmail, gmailState, guards, openRichDraft],
+    [activeItem, appendLocalExchange, gmail.status, gmailState, guards],
   );
 
   /**
@@ -2402,7 +2411,7 @@ function OpenUIWorkspace({
       ]);
       if (stale(activeChatIdRef.current)) return;
       const schema = (spec as unknown as { schema: Parameters<typeof extractExportItems>[1] }).schema;
-      const places = extractExportItems(program, schema).map((item) => ({
+      const places = (turn.places?placeEmailItems(turn.places):extractExportItems(program, schema)).map((item) => ({
         name: item.name,
         ...(item.address ? { address: item.address } : {}),
         ...(item.sourceUrls[0]?.url || item.mapsUrl ? { sourceUrl: item.sourceUrls[0]?.url ?? item.mapsUrl } : {}),
@@ -2416,6 +2425,20 @@ function OpenUIWorkspace({
     [activeItem, appendLocalExchange, guards],
   );
 
+  function previewScore({title,item,pdf}: ScoreMail) {
+    if (!activeItem || activeChatIdRef.current !== activeItem.id || sendBusyRef.current) return;
+    const draft = createRichDraft({
+      id: newUuid(), chatId: activeItem.id, account: gmailAccountEmail,
+      title, sourceTurnIds: [], items: [item],
+    });
+    const richDraft = editRichDraft(draft, {subject: title.slice(0,120) + " | Guitar score"});
+    setSendError(null);
+    setPendingSend({
+      chatId: activeItem.id, richDraft, idempotencyKey: newUuid(),
+      preview: {...richDraftPreview(richDraft), scorePdf: pdf},
+    });
+  }
+
   const cancelSend = useCallback(() => {
     if (sendBusyRef.current) return;
     setPendingSend(null);
@@ -2426,14 +2449,10 @@ function OpenUIWorkspace({
   const confirmSend = useCallback(async () => {
     const p = pendingSend;
     if (!p || sendBusyRef.current) return;
-    const richDraft = p.richDraft;
-    if (richDraft && (!richDraftInScope(richDraft, activeChatIdRef.current, currentGmailAccount.current) ||
-        !richDraft.content.subject || !validRichRecipient(richDraft.recipient))) return;
-    if (richDraft && (richDraft.content.html.length > 200_000 || richDraft.content.text.length > 50_000)) {
-      setSendError("This draft is too large. Shorten the introduction or select fewer results.");
+    if (p.chatId !== activeChatIdRef.current || p.preview.from.toLowerCase() !== gmailAccountEmail.toLowerCase()) {
+      setSendError("Open the draft in its original chat and Gmail account.");
       return;
     }
-    const preview = richDraft ? richDraftPreview(richDraft) : p.preview;
     if (p.draft && draftSessionRef.current.drafts[p.draft.draftId]?.status === "sent") {
       setPendingSend(null);
       showToast("This draft was already sent.");
@@ -2442,11 +2461,6 @@ function OpenUIWorkspace({
     sendBusyRef.current = true;
     setSendBusy(true);
     setSendError(null);
-    if (richDraft) {
-      const sendingDraft: RichDraft = { ...richDraft, status: "sending" };
-      savedRichDraft.current = sendingDraft;
-      setPendingSend({ richDraft: sendingDraft, idempotencyKey: p.idempotencyKey });
-    }
     const setStatus = (status: "sending" | "error" | "editing") => {
       if (!p.draft) return;
       draftSessionRef.current = setDraftStatus(draftSessionRef.current, p.draft.draftId, status);
@@ -2454,16 +2468,16 @@ function OpenUIWorkspace({
     };
     setStatus("sending");
     let sent = false;
-    let uncertain = true;
     const payload =
-      preview.mode === "export"
-        ? { to: preview.to, subject: preview.subject, body: preview.body, html: preview.html, idempotencyKey: p.idempotencyKey }
+      p.preview.mode === "export"
+        ? { to: p.preview.to, subject: p.preview.subject, body: p.preview.body, html: p.preview.html, scorePdf: p.preview.scorePdf, reportCsv:p.preview.reportCsv, idempotencyKey: p.idempotencyKey }
         : {
-          to: preview.to,
-          ...(preview.cc?.length ? { cc: preview.cc } : {}),
-          subject: preview.subject,
-          body: preview.body,
-          ...(preview.html ? { html: preview.html } : {}),
+          to: p.preview.to,
+          ...(p.preview.cc?.length ? { cc: p.preview.cc } : {}),
+          subject: p.preview.subject,
+          body: p.preview.body,
+          ...(p.preview.html && !p.invitation ? { html: p.preview.html } : {}),
+          ...(p.invitation ? { invitation: p.invitation } : {}),
           ...(p.draft?.threadId ? { threadId: p.draft.threadId } : {}),
           ...(p.draft?.messageId ? { inReplyToMessageId: p.draft.messageId } : {}),
           idempotencyKey: p.idempotencyKey,
@@ -2483,32 +2497,32 @@ function OpenUIWorkspace({
       } | null;
       // Success only from Gmail's response: ok plus the new message ID.
       if (res.ok && data?.ok === true && typeof data.id === "string" && data.id) {
-        if (richDraft && savedRichDraft.current?.id === richDraft.id) savedRichDraft.current = null;
         setPendingSend(null);
-        showToast(`\u2705 Sent to ${preview.to.join(", ")}`);
+        showToast(`\u2705 Sent to ${p.preview.to.join(", ")}`);
         sent = true;
         conversationContext.dispatch(activeChatIdRef.current, { type: "pending", pending: null });
         if (p.draft) {
           const { draftId: id, turnId, origin } = p.draft;
           draftSessionRef.current = markDraftSent(draftSessionRef.current, id);
           markDraftSentInStore(id);
+          draftPresentationRef.current.delete(id);
           setItems((prev) => (origin === "host" ? markDraftTurnSent(prev, id) : markTurnDraftSent(prev, turnId)));
         }
         // Record self-shared emails immediately as an inline receipt in My Assistant.
         const selfEmail = gmailAccountEmail.trim().toLowerCase();
         const sentToSelf =
           Boolean(selfEmail) &&
-          preview.to.some((addr) => addr.trim().toLowerCase() === selfEmail);
+          p.preview.to.some((addr) => addr.trim().toLowerCase() === selfEmail);
         if (sentToSelf) {
           const seen = readSeenGmailIds(gmailAccountEmail) ?? new Set<string>();
           seen.add(data.id);
           writeSeenGmailIds(gmailAccountEmail, seen);
-          const snippetPreview = cleanSnippet(preview.body.replace(/\s+/g, " ").slice(0, 220));
+          const snippetPreview = cleanSnippet(p.preview.body.replace(/\s+/g, " ").slice(0, 220));
           appendEmailEventTurn({
             kind: "sent_to_self",
             messageId: data.id,
             threadId: p.draft?.threadId || data.id,
-            subject: preview.subject || "(no subject)",
+            subject: p.preview.subject || "(no subject)",
             fromName: assistantLabel,
             fromEmail: gmailAccountEmail,
             snippet: snippetPreview,
@@ -2523,20 +2537,12 @@ function OpenUIWorkspace({
         message = `${message} (${data.recipients.filter((r) => typeof r === "string").join(", ")})`;
       }
       if (res.status === 401) message = GMAIL_EXPIRED_TEXT;
-      uncertain = res.status >= 500 || res.ok;
       setSendError(message);
     } catch {
       setSendError("Couldn't confirm the send. Check your Gmail Sent folder before trying again.");
     } finally {
       // A failure keeps the same idempotency key, so "Try again" can't send twice.
       if (!sent) setStatus("error");
-      if (!sent && richDraft && savedRichDraft.current?.id === richDraft.id) {
-        const retryDraft: RichDraft = { ...richDraft, status: uncertain ? "uncertain" : "editing" };
-        savedRichDraft.current = retryDraft;
-        setPendingSend((current) => current?.richDraft?.id === retryDraft.id
-          ? { richDraft: retryDraft, idempotencyKey: current.idempotencyKey }
-          : current);
-      }
       sendBusyRef.current = false;
       setSendBusy(false);
     }
@@ -2667,21 +2673,39 @@ function OpenUIWorkspace({
       // Send / export / reply-to-email requests run locally (no /api/chat).
       // "send it" is checked first, before naming, Gmail search, and digests.
       const action = typed && !(attachments && attachments.length > 0) ? detectActionIntent(typed) : null;
-      if (action?.kind === "send") {
-        const draft = savedRichDraft.current;
-        if (richDraftInScope(draft, activeItem?.id ?? null, gmailAccountEmail)) {
-          openRichDraft(draft);
+      if (!forceNewChannel && activeItem && !attachments?.length &&
+          /\b(?:e-?mail|gmail|send|mail|draft|attach)\b/i.test(typed) &&
+          /\b(?:csv|sales|revenue|graphs?|charts?|tables?)\b/i.test(typed)) {
+        const report = activeItem.messages.findLast(turn => turn.role==="assistant" && /\bData(?:Chart|Table|Kpi)\s*\(/.test(turn.content));
+        if (report) return startExport(typed,report.id);
+      }
+      if (!forceNewChannel && activeItem && !attachments?.length &&
+          (/\b(?:email|send|mail)\b.*\b(?:score|tab|tablature|guitar|pdf)\b/i.test(typed) || action?.kind==="export")) {
+        const turn = activeItem.messages.findLast(t=>t.role==="assistant" &&
+          (t.places?.length || t.stocks?.length || /\b(?:GuitarStudio|DecisionCard|ReviewRankCard|EntityDeepDiveCard|(?:Data)?Chart|(?:Data)?Table|DataKpi)\s*\(/.test(t.content)));
+        const id = turn?.localOnly && /^root = GuitarStudio\("([a-f0-9-]+)"\)/.exec(turn.content)?.[1];
+        const email = id && emailScores.get(id);
+        if (email) {
           setCommandInput("");
+          email();
           return;
         }
+      }
+      if (action?.kind === "send") {
         handleTypedAction(action, typed);
         return;
       }
-      if (action?.kind === "export" || (typed && !attachments?.length && RICH_DRAFT_FOLLOW_UP.test(typed))) {
-        return startExport(typed);
-      }
-      if (typed && handleNameIntent(typed)) return;
+      if (typed && !attachments?.length && handleNameIntent(typed)) return;
 
+      const order=/^(?:please )?(?:show(?: me)?|open|tell me about) (?:the )?(first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth)(?: one| place| restaurant)?[.!?]*$/i.exec(typed);
+      const previous=activeItem?.messages.findLast(m=>m.role==="assistant" && !m.localOnly);
+      if(order && previous?.places && !forceNewChannel && !attachments?.length){
+        const [place]=selectItems(previous.places,typed);
+        if(place){
+          appendLocalExchange(typed,{...localAssistantTurn(place.description),places:[place]},true);
+          return;
+        }
+      }
       // Clear follow-ups resolved from this chat's conversation context, locally.
       const followUp = typed && !(attachments && attachments.length > 0)
         ? routeFollowUpText(typed, conversationContext.get(activeItem?.id))
@@ -2773,12 +2797,10 @@ function OpenUIWorkspace({
       activeItem,
       appendLocalExchange,
       commandInput,
-      gmailAccountEmail,
       gmailState,
       handleNameIntent,
       handleTypedAction,
       isRunning,
-      openRichDraft,
       runDigest,
       sendCommand,
       startCalendarFromResults,
@@ -2914,7 +2936,9 @@ function OpenUIWorkspace({
             showToast(SAMPLE_DRAFT_TEXT);
             break;
           }
-          const reason = openSendForDraft(draftId, draftFieldsFrom(params));
+          const reason = openSendForDraft(draftId, draftFieldsFrom(params), {
+            presentation: readDraftPresentation(params.presentation),
+          });
           if (reason) showToast(reason);
           break;
         }
@@ -2931,8 +2955,11 @@ function OpenUIWorkspace({
           // Only drafts the host registered are tracked.
           const entry = draftId ? draftSessionRef.current.drafts[draftId] : undefined;
           if (!entry || !fields) break;
+          if (entry.status === "sent" || entry.status === "sending") break;
+          const presentation = readDraftPresentation(params.presentation);
+          if (presentation) draftPresentationRef.current.set(draftId, presentation);
           let session = applyDraftEdit(draftSessionRef.current, draftId, fields, newUuid);
-          if (entry.status !== "sent" && !activeDraftId(session, entry.chatId)) {
+          if (!activeDraftId(session, entry.chatId)) {
             session = setActiveDraft(session, entry.chatId, draftId);
           }
           draftSessionRef.current = session;
@@ -3051,9 +3078,6 @@ function OpenUIWorkspace({
     }, 1500);
   };
 
-  const isStreamingActiveItem = Boolean(
-    liveTargetId && activeItem && liveTargetId === activeItem.id && (isRunning || streamingAssistantText),
-  );
   // The streaming reply joins the saved turns as one more entry, keyed by the
   // run's stable id, so completion swaps nothing (Requirement 18.2).
   const streamingTurnId =
@@ -3077,17 +3101,30 @@ function OpenUIWorkspace({
     return all;
   }, [emojiSearch]);
 
+  const sidebarAccount = useMemo(
+    () => ({
+      name: gmailAccountEmail ? gmailAccountEmail.split("@")[0] : undefined,
+      email: gmailAccountEmail || undefined,
+      picture: gmailState === "connected" ? gmail.status?.picture : undefined,
+      connected: gmailState === "connected",
+    }),
+    [gmailAccountEmail, gmailState, gmail.status?.picture],
+  );
+
+  const refreshGmail = gmail.refresh;
+  const handleSidebarLogout = useCallback(async () => {
+    try {
+      await fetch("/api/session/logout", { method: "POST" });
+    } catch {
+      // Refetch below reflects the real connection state.
+    }
+    await refreshGmail();
+    showToast("Signed out of connected accounts");
+  }, [refreshGmail, showToast]);
+
   return (
-    <div
-      style={{
-        height: "100vh",
-        width: "100%",
-        display: "flex",
-        background: "#f7f7f8",
-        color: "#18181b",
-        overflow: "hidden",
-      }}
-    >
+    <div className="oui-app-shell">
+      <Toaster position="bottom-center" duration={2600} closeButton />
       <WorkspaceSidebar
         sidebarOpen={sidebarOpen}
         onSetSidebarOpen={setSidebarOpen}
@@ -3100,9 +3137,16 @@ function OpenUIWorkspace({
         showArchived={showArchived}
         onToggleShowArchived={() => setShowArchived((v) => !v)}
         assistantLabel={assistantLabel}
+        account={sidebarAccount}
+        onLogout={handleSidebarLogout}
         onSelectHome={() => {
           resetThreadContext();
           setSelectedId(null);
+        }}
+        onNewChat={() => {
+          resetThreadContext();
+          setSelectedId(null);
+          window.requestAnimationFrame(() => commandInputRef.current?.focus());
         }}
         onOpenSearch={() => setSearchOpen(true)}
         onSelectThreadsNav={() => {
@@ -3116,6 +3160,11 @@ function OpenUIWorkspace({
             setSelectedId(visibleSidebarItems[0].id);
           }
         }}
+        onSelectGuitar={() => {
+          if (selectedId !== GUITAR_ITEM_ID) resetThreadContext();
+          setItems(ensureStudio);
+          setSelectedId(GUITAR_ITEM_ID);
+        }}
         onSelectAssistant={openAssistant}
         onSelectThread={(id) => {
           if (id !== selectedId) {
@@ -3126,22 +3175,17 @@ function OpenUIWorkspace({
         onUnarchive={handleUnarchive}
       />
 
-      {/* Main Canvas Stage (flat #fafafc on threads & My Assistant; Home untouched) */}
+      {/* Main Rounded Workspace Stage (flat #fafafc on threads & My Assistant; liquid background on Home) */}
       <main
+        className="oui-app-main"
         style={{
-          flex: 1,
-          minWidth: 0,
-          height: "100%",
-          borderLeft: "1px solid rgba(15, 23, 42, 0.06)",
-          overflow: "hidden",
-          display: "flex",
-          flexDirection: "column",
-          position: "relative",
-          backgroundColor: !activeItem && !resolvingInitialChat ? "#FAF9F7" : "#fafafc",
+          backgroundColor: !activeItem && !resolvingInitialChat ? "#e7edf5" : "#fafafc",
           backgroundImage: "none",
         }}
       >
-        {/* Clean Minimal Top Header (overlays Home dither so top has zero gap) */}
+        {!activeItem && !resolvingInitialChat && <LiquidBackground />}
+
+        {/* Clean Minimal Top Header (overlays Home liquid background so top has zero gap) */}
         <header
           style={{
             height: 46,
@@ -3165,51 +3209,26 @@ function OpenUIWorkspace({
           </div>
 
           <div style={{ display: "flex", alignItems: "center", gap: 10, pointerEvents: "auto" }}>
-            {activeItem?.id === ASSISTANT_ITEM_ID && activeItem.messages.length > 0 && (
+            {(activeItem?.id === ASSISTANT_ITEM_ID || activeItem?.id === GUITAR_ITEM_ID) && activeItem.messages.length > 0 && (
               <button
                 type="button"
-                className="oui-ghost-btn"
                 onClick={() => {
                   resetThreadContext();
                   setItems((prev) =>
                     saveInboxItems(
                       prev.map((item) =>
-                        item.id === ASSISTANT_ITEM_ID
+                        item.id === activeItem.id
                           ? { ...item, messages: [] }
                           : item,
                       ),
                     ),
                   );
-                  showToast("Cleared My Assistant chat");
+                  showToast(activeItem.id === GUITAR_ITEM_ID ? "Cleared Guitar Studio chat" : "Cleared My Assistant chat");
                 }}
-                style={{
-                  border: "none",
-                  borderRadius: 9999,
-                  padding: "6px 12px",
-                  fontSize: 12,
-                  fontWeight: 550,
-                  cursor: "pointer",
-                  background: "transparent",
-                  color: "#6b7280",
-                }}
+                className="oui-clear-chat"
               >
-                Clear chat
+                <Eraser size={14} aria-hidden/> Clear chat
               </button>
-            )}
-
-            {toast && (
-              <span
-                style={{
-                  fontSize: 12,
-                  fontWeight: 600,
-                  background: "#18181b",
-                  color: "#ffffff",
-                  padding: "4px 11px",
-                  borderRadius: 9999,
-                }}
-              >
-                {toast}
-              </span>
             )}
 
             {mapState.places.length > 0 && activeItem && (
@@ -3245,6 +3264,7 @@ function OpenUIWorkspace({
             gap: isMapSplitOpen ? 16 : 0,
             padding: isMapSplitOpen ? "16px 20px" : 0,
             position: "relative",
+            zIndex: 1,
             overflow: "hidden",
             transition:
               "gap 280ms cubic-bezier(0.22, 1, 0.36, 1), padding 280ms cubic-bezier(0.22, 1, 0.36, 1)",
@@ -3279,67 +3299,90 @@ function OpenUIWorkspace({
               {resolvingInitialChat && !activeItem ? (
                 <div style={{ minHeight: "100%", background: "#fafafc" }} />
               ) : !activeItem ? (
-                /* Vertically Centered Welcome Hero w/ Christmas Village Halftone Ordered-Dither Matrix */
+                /* Vertically Centered Welcome Hero over the right-panel LiquidBackground */
                 <div
                   key="welcome-stage"
                   className="oui-winter-home"
                 >
-                  {/* Atmospheric 8x8 Bayer Ordered-Dithered Winter Scenery Layer */}
-                  <HalftoneWinterDither />
-
-                  {/* Center-Aligned Mascot + Heading + Prompt Bar + Immediate Demo Filters */}
+                  {/* Center-Aligned Heading + Single-Row Pill Composer + Immediate Demo Filters */}
                   <div className="oui-winter-content">
-                    <div className="oui-winter-hero">
-                      <div className="oui-winter-hero-center">
-                        <HeroMascot />
-                        <h2>What can I help with?</h2>
+                    <div
+                      className="oui-winter-hero"
+                      style={{
+                        display: "flex",
+                        flexDirection: "column",
+                        alignItems: "center",
+                        justifyContent: "flex-start",
+                        minHeight: "clamp(460px, 68dvh, 720px)",
+                        paddingTop: "clamp(104px, 18svh, 196px)",
+                        paddingBottom: 32,
+                      }}
+                    >
+                      <div
+                        className="oui-winter-hero-center"
+                        style={{
+                          flex: "0 0 auto",
+                          paddingBottom: 0,
+                          marginBottom: 42,
+                        }}
+                      >
+                        <h2 className="oui-home-heading-enter">What can I help with?</h2>
                       </div>
 
-                      <InlineComposer
-                        value={commandInput}
-                        onChange={setCommandInput}
-                        textareaRef={commandInputRef}
-                        isRunning={isRunning}
-                        selectedModel={selectedModel}
-                        onModelChange={onModelChange}
-                        onCancel={cancelMessage}
-                        onNotify={showToast}
-                        placeholder="Describe an interface, dashboard, or experience..."
-                        popoverPlacement="down"
-                        onSubmit={({
-                          searchMode,
-                          canvasMode,
-                          attachmentContext,
-                          attachmentNames,
-                          attachments,
-                          documents,
-                        }) => {
-                          const basePrompt =
-                            commandInput.trim() ||
-                            (attachmentNames?.length
-                              ? `Scan and summarize the attached files (${attachmentNames.join(", ")}) with clear insights.`
-                              : "");
-                          const hints: string[] = [];
-                          if (searchMode) {
-                            hints.push(
-                              "Use web search to ground answers with verified facts, prices, and real images.",
-                            );
-                          }
-                          if (canvasMode) {
-                            hints.push("Render an interactive HtmlView canvas.");
-                          }
-                          if (attachmentContext) {
-                            hints.push(attachmentContext);
-                          }
-                          routeSubmit(
-                            basePrompt,
-                            true,
-                            hints.length > 0 ? hints.join("\n\n") : undefined,
+                      <div
+                        style={{
+                          width: "100%",
+                          maxWidth: 870,
+                          marginInline: "auto",
+                        }}
+                      >
+                        <InlineComposer
+                          variant="home"
+                          value={commandInput}
+                          onChange={setCommandInput}
+                          textareaRef={commandInputRef}
+                          isRunning={isRunning}
+                          selectedModel={selectedModel}
+                          onModelChange={onModelChange}
+                          onCancel={cancelMessage}
+                          onNotify={showToast}
+                          placeholder="Ask Anything"
+                          popoverPlacement="down"
+                          onSubmit={({
+                            searchMode,
+                            canvasMode,
+                            attachmentContext,
+                            attachmentNames,
                             attachments,
                             documents,
-                          );
-                        }}
-                      />
+                          }) => {
+                            const basePrompt =
+                              commandInput.trim() ||
+                              (attachmentNames?.length
+                                ? `Scan and summarize the attached files (${attachmentNames.join(", ")}) with clear insights.`
+                                : "");
+                            const hints: string[] = [];
+                            if (searchMode) {
+                              hints.push(
+                                "Use web search to ground answers with verified facts, prices, and real images.",
+                              );
+                            }
+                            if (canvasMode) {
+                              hints.push("Render an interactive HtmlView canvas.");
+                            }
+                            if (attachmentContext) {
+                              hints.push(attachmentContext);
+                            }
+                            routeSubmit(
+                              basePrompt,
+                              true,
+                              hints.length > 0 ? hints.join("\n\n") : undefined,
+                              attachments,
+                              documents,
+                            );
+                          }}
+                        />
+                      </div>
                     </div>
 
                     {/* Demos Section Directly Below Prompt Bar */}
@@ -3362,94 +3405,124 @@ function OpenUIWorkspace({
                 >
                   {feedTurns.map((turn, index) => {
                     if (turn.emailEvent) {
-                      if (!turn.emailEvent.showDivider && feedTurns[index - 1]?.emailEvent) return null;
-                      const batch = [turn];
-                      for (let next = index + 1; next < feedTurns.length; next++) {
-                        const entry = feedTurns[next];
-                        if (!entry.emailEvent || entry.emailEvent.showDivider) break;
+                      // Group consecutive incoming email events into ONE compact activity summary
+                      // and deduplicate by messageId so the same email can never narrate twice.
+                      if (!turn.emailEvent.showDivider && feedTurns[index - 1]?.emailEvent) {
+                        return null;
+                      }
+                      const seenIds = new Set<string>();
+                      const batch: Array<NonNullable<ThreadTurn["emailEvent"]>> = [];
+                      for (let next = index; next < feedTurns.length; next++) {
+                        const entry = feedTurns[next].emailEvent;
+                        if (!entry) break;
+                        if (next > index && entry.showDivider) break;
+                        const key = entry.messageId || feedTurns[next].id;
+                        if (seenIds.has(key)) continue;
+                        seenIds.add(key);
                         batch.push(entry);
                       }
-                      const sources: GmailSource[] = batch.flatMap(({ emailEvent }) => emailEvent ? [{
-                        threadId: emailEvent.threadId,
-                        messageId: emailEvent.messageId,
-                        from: emailEvent.fromName || emailEvent.fromEmail,
-                        subject: emailEvent.subject,
-                        date: emailEvent.receivedAt,
-                      }] : []);
+                      if (batch.length === 0) return null;
+                      // Skip any emailEvent whose messageId already rendered in an earlier batch.
+                      const priorIds = new Set<string>();
+                      for (let prev = 0; prev < index; prev++) {
+                        const pe = feedTurns[prev].emailEvent;
+                        if (pe?.messageId) priorIds.add(pe.messageId);
+                      }
+                      const uniqueBatch = batch.filter((entry) => !entry.messageId || !priorIds.has(entry.messageId));
+                      if (uniqueBatch.length === 0) return null;
+                      const sources: GmailSource[] = uniqueBatch.map((entry) => ({
+                        threadId: entry.threadId,
+                        messageId: entry.messageId,
+                        from: entry.fromName || entry.fromEmail,
+                        subject: entry.subject,
+                        date: entry.receivedAt,
+                      }));
+                      const isBatch = uniqueBatch.length > 1;
+                      const hasDivider = batch[0].showDivider;
                       return (
-                        <ChatMessage key={turn.id} role="assistant" author={assistantLabel}>
-                          <div className="oui-inbox-activity">
-                            {batch.map(({ id, emailEvent: ev }, sourceIndex) => ev && (
-                              <button key={id} className="oui-inbox-activity-entry" type="button" onClick={() => setDrawer({ sources, index: sourceIndex })}>
-                                <span className="oui-inbox-activity-meta">
-                                  <span>{ev.fromName || ev.fromEmail || "Gmail"}</span>
-                                  <time dateTime={ev.receivedAt}>{formatShortReceived(ev.receivedAt)}</time>
+                        <div key={turn.id} className="oui-activity-group">
+                          {hasDivider && (
+                            <div className="oui-activity-divider">
+                              <span />
+                              <span>New messages</span>
+                              <span />
+                            </div>
+                          )}
+
+                          {isBatch && (
+                            <div className="oui-activity-group-header">
+                              <MailFilledGlyph size={14} />
+                              <span>New emails · {uniqueBatch.length}</span>
+                            </div>
+                          )}
+
+                          {uniqueBatch.map((ev, sourceIndex) => {
+                            const senderLabel = ev.fromName || ev.fromEmail || "Gmail";
+                            const shortTime = formatShortReceived(ev.receivedAt) || turn.timestamp;
+                            const fallbackIcon = (
+                              <span style={{ color: "#71717a", display: "inline-flex" }}>
+                                <MailFilledGlyph size={14} />
+                              </span>
+                            );
+                            return (
+                              <button
+                                key={ev.messageId || `${turn.id}-${sourceIndex}`}
+                                type="button"
+                                className="oui-email-receipt"
+                                onClick={() => setDrawer({ sources, index: sourceIndex })}
+                              >
+                                <span className="oui-email-receipt-tooltip" aria-hidden="true">
+                                  <span style={{ fontWeight: 600, color: "#ffffff" }}>{senderLabel}</span>
+                                  <span style={{ color: "#e4e4e7" }}>{ev.subject}</span>
+                                  {shortTime && <span style={{ color: "#a1a1aa", fontSize: 11 }}>{shortTime}</span>}
                                 </span>
-                                <strong>{ev.subject}</strong>
-                                {ev.snippet && <span>{cleanActivitySnippet(ev.snippet)}</span>}
+                                <BrandMark
+                                  url={(() => {
+                                    const addr = splitSender(ev.fromEmail ?? "").email;
+                                    const host = addr.includes("@") ? addr.split("@").pop()?.trim() : "";
+                                    return host ? `https://${host}` : undefined;
+                                  })()}
+                                  hint={senderLabel}
+                                  size={15}
+                                  fallback={fallbackIcon}
+                                />
+                                <span style={{ fontWeight: 580, color: "#18181b", flexShrink: 0 }}>
+                                  {senderLabel}
+                                </span>
+                                <span style={{ color: "#a1a1aa" }} aria-hidden="true">·</span>
+                                <span
+                                  style={{
+                                    color: "#52525b",
+                                    minWidth: 0,
+                                    flex: 1,
+                                    overflow: "hidden",
+                                    textOverflow: "ellipsis",
+                                    whiteSpace: "nowrap",
+                                  }}
+                                >
+                                  {ev.subject}
+                                </span>
+                                {shortTime && (
+                                  <span style={{ color: "#8e8e93", fontSize: 12, fontVariantNumeric: "tabular-nums", flexShrink: 0 }}>
+                                    {shortTime}
+                                  </span>
+                                )}
                               </button>
-                            ))}
-                          </div>
-                        </ChatMessage>
+                            );
+                          })}
+                        </div>
                       );
                     }
 
                     if (turn.role === "user") {
-                      const hasAttachments = Boolean(turn.attachments && turn.attachments.length > 0);
                       return (
                         <ChatMessage
                           key={turn.id}
                           role={messageLayout(turn).role}
-                          attachments={hasAttachments && (
-                            <div
-                              style={{
-                                display: "flex",
-                                flexWrap: "wrap",
-                                justifyContent: "flex-end",
-                                gap: 8,
-                                maxWidth: "min(100%, 42rem)",
-                              }}
-                            >
-                              {turn.attachments!.map((att, idx) =>
-                                att.kind === "image" && att.previewUrl ? (
-                                  <img
-                                    key={`${att.name}-${idx}`}
-                                    src={att.previewUrl}
-                                    alt={att.name}
-                                    title={att.name}
-                                    style={{
-                                      maxWidth: 210,
-                                      maxHeight: 150,
-                                      borderRadius: 14,
-                                      objectFit: "cover",
-                                      border: "1px solid rgba(15, 23, 42, 0.08)",
-                                      boxShadow: "0 4px 14px rgba(15, 23, 42, 0.08)",
-                                      display: "block",
-                                    }}
-                                  />
-                                ) : (
-                                  <span
-                                    key={`${att.name}-${idx}`}
-                                    style={{
-                                      display: "inline-flex",
-                                      alignItems: "center",
-                                      gap: 6,
-                                      padding: "5px 10px",
-                                      borderRadius: 10,
-                                      background: "rgba(255, 255, 255, 0.92)",
-                                      border: "1px solid rgba(228, 228, 231, 0.9)",
-                                      fontSize: 12,
-                                      fontWeight: 550,
-                                      color: "#18181b",
-                                    }}
-                                  >
-                                    <span>{att.name}</span>
-                                    <span style={{ fontSize: 11, color: "#71717a" }}>· {att.summary}</span>
-                                  </span>
-                                ),
-                              )}
-                            </div>
-                          )}
+                          footer={feedTurns[index + 1]?.role === "assistant" && !feedTurns[index + 1]?.emailEvent
+                            ? <AssistantReaction message={turn.content} recent={index === feedTurns.length - 2} />
+                            : undefined}
+                          attachments={<AttachmentStrip attachments={turn.attachments} />}
                         >
                           {turn.content}
                         </ChatMessage>
@@ -3466,20 +3539,16 @@ function OpenUIWorkspace({
                     if (!isLiveTurn && savedReply.announcement && !savedReply.content && feedTurns[index + 1]?.role === "assistant") {
                       return null;
                     }
-                    const bodyContent = isLiveTurn ? liveResponse : savedReply.content || turn.content;
+                    const bodyContent = isLiveTurn
+                      ? structured && !hasComposer(liveResponse) ? splitLeadingProse(liveResponse).prose.split(/^\s*\|/m)[0] : liveResponse
+                      : savedReply.content || turn.content;
                     const leadInNarrative = isLiveTurn
                       ? streamingLeadIn
                       : turn.leadIn ?? deriveLeadInNarrative(bodyContent);
-                    const statusLine = isLiveTurn
-                      ? lookupMessage
-                        ? <LookupStatus message={lookupMessage} pending={lookupPending} live onDismiss={dismissLiveLookup} />
-                        : null
-                      : lookupExitTurnId === turn.id
-                        ? <LookupStatus message={lookupCompleteMessage} onDismiss={() => setLookupExitTurnId(null)} />
-                        : null;
-                    const hostHidden = isLiveTurn && (!streamingCardReady || Boolean(lookupMessage && lookupPending));
-                    const showTyping = isLiveTurn && !lookupMessage && (!streamingAssistantText || !streamingCardReady);
-                    const layout = messageLayout({ role: "assistant", streaming: isLiveTurn }, assistantName);
+                    const hostHidden = isLiveTurn && !streamingCardReady;
+                    const stocks=isLiveTurn?results.stocks:turn.stocks;
+                    const places=isLiveTurn?results.places:turn.places;
+                    const layout = messageLayout({ role: "assistant", streaming: isLiveTurn }, activeItem.id === GUITAR_ITEM_ID ? activeItem.sender : assistantName);
                     const hasGmailSources = Boolean(turn.gmailSources && turn.gmailSources.length > 0);
                     const hasFooter = !isLiveTurn && (reactions.length > 0 || Boolean(turn.gmailDraft?.sent) || hasGmailSources);
 
@@ -3488,6 +3557,9 @@ function OpenUIWorkspace({
                         key={turn.id}
                         role={layout.role}
                         author={layout.author}
+                        avatar={activeItem.id === GUITAR_ITEM_ID ? (
+                          <OpenUISantaLogo variant="guitar" size={48} />
+                        ) : undefined}
                         timestamp={isLiveTurn ? undefined : turn.timestamp}
                         streaming={isLiveTurn}
                         toolbarOpen={isPickerOpen}
@@ -3549,29 +3621,26 @@ function OpenUIWorkspace({
                           </>
                         ) : undefined}
                       >
-                        {/* One group: acknowledgement / status line, then the result (Requirement 18.3). */}
-                        {statusLine ?? (leadInNarrative ? <FormattedProseMarkdown text={leadInNarrative} /> : null)}
-
-                        {showTyping ? (
-                          <TypingIndicator label={executingToolCallIds.size > 0 ? "Searching..." : "Working"} />
-                        ) : null}
+                        {isLiveTurn ? <AgentActivity start={run.start} steps={results.steps} thinking={isRunning} answering={!!liveResponse}/>
+                          : turn.activity ? <AgentActivity {...turn.activity}/> : null}
+                        {leadInNarrative && !stocks && !places ? <FormattedProseMarkdown text={leadInNarrative} /> : null}
 
                         <div
-                          className="oui-renderer-host"
-                          data-email-result-turn={!isLiveTurn ? turn.id : undefined}
+                          className="oui-renderer-host" data-email-turn={turn.id}
                           aria-hidden={hostHidden || undefined}
                           style={hostHidden ? HIDDEN_HOST_STYLE : undefined}
                         >
                           <DraftTurnContext.Provider
-                            value={isLiveTurn ? { chatId: activeItem.id, turnId: turn.id } : {
+                            value={{
                               chatId: activeItem.id,
                               turnId: turn.id,
-                              emailItems: draftItemsByTurn.get(turn.id),
                               ...(turn.gmailDraft ? { hostDraftId: turn.gmailDraft.draftId } : {}),
+                              ...(isLiveTurn ? liveDraftContext : draftContextByTurn.get(turn.id)),
                             }}
                           >
+                            <ScoreMailContext.Provider value={previewScore}>
                             <DocTurnScope chatId={activeItem.id}>
-                              {bodyContent ? (
+                              {bodyContent && (!(stocks || places) || hasComposer(bodyContent) || (!isOpenUILangProgram(bodyContent) && !/^\s*\|/m.test(bodyContent))) ? (
                                 <OpenUIResponseBody
                                   response={bodyContent}
                                   isStreaming={isLiveTurn ? isRunning : false}
@@ -3583,10 +3652,20 @@ function OpenUIWorkspace({
                                 />
                               ) : null}
                             </DocTurnScope>
+                            </ScoreMailContext.Provider>
                           </DraftTurnContext.Provider>
                         </div>
 
-                        {/* Floating message actions */}
+                        <div style={{display:"contents"}} data-email-turn={turn.id}>
+                        {stocks?.map(batch=><RendererErrorBoundary key={batch.range+batch.items.map(i=>i.symbol).join(",")}
+                          fallback={batch.items.map(i=>i.symbol+" "+(i.ok?i.currentPrice+" "+i.currency:i.error)).join(" · ")}>
+                          <StockMarket saved={batch} range={batch.range} symbols={batch.items.map(i=>i.symbol)}/>
+                        </RendererErrorBoundary>)}
+                        {places?.length ? <RendererErrorBoundary fallback={places.map(p=>p.name+" "+p.address).join(" · ")}>
+                          <PlaceCards places={places}/>
+                        </RendererErrorBoundary>:null}
+                        </div>
+                        {/* Floating 3-Action Hover Pill: React, Copy, Star */}
                         {!isLiveTurn && (
                           <div
                             className="oui-hover-pill"
@@ -3606,20 +3685,6 @@ function OpenUIWorkspace({
                               boxShadow: "0 6px 20px rgba(0, 0, 0, 0.09)",
                             }}
                           >
-                            {EMAIL_RESULTS_RE.test(bodyContent) && (
-                              <button
-                                type="button"
-                                title="Draft an email with this result"
-                                aria-label="Draft an email with this result"
-                                onClick={() => void startExport("Draft an email with this result", turn.id)}
-                                style={{ width: 26, height: 24, borderRadius: 8, border: "none", background: "transparent", color: "#52525b", cursor: "pointer", display: "inline-grid", placeItems: "center" }}
-                              >
-                                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                                  <rect x="3" y="5" width="18" height="14" rx="2" />
-                                  <path d="m3 7 9 6 9-6" />
-                                </svg>
-                              </button>
-                            )}
                             <button
                               type="button"
                               title="Add reaction"
@@ -3900,7 +3965,7 @@ function OpenUIWorkspace({
                   onModelChange={onModelChange}
                   onCancel={cancelMessage}
                   onNotify={showToast}
-                  placeholder="Ask a follow-up or type @ for connectors..."
+                  placeholder="Ask Anything"
                   onSubmit={({
                     searchMode,
                     canvasMode,
@@ -3997,14 +4062,13 @@ function OpenUIWorkspace({
       />
 
       <GmailSendModal
-        preview={pendingSend?.richDraft
-          ? richDraftInScope(pendingSend.richDraft, activeChatId, gmailAccountEmail) ? richDraftPreview(pendingSend.richDraft) : null
-          : pendingSend?.preview ?? null}
+        preview={pendingSend?.preview ?? null}
         richDraft={pendingSend?.richDraft}
-        onEditRichDraft={(edit) => {
-          const current = savedRichDraft.current;
-          if (!richDraftInScope(current, activeChatId, gmailAccountEmail) || sendBusyRef.current) return;
-          openRichDraft(editRichDraft(current, edit));
+        onEditRichDraft={edit => {
+          if (!pendingSend?.richDraft || sendBusyRef.current) return;
+          const richDraft = editRichDraft(pendingSend.richDraft,edit);
+          setPendingSend({...pendingSend, richDraft, idempotencyKey:newUuid(),
+            preview:{...richDraftPreview(richDraft),scorePdf:pendingSend.preview.scorePdf,reportCsv:pendingSend.preview.reportCsv}});
         }}
         canSend={gmailCanSend}
         busy={sendBusy}

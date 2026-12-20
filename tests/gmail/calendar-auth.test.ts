@@ -190,7 +190,7 @@ test("calendar auth URL requests exactly openid, email, calendar.events with log
 
 test("read-mode auth URL is unchanged and has no login_hint", () => {
   const p = new URL(start(START).headers.get("location")!).searchParams;
-  assert.deepEqual(p.get("scope")!.split(" ").sort(), [OPENID, GMAIL, EMAIL].sort());
+  assert.deepEqual(p.get("scope")!.split(" ").sort(), [OPENID, GMAIL, EMAIL, "https://www.googleapis.com/auth/userinfo.profile"].sort());
   assert.equal(p.get("login_hint"), null);
 });
 

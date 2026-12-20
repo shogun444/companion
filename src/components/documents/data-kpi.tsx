@@ -4,7 +4,7 @@
 
 import { useMemo } from "react";
 import { MetricRow } from "@/components/kit";
-import { formatNumber } from "@/lib/documents/analysis";
+import { formatNumber, type Filter } from "@/lib/documents/analysis";
 import { computeKpis, type KpiMetricSpec } from "@/lib/documents/chart-spec";
 import type { StoredDoc } from "@/lib/documents/doc-store";
 import { AnalysisFailure, Caption, DocGate, RemoveFileLink, plural, useDoc } from "./shared";
@@ -12,23 +12,25 @@ import { AnalysisFailure, Caption, DocGate, RemoveFileLink, plural, useDoc } fro
 export interface DataKpiProps {
   fileId: string;
   metrics: KpiMetricSpec[];
+  filter?: Filter[];
 }
 
 export function DataKpi(props: DataKpiProps) {
   const state = useDoc(props.fileId);
   return (
     <DocGate fileId={props.fileId} state={state}>
-      {state.doc && <DataKpiView metrics={props.metrics} doc={state.doc} />}
+      {state.doc && <DataKpiView metrics={props.metrics} filter={props.filter} doc={state.doc} />}
     </DocGate>
   );
 }
 
-function DataKpiView({ doc, metrics }: { doc: StoredDoc; metrics: KpiMetricSpec[] }) {
-  const key = JSON.stringify(metrics ?? []);
+function DataKpiView({ doc, metrics, filter }: { doc: StoredDoc; metrics: KpiMetricSpec[]; filter?: Filter[] }) {
+  const key = JSON.stringify({metrics:metrics ?? [], filter});
 
   const result = useMemo(() => {
     try {
-      return { ok: true as const, value: computeKpis(doc, JSON.parse(key) as KpiMetricSpec[]) };
+      const args = JSON.parse(key);
+      return { ok: true as const, value: computeKpis(doc, args.metrics, args.filter) };
     } catch (error) {
       return { ok: false as const, error };
     }
@@ -38,7 +40,7 @@ function DataKpiView({ doc, metrics }: { doc: StoredDoc; metrics: KpiMetricSpec[
   const { values, totalRows } = result.value;
 
   return (
-    <div style={{ display: "grid", gap: 8, minWidth: 0 }}>
+    <div className="oui-analytics-card">
       <MetricRow
         items={values.map((v) => ({
           label: v.label,

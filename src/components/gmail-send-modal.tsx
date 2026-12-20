@@ -6,6 +6,7 @@
 // to the incremental authorization. Nothing is sent until the user confirms.
 
 import { useEffect, useId, useRef, useState, type CSSProperties } from "react";
+import { previewArtwork } from "@/lib/gmail/stationery";
 import { ActionStatus } from "@/components/kit/display";
 import type { SendBlock } from "@/lib/gmail/draft-session";
 import { validRichRecipient, type RichDraft, type RichDraftEdit } from "@/lib/gmail/rich-draft";
@@ -20,6 +21,8 @@ export interface GmailSendPreview {
   body: string;
   /** Export only: our own escaped HTML, previewed in a sandboxed iframe. */
   html?: string;
+  reportCsv?: import("@/lib/documents/report-csv").CsvAttachment;
+  scorePdf?: {filename:string;data:string};
 }
 
 export interface GmailSendModalProps {
@@ -54,7 +57,7 @@ const backdropStyle: CSSProperties = {
 
 const cardStyle: CSSProperties = {
   width: "100%",
-  maxWidth: 560,
+  maxWidth: 680,
   maxHeight: "calc(100vh - 32px)",
   overflowY: "auto",
   background: "var(--oui-card-bg, #ffffff)",
@@ -158,6 +161,8 @@ export function GmailSendModal({ preview, richDraft, onEditRichDraft, canSend, b
   if (!richDraft) rows.push(["To", preview.to.join(", ")]);
   if (preview.cc && preview.cc.length > 0) rows.push(["Cc", preview.cc.join(", ")]);
   if (!richDraft) rows.push(["Subject", preview.subject || "(no subject)"]);
+  if(preview.reportCsv) rows.push(["CSV attachment",preview.reportCsv.filename + " (all columns)"]);
+  if(preview.scorePdf) rows.push(["PDF attachment",preview.scorePdf.filename]);
   const sendDisabled = busy || Boolean(richDraft && (!preview.subject || !validRichRecipient(richDraft.recipient)));
   const inputsDisabled = busy || richDraft?.status === "uncertain";
 
@@ -171,7 +176,7 @@ export function GmailSendModal({ preview, richDraft, onEditRichDraft, canSend, b
     >
       <div ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby={titleId} className="oui-modal-pop" style={cardStyle}>
         <h2 id={titleId} style={{ margin: 0, fontSize: 16, fontWeight: 700, letterSpacing: "-0.01em" }}>
-          {isExport ? "Review your results email" : "Send this email?"}
+          {preview.scorePdf ? "Review your score email" : isExport ? "Review your results email" : "Send this email?"}
         </h2>
 
         <dl
@@ -235,14 +240,14 @@ export function GmailSendModal({ preview, richDraft, onEditRichDraft, canSend, b
           <iframe
             title="Email preview"
             sandbox=""
-            srcDoc={preview.html}
+            srcDoc={previewArtwork(preview.html ?? "")}
             referrerPolicy="no-referrer"
             style={{
               width: "100%",
-              height: 360,
-              border: "1px solid var(--oui-divider, #eaeae7)",
-              borderRadius: 12,
-              background: "#f4f4f5",
+              height: 440,
+              border: "none",
+              borderRadius: 14,
+              background: "white",
             }}
           />
         ) : (

@@ -1,0 +1,145 @@
+import type { ThreadAttachment } from "../inbox-store";
+import type { PendingDoc } from "../documents/chat-context";
+import type { Practice, Score } from "./music";
+export type Session = { score: Score; practice: Practice };
+const sources = new WeakMap<ThreadAttachment, File>();
+export function withSource(attachment: ThreadAttachment, file?: File) {
+  if (file) sources.set(attachment, file);
+  return attachment;
+}
+const pending = new Map<string, { file: File; prompt: string }>();
+export const controllers = new Map<
+  string,
+  (prompt: string) => string | undefined
+>();
+async function looksLikeTab(file: File) {
+  const body = new FormData();
+  body.append("file", file);
+  try {
+    const res = await fetch("/api/guitar?probe", { method: "POST", body });
+    return res.ok && (await res.json()).tab === true;
+  } catch {
+    return false;
+  }
+}
+export async function openScores(
+  prompt: string,
+  attachments: ThreadAttachment[],
+  docs: PendingDoc[],
+  studio = false,
+) {
+  const automatic =
+    /^Scan and (?:summarize|analyze) the attached files \(/.test(prompt);
+  const request =
+    studio ||
+    (!automatic &&
+      /\b(?:guitar|tab(?:lature)?s?|song|music|score|frets?|transcribe|practice|learn this|play this)\b/i.test(
+        prompt,
+      ));
+  const programs: string[] = [];
+  for (const a of attachments) {
+    const file = sources.get(a);
+    if (!file || !["pdf", "image"].includes(a.kind)) continue;
+    const header =
+      docs.find((d) => d.name === a.name)?.pdf?.pages[0]?.text.slice(0, 1200) ??
+      "";
+    if (
+      !request &&
+      !/\b(?:standard tuning|capo\.? fret|steel guitar|tablature)\b/i.test(
+        header,
+      ) &&
+      !(automatic && (await looksLikeTab(file)))
+    )
+      continue;
+    const id = crypto.randomUUID();
+    pending.set(id, { file, prompt: automatic ? "" : prompt });
+    window.setTimeout(() => pending.delete(id), 15 * 60_000);
+    programs.push('root = GuitarStudio("' + id + '")');
+  }
+  return programs;
+}
+export const passages = new Map<string, () => string>();
+export function controlScore(
+  turns: { content: string; localOnly?: boolean }[],
+  prompt: string,
+) {
+  for (const turn of [...turns].reverse()) {
+    const id =
+      turn.localOnly &&
+      /^root = GuitarStudio\("([a-f0-9-]+)"\)/.exec(turn.content)?.[1];
+    if (id) {
+      const reply = controllers.get(id)?.(prompt);
+      const context =
+        !reply &&
+        /\b(?:guitar|practice|fingering|technique|chord|passage|strum|arpeggio|fingerstyle|this song)\b/i.test(
+          prompt,
+        )
+          ? passages.get(id)?.()
+          : undefined;
+      return { reply, context };
+    }
+  }
+}
+function database() {
+  return new Promise<IDBDatabase>((resolve, reject) => {
+    const open = indexedDB.open("companion-guitar", 1);
+    open.onupgradeneeded = () => open.result.createObjectStore("scores");
+    open.onsuccess = () => resolve(open.result);
+    open.onerror = () => reject(open.error);
+  });
+}
+async function storage(key: string, data?: Session) {
+  const db = await database();
+  try {
+    return await new Promise<Session | undefined>((resolve, reject) => {
+      const tx = db.transaction("scores", data ? "readwrite" : "readonly");
+      const store = tx.objectStore("scores");
+      const request = data ? store.put(data, key) : store.get(key);
+      tx.oncomplete = () => resolve(data ?? request.result);
+      tx.onabort = () => reject(tx.error);
+    });
+  } finally {
+    db.close();
+  }
+}
+export const save = (key: string, data: Session) => storage(key, data);
+const jobs = new Map<string, Promise<Session>>();
+export function load(chat: string, id: string) {
+  const key = chat + "/" + id;
+  async function start() {
+    const saved = await storage(key).catch(() => undefined);
+    if (saved) return saved;
+    const source = pending.get(id);
+    if (!source)
+      throw Error(
+        "This session is unavailable on this device. Attach the score again.",
+      );
+    const body = new FormData();
+    body.append("file", source.file);
+    const res = await fetch("/api/guitar", { method: "POST", body });
+    const raw = await res.json();
+    if (!res.ok)
+      throw Error(raw.error?.message || raw.error || "Score import failed.");
+    const { prepare, command, defaults } = await import("./music");
+    const filename = source.file.name
+      .replace(/\.[^.]+$/, "")
+      .replace(/_/g, " ");
+    const title =
+      source.file.type.startsWith("image/") &&
+      /^(?:image|pasted|screenshot|clipboard)\b/i.test(filename)
+        ? "Untitled score"
+        : filename;
+    const score = prepare(raw, title);
+    const options = command(source.prompt, score, defaults);
+    const session = { score, practice: options?.practice ?? defaults };
+    await save(key, session).catch(() => undefined);
+    pending.delete(id);
+    return session;
+  }
+  if (!jobs.has(key))
+    jobs.set(
+      key,
+      start().finally(() => jobs.delete(key)),
+    );
+  return jobs.get(key)!;
+}

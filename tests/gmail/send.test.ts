@@ -2,10 +2,25 @@
 // core, and the incremental "send" authorization mode.
 // Fake config, tokens, and addresses only. Network and ID tokens are stubbed.
 import { test } from "node:test";
+
+test("reviewed report carries the CSV in the Gmail MIME message", async () => {
+  const stub = gmailStub();
+  const { res } = await run(post(send({ html: "<p>Report</p>", reportCsv: { filename: "report.csv", data: "sales\r\n42" } })), stub.fetchImpl);
+  assert.equal(res.status, 200);
+  const mime = Buffer.from(stub.sends()[0].body!.raw, "base64url").toString();
+  assert.match(mime, /text\/csv/);
+  assert.ok(mime.includes(Buffer.from("sales\r\n42").toString("base64")));
+});
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { readInvitation, readRsvpRecord, recordRsvpResponse } from "../../src/lib/gmail/rsvp-store.ts";
+import { verifyRsvpToken } from "../../src/lib/gmail/rsvp-token.ts";
 import { buildDraftEmail, buildResultsEmail, extractEmailItems } from "../../src/lib/gmail/export-email.ts";
-import { earlierDraftResults } from "../../src/lib/gmail/send-flow.ts";
+import { draftContextForTurn, earlierDraftResults } from "../../src/lib/gmail/send-flow.ts";
+import { buildInvitationSeed } from "../../src/lib/gmail/invitation.ts";
 import { deriveKey } from "../../src/lib/gmail/cookie-crypto.ts";
 import { loadGmailConfig, type GmailConfig } from "../../src/lib/gmail/config.ts";
 import { SEND_SCOPE } from "../../src/lib/gmail/oauth-checks.ts";
@@ -292,12 +307,15 @@ test("invalid body, recipient, and ids are rejected before any Gmail call", asyn
 
 test("a restaurant photo, source and title reach the HTML preview and the Gmail MIME", async () => {
   const spec = JSON.parse(readFileSync(new URL("../../src/generated/spec.json", import.meta.url), "utf8"));
-  const previewSource = readFileSync(new URL("../../src/components/gmail-send-modal.tsx", import.meta.url), "utf8");
+  const { previewArtwork } = await import("../../src/lib/gmail/stationery.ts");
   const program = 'root = DecisionCard("Dhupguri", "Dhupguri", "Restaurants", [{rank: 1, name: "Cafe Yugen", overallScore: 4.5, qualityScore: 4, cleanlinessScore: 4, valueScore: 4, verdict: "Cafe fare", imageUrl: "https://images.example.com/yugen.jpg", reviews: [{author: "A", rating: "4.5", snippet: "Good cafe", sourceName: "Menu", sourceUrl: "https://example.com/yugen"}]}], null, "place")';
   const items = extractEmailItems(program, spec.schema);
   assert.equal(items[0]?.imageUrl, "https://images.example.com/yugen.jpg");
   const draft = buildResultsEmail(items, { title: "Dhupguri restaurants" });
-  assert.match(previewSource, /srcDoc=\{preview\.html\}/);
+  const preview = previewArtwork(draft.html);
+  assert.match(preview, /src="\/mail\/mascot.png"/);
+  assert.doesNotMatch(preview, /cid:companion-/);
+  assert.match(preview, /src="https:\/\/images\.example\.com\/yugen.jpg"/);
   assert.match(draft.html, /Cafe Yugen/);
   assert.match(draft.html, /<img src="https:\/\/images\.example\.com\/yugen\.jpg"/);
   assert.match(draft.html, /href="https:\/\/example\.com\/yugen"/);
@@ -337,11 +355,11 @@ const DINING_DRAFT = [
 
 test("inline draft preview shows five rounded photos and sends them in Gmail MIME", async () => {
   const html = buildDraftEmail(DINING_DRAFT).html;
-  assert.equal((html.match(/<img /g) ?? []).length, 5);
+  assert.equal((html.match(/<img src="https:/g) ?? []).length, 5);
   assert.equal((html.match(/<img [^>]+border-radius:14px/g) ?? []).length, 5);
   assert.match(html, /Gupi Gayen Bagha Bayen/);
   assert.match(buildDraftEmail("Plain reply").html, /Plain reply/);
-  assert.doesNotMatch(buildDraftEmail("Photo: https://127.0.0.1/w550/h367/a.jpg").html, /<img /);
+  assert.doesNotMatch(buildDraftEmail("Photo: https://127.0.0.1/w550/h367/a.jpg").html, /<img src="https?:/);
 
   const stub = gmailStub();
   const requested: string[] = [];
@@ -362,6 +380,13 @@ test("inline draft preview shows five rounded photos and sends them in Gmail MIM
   const htmlBase64 = mime.match(/Content-Type: text\/html[^\r]*\r\nContent-Transfer-Encoding: base64\r\n\r\n([\s\S]+?)\r\n--/)?.[1];
   assert.ok(htmlBase64);
   const emailHtml = Buffer.from(htmlBase64, "base64").toString();
+  for (const name of ["holly", "pine", "mascot"]) {
+    const id = `companion-${name}@openui.local`;
+    assert.ok(mime.includes(`Content-ID: <${id}>`));
+    assert.ok(emailHtml.includes(`src="cid:${id}"`));
+  }
+  assert.equal((emailHtml.match(/Sent from OpenUI Companion/g) ?? []).length, 1);
+  assert.equal((mime.match(/Content-Type: image\/png/g) ?? []).length, 3);
   for (const [index, url] of DINING_PHOTOS.entries()) {
     const id = `restaurant-${index + 1}@openui.local`;
     assert.ok(mime.includes(`Content-ID: <${id}>`));
@@ -416,6 +441,100 @@ test("a failed photo download leaves the approved message unsent", async () => {
   assert.equal(res.status, 422);
   assert.equal((body.error as { code: string }).code, "photo_unavailable");
   assert.equal(stub.sends().length, 0);
+});
+
+test("a saved outing draft carries the venue results and calendar into Gmail and the RSVP page", async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), "outing-rsvp-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const store = join(dir, "responses.json");
+  const { schema } = JSON.parse(readFileSync(new URL("../../src/generated/spec.json", import.meta.url), "utf8"));
+  const names = ["Café Yugen", "Tapri", "Smiling Juice", "Golpo"];
+  const rankedItems = names.map((name, index) =>
+    `{rank: ${index + 1}, name: ${JSON.stringify(name)}, overallScore: 4.8, qualityScore: 4.8, cleanlinessScore: 4.8, valueScore: 4.8, verdict: "Great atmosphere", imageUrl: "${DINING_PHOTOS[index]}", reviews: []}`,
+  ).join(", ");
+  const subject = "Dhupguri sibling outing";
+  const body = [
+    "Happy New Year! Here’s our **day out**.",
+    "",
+    "1. **10:00 AM** – Coffee",
+    "",
+    "Warm drinks to start.",
+    "",
+    "",
+    "- 12:30 PM — Lunch",
+    "- 15:00 – Juices",
+    "- 4 PM: Catch up",
+    "",
+    "Travel details. ".repeat(60) + "See you at the station!",
+  ].join("\n");
+  const calendar = 'cal = CalendarPlan([{ title: "Dhupguri sibling outing", date: "2027-01-01", start: "10:00", end: "17:00", recurrence: "once" }], "Asia/Kolkata")';
+  const turns = [
+    { id: "places", role: "assistant", content: `root = ReviewRankCard("Top places", "Dhupguri", "Restaurants", [${rankedItems}])` },
+    { id: "previous-event", role: "assistant", content: 'root = CalendarPlan([{ title: "Old event", date: "2026-12-21" }], "UTC")' },
+    { id: "request", role: "user", content: "Draft an email using those 4 Dhupguri places, and create a CalendarPlan for the outing with RSVP buttons." },
+    { id: "draft", role: "assistant", content: `root = Col([cal, draft])\n${calendar}\ndraft = EmailComposerCard(["ann@example.com"], "${subject}", ${JSON.stringify(body)})` },
+  ];
+  const context = draftContextForTurn(turns, 3, schema, (content) => content);
+  assert.deepEqual(context?.emailItems.map((item) => item.name), names);
+  assert.equal(context?.calendarEvent?.date, "2027-01-01");
+  const invitation = {
+    ...buildInvitationSeed({ subject, body, items: context.emailItems }),
+    ...context.calendarEvent!,
+    highlightItems: context.emailItems,
+  };
+  const preview = buildDraftEmail(body, context.emailItems, { subject, invitation, previewRsvp: true });
+  const stub = gmailStub();
+  const fetchImpl: typeof fetch = async (input, init) => {
+    const url = String(input);
+    if (url === DINING_PHOTOS[1]) return new Response(null, { status: 404 });
+    if (!DINING_PHOTOS.includes(url)) return stub.fetchImpl(input, init);
+    return new Response(Uint8Array.from([255, 216, 255, 224, 255, 217]), { headers: { "content-type": "image/jpeg" } });
+  };
+  const { res } = await run(post(send({ subject, body, html: preview.html, invitation })), fetchImpl, {
+    env: { RSVP_STORE_PATH: store },
+  });
+  assert.equal(res.status, 200);
+  const mime = decodeRaw(stub.sends()[0]);
+  assert.match(mime, /Content-Type: multipart\/mixed/);
+  assert.match(mime, /Content-Type: multipart\/related/);
+  assert.match(mime, /Content-Type: text\/plain/);
+  const imageIds = [...mime.matchAll(/^Content-ID: <([^>]+)>/gm)].map((match) => match[1]);
+  assert.equal(imageIds.filter(id => id.startsWith("restaurant-")).length, 3);
+  assert.equal(imageIds.filter(id => id.startsWith("companion-")).length, 3);
+  const html = decodeB64Lines(mime.match(/Content-Type: text\/html[^\r]*\r\nContent-Transfer-Encoding: base64\r\n\r\n([\s\S]+?)\r\n--/)![1]);
+  assert.equal((html.match(/>Itinerary</g) ?? []).length, 1);
+  assert.match(html, /<strong>day out<\/strong>/);
+  assert.match(html, /Warm drinks to start/);
+  assert.doesNotMatch(html, /text-transform:uppercase|border:1px solid|>Plan</);
+  assert.equal((html.match(/<img src="(?!cid:companion-)/g) ?? []).length, 5);
+  assert.ok(html.includes(DINING_PHOTOS[1]));
+  assert.match(html, /Add to Google Calendar/);
+  assert.match(html, /dates=20270101T100000%2F20270101T170000/);
+  for (const choice of ["yes", "no"]) {
+    assert.match(html, new RegExp(`href="${ORIGIN}/rsvp/[^"?]+\\?choice=${choice}"`));
+  }
+  const token = html.match(/\/rsvp\/([^"?]+)\?choice=yes/)![1];
+  const link = verifyRsvpToken(token, SECRET);
+  assert.ok(link);
+  assert.doesNotMatch(readFileSync(store, "utf8"), /See you at the station|restaurantguru/);
+  const original = readInvitation(await readRsvpRecord(link.rsvpId, store), SECRET);
+  assert.equal(original?.body, body);
+  assert.deepEqual(original.items.map((item) => item.imageUrl), DINING_PHOTOS.slice(0, 4));
+  await recordRsvpResponse({ rsvpId: link.rsvpId, uid: link.uid, response: "yes" }, store);
+  assert.deepEqual(readInvitation(await readRsvpRecord(link.rsvpId, store), SECRET), original);
+  const ics = decodeB64Lines(mime.match(/Content-Type: text\/calendar[^\r]*\r\nContent-Disposition: attachment[^\r]*\r\nContent-Transfer-Encoding: base64\r\n\r\n([\s\S]+?)\r\n--/)![1]);
+  assert.match(ics, /DTSTART;TZID=Asia\/Kolkata:20270101T100000/);
+  assert.match(ics, /DTEND;TZID=Asia\/Kolkata:20270101T170000/);
+});
+
+test("a standalone send wildcard allows any To and Cc but a mixed list stays restrictive", async () => {
+  const stub = gmailStub();
+  const body = { to: ["reader@example.org"], cc: ["copy@example.net"] };
+  const allowed = await run(post(send(body)), stub.fetchImpl, { env: { GMAIL_SEND_ALLOWLIST: " * " } });
+  assert.equal(allowed.res.status, 200);
+  const blocked = await run(post(send(body)), stub.fetchImpl, { env: { GMAIL_SEND_ALLOWLIST: "reader@example.org,*" } });
+  assert.equal(blocked.res.status, 403);
+  assert.deepEqual(blocked.body.recipients, body.cc);
 });
 
 test("GMAIL_SEND_ALLOWLIST is enforced when set", async () => {

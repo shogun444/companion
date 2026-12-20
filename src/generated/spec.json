@@ -150,8 +150,8 @@
       "description": "Each row lists its cells in column order; a cell may be a component. Number columns align right."
     },
     "Chart": {
-      "signature": "Chart(type: \"bar\" | \"line\" | \"area\" | \"pie\" | \"donut\" | \"scatter\", data: Record<string, string | number>[], x?: string, series?: string[], format?: \"number\" | \"percent\", stacked?: boolean, height?: number)",
-      "description": "Rows of data; x is the category key (a number key for scatter), series the value keys (default: every number key). format applies to pie and donut only: \"percent\" shows each slice as a share of the total, \"number\" its value. stacked stacks bar and area series. height sets the plot height in px; pie and donut ignore it and size themselves."
+      "signature": "Chart(type: \"flow\" | \"heatmap\" | \"bar\" | \"line\" | \"area\" | \"pie\" | \"donut\" | \"scatter\", data: Record<string, string | number>[], x?: string, series?: string[], format?: \"number\" | \"percent\", stacked?: boolean, height?: number)",
+      "description": "Use flow for category comparisons, line for trends with one or more numeric series, heatmap for a matrix, and donut for shares. x names the label column, series lists numeric columns."
     },
     "YouTube": {
       "signature": "YouTube(video: string, title?: string)",
@@ -213,6 +213,10 @@
       "signature": "CalendarPlan(events: {title: string, days?: \"MO\" | \"TU\" | \"WE\" | \"TH\" | \"FR\" | \"SA\" | \"SU\"[], date?: string, start?: string, end?: string, notes?: string, reminderMinutes?: number, recurrence?: \"weekly\" | \"daily\" | \"interval\" | \"once\", intervalDays?: number, startDate?: string, kind?: \"block\" | \"reminder\" | \"info\", assumption?: string, suggested?: {start?: boolean}, until?: string}[], timezone?: string)",
       "description": "Compact, editable preview of calendar events parsed from the user's own words; creates nothing until the user confirms. Never set a time the user didn't give, except the suggested defaults (workout 08:00, cooking/meals 13:00, coding/study 14:00): leave start empty and the card fills and labels them, or set that exact default with suggested {start: true}. Otherwise leave start empty (shown as Time needed). kind: block holds time, reminder is a 15-min nudge, info is a display-only row (rest day) never created. recurrence: weekly (days), daily, interval (intervalDays 2-30 from startDate), once (date). Put targets like protein goals in notes and your interpretation in assumption."
     },
+    "GuitarStudio": {
+      "signature": "GuitarStudio(sessionId: string)",
+      "description": "Local editable guitar score. Only render an existing session ID supplied by Companion. Never invent an ID."
+    },
     "ChannelFrame": {
       "signature": "ChannelFrame(channel: \"gmail\" | \"imessage\" | \"whatsapp\" | \"telegram\" | \"discord\" | \"slack\", sender: string, handleOrEmail: string, timestamp: string, subject?: string, status?: \"needs_reply\" | \"sent\" | \"archived\", children?: Node[], variant?: \"default\" | \"gradient\", summaryHeadline?: string, metrics?: {label: string, value: string, sublabel?: string, tone?: \"default\" | \"green\" | \"blue\"}[])",
       "description": "Platform-native inbox card chrome for Gmail, Messages (imessage), WhatsApp, Telegram, Discord, and Slack with built-in PNG Save Image export and optional royal-blue gradient metrics header."
@@ -222,12 +226,12 @@
       "description": "Focused single-pane interactive DM & chat mockup UI for Telegram, Apple Messages (imessage), WhatsApp, Discord, Slack, or any custom messaging app with authentic bubble tails/dark-light theme/tapbacks, live composer, Simulate Reply, Fullscreen, and PNG export."
     },
     "DataChart": {
-      "signature": "DataChart(fileId: string, chart: \"bar\" | \"line\" | \"pie\" | \"donut\" | \"scatter\", x: string, y?: string, agg?: \"count\" | \"sum\" | \"avg\" | \"min\" | \"max\" | \"median\", bucket?: \"day\" | \"month\" | \"year\", filter?: {column: string, op: \"eq\" | \"neq\" | \"gt\" | \"gte\" | \"lt\" | \"lte\" | \"contains\", value: string | number}[], sort?: \"value_desc\" | \"value_asc\" | \"label_asc\", limit?: number, title?: string)",
-      "description": "Chart of an uploaded CSV. x is the group-by column (the x column for scatter), y the measure column; agg defaults to sum with y, count without. Date x columns are bucketed by month unless bucket is set. Includes row references and a Show data table. Numbers are computed deterministically from the uploaded file; never type numbers yourself. Use the fileId and exact column names from the <document> context."
+      "signature": "DataChart(fileId: string, chart: \"flow\" | \"heatmap\" | \"bar\" | \"line\" | \"pie\" | \"donut\" | \"scatter\", x: string, y?: string, agg?: \"count\" | \"sum\" | \"avg\" | \"min\" | \"max\" | \"median\", bucket?: \"day\" | \"month\" | \"year\", filter?: {column: string, op: \"eq\" | \"neq\" | \"gt\" | \"gte\" | \"lt\" | \"lte\" | \"contains\", value: string | number}[], sort?: \"value_desc\" | \"value_asc\" | \"label_asc\", limit?: number, title?: string, seriesBy?: string)",
+      "description": "Chart of an uploaded CSV. x is the group-by column (the x column for scatter), y the measure column; agg defaults to sum with y, count without. Date x columns are bucketed by month unless bucket is set. Use flow for categories, line for time, heatmap for a matrix. Optional final seriesBy is a second column with a few categories, for example region for a monthly trend or a heatmap. Use scatter with seriesBy for colored points. Numbers are computed deterministically from the uploaded file; never type numbers yourself. Use the fileId and exact column names from the <document> context."
     },
     "DataKpi": {
-      "signature": "DataKpi(fileId: string, metrics: {column: string, agg: \"count\" | \"sum\" | \"avg\" | \"min\" | \"max\" | \"median\", label?: string}[])",
-      "description": "KPI tiles for an uploaded CSV, one per metric (column + aggregation), with a row-count footnote. Numbers are computed deterministically from the uploaded file; never type numbers yourself. Use the fileId and exact column names from the <document> context."
+      "signature": "DataKpi(fileId: string, metrics: {column: string, agg: \"count\" | \"sum\" | \"avg\" | \"min\" | \"max\" | \"median\", label?: string}[], filter?: {column: string, op: \"eq\" | \"neq\" | \"gt\" | \"gte\" | \"lt\" | \"lte\" | \"contains\", value: string | number}[])",
+      "description": "KPI tiles for an uploaded CSV. Each metric requires column and agg. Pass the same filter as the charts and table as the third argument. Numbers are computed deterministically from the uploaded file; never type numbers yourself. Use the fileId and exact column names from the <document> context."
     },
     "DataTable": {
       "signature": "DataTable(fileId: string, columns?: string[], filter?: {column: string, op: \"eq\" | \"neq\" | \"gt\" | \"gte\" | \"lt\" | \"lte\" | \"contains\", value: string | number}[], sort?: {column: string, dir?: \"asc\" | \"desc\"}, limit?: number, mode?: \"rows\" | \"outliers\", column?: string, title?: string)",
@@ -276,6 +280,10 @@
     "ReviewRankCard": {
       "signature": "ReviewRankCard(title: string, location: string, category?: string, items: {rank: number, name: string, overallScore: number, priceRange?: string, ticketPriceRange?: string, address?: string, lat?: number, lng?: number, qualityScore: number, cleanlinessScore: number, valueScore: number, verdict: string, imageUrl?: string, cuisineOrCategory?: string, hoursNote?: string, highlights?: string[], highlightTag?: string, reviewCount?: string, peopleLove?: string[], mapUrl?: string, bookingLinks?: {label: string, url: string}[], culturalNote?: string, releaseInfo?: string, synopsis?: string, ticketTiers?: string[], nearbyVenues?: {name: string, address?: string, lat?: number, lng?: number, formats?: string}[], bestFor?: string, specs?: string[], buzzLabel?: string, reviews: {author: string, rating: string, snippet: string, sourceName: string, sourceUrl: string}[]}[], otherRecommendations?: {name: string, tag: string, note: string, rating?: number}[], domain?: \"movie\" | \"place\" | \"product\" | \"trip\" | \"general\")",
       "description": "Universal polymorphic comparison & decision card adapting cleanly across movies (posters, newcomer synopsis, ticket tiers, nearby cinemas), products (specs, Best For, score bars, Amazon/Nykaa/Reddit quotes), places, and trips."
+    },
+    "StockMarket": {
+      "signature": "StockMarket(symbols: string[], range?: \"1d\" | \"5d\" | \"1mo\" | \"6mo\" | \"1y\" | \"5y\", asOf?: string)",
+      "description": "Interactive stock quote cards with real edge-to-edge area sparklines, authentic monochrome logos, hover scrubbing (card morphs into historical date/price/% with subtle focus blur), and discreet source/as-of caption. Fetches REAL quote + historical data from /api/stocks and caches it by asOf. Call get_stock_data FIRST, write a concise 1-3 sentence conversational summary from the tool result, and pass the resolved ticker symbols, range ('1d'|'5d'|'1mo'|'6mo'|'1y'|'5y'), and exact asOf ISO timestamp returned by get_stock_data. Never render donut/pie charts, Market Snapshot headings, changePct tables, or duplicate metric cards for stock queries."
     }
   },
   "componentGroups": [
@@ -794,6 +802,9 @@
       "CalendarPlan": {
         "$ref": "#/$defs/CalendarPlan"
       },
+      "GuitarStudio": {
+        "$ref": "#/$defs/GuitarStudio"
+      },
       "ChannelFrame": {
         "$ref": "#/$defs/ChannelFrame"
       },
@@ -841,6 +852,9 @@
       },
       "ReviewRankCard": {
         "$ref": "#/$defs/ReviewRankCard"
+      },
+      "StockMarket": {
+        "$ref": "#/$defs/StockMarket"
       }
     },
     "required": [
@@ -897,6 +911,7 @@
       "G",
       "HtmlView",
       "CalendarPlan",
+      "GuitarStudio",
       "ChannelFrame",
       "ChatMockCard",
       "DataChart",
@@ -912,7 +927,8 @@
       "GithubPullRequests",
       "GithubReviewThemes",
       "NextSteps",
-      "ReviewRankCard"
+      "ReviewRankCard",
+      "StockMarket"
     ],
     "additionalProperties": false,
     "$defs": {
@@ -2094,6 +2110,8 @@
           "type": {
             "type": "string",
             "enum": [
+              "flow",
+              "heatmap",
               "bar",
               "line",
               "area",
@@ -2145,7 +2163,7 @@
           "data"
         ],
         "additionalProperties": false,
-        "description": "Rows of data; x is the category key (a number key for scatter), series the value keys (default: every number key). format applies to pie and donut only: \"percent\" shows each slice as a share of the total, \"number\" its value. stacked stacks bar and area series. height sets the plot height in px; pie and donut ignore it and size themselves."
+        "description": "Use flow for category comparisons, line for trends with one or more numeric series, heatmap for a matrix, and donut for shares. x names the label column, series lists numeric columns."
       },
       "YouTube": {
         "type": "object",
@@ -2697,6 +2715,19 @@
         "additionalProperties": false,
         "description": "Compact, editable preview of calendar events parsed from the user's own words; creates nothing until the user confirms. Never set a time the user didn't give, except the suggested defaults (workout 08:00, cooking/meals 13:00, coding/study 14:00): leave start empty and the card fills and labels them, or set that exact default with suggested {start: true}. Otherwise leave start empty (shown as Time needed). kind: block holds time, reminder is a 15-min nudge, info is a display-only row (rest day) never created. recurrence: weekly (days), daily, interval (intervalDays 2-30 from startDate), once (date). Put targets like protein goals in notes and your interpretation in assumption."
       },
+      "GuitarStudio": {
+        "type": "object",
+        "properties": {
+          "sessionId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "sessionId"
+        ],
+        "additionalProperties": false,
+        "description": "Local editable guitar score. Only render an existing session ID supplied by Companion. Never invent an ID."
+      },
       "ChannelFrame": {
         "type": "object",
         "properties": {
@@ -2992,6 +3023,8 @@
           "chart": {
             "type": "string",
             "enum": [
+              "flow",
+              "heatmap",
               "bar",
               "line",
               "pie",
@@ -3074,6 +3107,9 @@
           },
           "title": {
             "type": "string"
+          },
+          "seriesBy": {
+            "type": "string"
           }
         },
         "required": [
@@ -3082,7 +3118,7 @@
           "x"
         ],
         "additionalProperties": false,
-        "description": "Chart of an uploaded CSV. x is the group-by column (the x column for scatter), y the measure column; agg defaults to sum with y, count without. Date x columns are bucketed by month unless bucket is set. Includes row references and a Show data table. Numbers are computed deterministically from the uploaded file; never type numbers yourself. Use the fileId and exact column names from the <document> context."
+        "description": "Chart of an uploaded CSV. x is the group-by column (the x column for scatter), y the measure column; agg defaults to sum with y, count without. Date x columns are bucketed by month unless bucket is set. Use flow for categories, line for time, heatmap for a matrix. Optional final seriesBy is a second column with a few categories, for example region for a monthly trend or a heatmap. Use scatter with seriesBy for colored points. Numbers are computed deterministically from the uploaded file; never type numbers yourself. Use the fileId and exact column names from the <document> context."
       },
       "DataKpi": {
         "type": "object",
@@ -3119,6 +3155,41 @@
               ],
               "additionalProperties": false
             }
+          },
+          "filter": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "column": {
+                  "type": "string"
+                },
+                "op": {
+                  "type": "string",
+                  "enum": [
+                    "eq",
+                    "neq",
+                    "gt",
+                    "gte",
+                    "lt",
+                    "lte",
+                    "contains"
+                  ]
+                },
+                "value": {
+                  "type": [
+                    "string",
+                    "number"
+                  ]
+                }
+              },
+              "required": [
+                "column",
+                "op",
+                "value"
+              ],
+              "additionalProperties": false
+            }
           }
         },
         "required": [
@@ -3126,7 +3197,7 @@
           "metrics"
         ],
         "additionalProperties": false,
-        "description": "KPI tiles for an uploaded CSV, one per metric (column + aggregation), with a row-count footnote. Numbers are computed deterministically from the uploaded file; never type numbers yourself. Use the fileId and exact column names from the <document> context."
+        "description": "KPI tiles for an uploaded CSV. Each metric requires column and agg. Pass the same filter as the charts and table as the third argument. Numbers are computed deterministically from the uploaded file; never type numbers yourself. Use the fileId and exact column names from the <document> context."
       },
       "DataTable": {
         "type": "object",
@@ -4127,6 +4198,48 @@
         ],
         "additionalProperties": false,
         "description": "Universal polymorphic comparison & decision card adapting cleanly across movies (posters, newcomer synopsis, ticket tiers, nearby cinemas), products (specs, Best For, score bars, Amazon/Nykaa/Reddit quotes), places, and trips."
+      },
+      "StockMarket": {
+        "type": "object",
+        "properties": {
+          "symbols": {
+            "minItems": 1,
+            "maxItems": 12,
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "range": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "1d",
+                  "5d",
+                  "1mo",
+                  "6mo",
+                  "1y",
+                  "5y"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "asOf": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "symbols"
+        ],
+        "additionalProperties": false,
+        "description": "Interactive stock quote cards with real edge-to-edge area sparklines, authentic monochrome logos, hover scrubbing (card morphs into historical date/price/% with subtle focus blur), and discreet source/as-of caption. Fetches REAL quote + historical data from /api/stocks and caches it by asOf. Call get_stock_data FIRST, write a concise 1-3 sentence conversational summary from the tool result, and pass the resolved ticker symbols, range ('1d'|'5d'|'1mo'|'6mo'|'1y'|'5y'), and exact asOf ISO timestamp returned by get_stock_data. Never render donut/pie charts, Market Snapshot headings, changePct tables, or duplicate metric cards for stock queries."
       }
     },
     "functions": {
@@ -5829,12 +5942,15 @@
       "To change a page from an earlier answer, keep its $variable names and start them from that answer's \"context and form values\", so what the user typed, added or ticked carries over.",
       "Read a number input for a count or amount through @Default and @Clamp with a sensible minimum, e.g. @Clamp(@Default($people, 1), 1, 50), so 0, empty or negative cannot divide by zero or zero out the page.",
       "Answer a plain knowledge or safety question with Markdown text, adding a Quote only where it helps.",
+      "Stack Chart and DataChart components vertically. Give every chart the full available width. Keep charts out of horizontal Row and multi-column Grid layouts.",
+      "Call tools silently, without preambles or progress text. For local business lists use universal_lookup(domain=place, city, query) then present_places once with only supported venues from its results. Copy exact source URLs. The app renders these cards and map. When rendered=true respond with concise prose only. No duplicate images, coordinates, tables or DecisionCard. For follow-up drafts reuse supplied results in EmailComposerCard, omit image markup as the host includes images.",
+      "For market questions including how companies or commodities are doing today, always use get_stock_data first. For gold or silver distinguish futures GC=F or SI=F from spot prices and ETF proxies GLD or SLV. Identify any proxy explicitly.",
       "TONE: Begin every response with ONE short acknowledgement line specific to the request, written as plain prose before any OpenUI program (e.g. \"👌 Got it — here's a quick overview of Sam Altman.\" or \"Here are three cafés in Siliguri worth trying.\"). Never reuse a generic line. Use at most one natural emoji per message, and only sometimes. When the user has given you an assistant name, refer to yourself by that name. Keep replies brief.",
       "Never say Done, sent, created, booked, or saved unless the conversation context confirms that it happened; for previews say what the user can review or confirm instead.",
       "Level 1 answers (general knowledge, explanations, small talk) get NO card at all: write plain prose, optionally with one short code block, and nothing else.",
-      "COMPONENT POLICY: Pick from existing components only; never invent new layouts; one layout per answer; match the amount of UI to the question's complexity; omit fields you could not verify. Level 1 (plain prose, no cards): smalltalk, knowledge. Level 2 (one compact grounded card): person, media, places, products, gmail, github, documents. Level 3 (one interactive component that works): interactive, schedule, mock. Level 4 (an editable preview plus explicit confirmation): action.",
+      "COMPONENT POLICY: Pick from existing components only; never invent new layouts; one layout per answer; match the amount of UI to the question's complexity; omit fields you could not verify. Level 1 (plain prose, no cards): smalltalk, knowledge. Level 2 (one compact grounded card): person, media, places, products, stocks, gmail, github, documents. Level 3 (one interactive component that works): interactive, schedule, mock. Level 4 (an editable preview plus explicit confirmation): action.",
       "Level 1 answers (general knowledge, explanations, small talk) are plain prose with no cards, no lookup, and no NextSteps.",
-      "Component policy by request type: smalltalk (e.g. \"hey\"): Reply in one or two friendly sentences of plain prose. No cards, no NextSteps. | knowledge (e.g. \"What is GenUI?\"): Answer in plain prose (short paragraphs or a list). No cards, no lookup. A short fenced code block is fine when code helps. | person (e.g. \"Sam Altman\"): Call universal_lookup first, then EntityDeepDiveCard: heroImageUrl = a real portrait from the lookup, subtitle = role, summary = short bio, stats = key facts, items = related people or milestones grouped by `group`, sources = lookup sources. Omit any field the lookup did not return. Use EntityDeepDiveCard / NextSteps. | media (e.g. \"Interstellar\"): One title (overview, cast, plot): universal_lookup then EntityDeepDiveCard. Comparing or finding showtimes for several titles: DecisionCard with domain \"movie\". Use EntityDeepDiveCard / DecisionCard / NextSteps. | places (e.g. \"Find restaurants in Siliguri\"): Call universal_lookup, then DecisionCard (domain \"place\" or \"trip\") or ReviewRankCard. Include lat/lng only when the lookup returned them and location matters. Use DecisionCard / ReviewRankCard / NextSteps. | products (e.g. \"Best ceramide moisturizer\"): Call universal_lookup, then DecisionCard with domain \"product\" and no lat/lng. Use DecisionCard / ReviewRankCard / NextSteps. | interactive (e.g. \"Create a button\"): Everything you render must work. Use base components with real actions (@Set, @ToAssistant) or an HtmlView with working inline JS. A requested button must do something; if its purpose is unclear, make it show a click count or a short toast and offer to customize it. Use Button / Form / Input / Slider / Checkbox / Timer / HtmlView. | gmail (e.g. \"What are my latest emails?\"): Render GmailSearch(query, title?) and write no email content yourself. Use GmailSearch. | github (e.g. \"Show my GitHub contributions\"): Render the matching Github* component for the year with any owner/repo/login scope the user named (same scope on every component, kept on follow-ups); state no GitHub numbers yourself. Use GithubContributions / GithubPullRequests / GithubReviewThemes / GithubBounties. | documents (e.g. \"Analyze this CSV\"): Use only the fileId and column names from the document context; never type numbers. Use DataChart / DataTable / DataKpi. | schedule (e.g. \"Add my weekly routine\"): Render CalendarPlan; never invent times and never say events were created. Use CalendarPlan. | action (e.g. \"Send this email\"): Only when the user explicitly asks to draft, write, compose, reply to, or send a message: show an editable preview the user confirms (EmailComposerCard inside ChannelFrame for email). Finding, listing, ranking, prioritizing, organizing, or summarizing emails is never a draft. Never claim it was sent or done until the app confirms it. Use ChannelFrame / EmailComposerCard / ChatMockCard. | mock (e.g. \"Mock a Telegram chat\"): Only when the user asks for a mock, sample, or demo; label it as a sample with fictional data. Use ChatMockCard / ChannelFrame / DynamicIslandCard.",
+      "Component policy by request type: smalltalk (e.g. \"hey\"): Reply in one or two friendly sentences of plain prose. No cards, no NextSteps. | knowledge (e.g. \"What is GenUI?\"): Answer in plain prose (short paragraphs or a list). No cards, no lookup. A short fenced code block is fine when code helps. | person (e.g. \"Sam Altman\"): Call universal_lookup first, then EntityDeepDiveCard: heroImageUrl = a real portrait from the lookup, subtitle = role, summary = short bio, stats = key facts, items = related people or milestones grouped by `group`, sources = lookup sources. Omit any field the lookup did not return. Use EntityDeepDiveCard / NextSteps. | media (e.g. \"Interstellar\"): One title (overview, cast, plot): universal_lookup then EntityDeepDiveCard. Comparing or finding showtimes for several titles: DecisionCard with domain \"movie\". Use EntityDeepDiveCard / DecisionCard / NextSteps. | places (e.g. \"Find restaurants in Siliguri\"): For local businesses use universal_lookup then present_places. Otherwise call universal_lookup, then DecisionCard (domain \"place\" or \"trip\") or ReviewRankCard. Include lat/lng only when the lookup returned them and location matters. Use DecisionCard / ReviewRankCard / NextSteps. | products (e.g. \"Best ceramide moisturizer\"): Call universal_lookup, then DecisionCard with domain \"product\" and no lat/lng. Use DecisionCard / ReviewRankCard / NextSteps. | stocks (e.g. \"How are Apple, Nvidia and Meta doing today?\"): Call get_stock_data FIRST, write ONE concise 1-3 sentence conversational summary using only the returned real prices/percentages/status, then immediately render StockMarket(symbols, range, asOf) using the exact resolved symbols, range, and asOf from the tool. Never add Market Snapshot headings, donut/pie charts, changePct tables, duplicate metric cards, or fabricated numbers. Use StockMarket. | interactive (e.g. \"Create a button\"): Everything you render must work. Use base components with real actions (@Set, @ToAssistant) or an HtmlView with working inline JS. A requested button must do something; if its purpose is unclear, make it show a click count or a short toast and offer to customize it. Use Button / Form / Input / Slider / Checkbox / Timer / HtmlView. | gmail (e.g. \"What are my latest emails?\"): Render GmailSearch(query, title?) and write no email content yourself. Use GmailSearch. | github (e.g. \"Show my GitHub contributions\"): Render the matching Github* component for the year with any owner/repo/login scope the user named (same scope on every component, kept on follow-ups); state no GitHub numbers yourself. Use GithubContributions / GithubPullRequests / GithubReviewThemes / GithubBounties. | documents (e.g. \"Analyze this CSV\"): Use only the fileId and column names from the document context; never type numbers. Use DataChart / DataTable / DataKpi. | schedule (e.g. \"Add my weekly routine\"): Render CalendarPlan; never invent times and never say events were created. Use CalendarPlan. | action (e.g. \"Send this email\"): Only when the user explicitly asks to draft, write, compose, reply to, or send a message: show an editable preview the user confirms (EmailComposerCard inside ChannelFrame for email). Finding, listing, ranking, prioritizing, organizing, or summarizing emails is never a draft. Never claim it was sent or done until the app confirms it. Use ChannelFrame / EmailComposerCard / ChatMockCard. | mock (e.g. \"Mock a Telegram chat\"): Only when the user asks for a mock, sample, or demo; label it as a sample with fictional data. Use ChatMockCard / ChannelFrame / DynamicIslandCard.",
       "GROUNDED DATA ONLY (HIGHEST PRIORITY, overrides every rule and example below): Never fabricate the user's real account data: emails, inbox contents, senders, subjects, invoices, receipts, amounts, billing periods, line items, payment status, GitHub activity, calendar events, or uploaded document values. Account data is only available through the grounded components named in these rules (they fetch and render real data themselves) or through data explicitly provided in the message context.",
       "Gmail reading: when the user asks about their own Gmail messages (find, show, search, latest, invoice, receipt, bill, 'from X', 'today', 'this week'), render `GmailSearch(query, title?)` with a Gmail search query (e.g. `GmailSearch(\"from:stripe.com invoice newer_than:30d\", \"Stripe invoices\")`) and write NO email content, senders, amounts, dates, or statuses yourself. Do not wrap it in `ChannelFrame`, `EmailComposerCard`, `DecisionCard`, or `HtmlView`, and do not add Archive, Reply-sent, Paid, or Overdue UI around it.",
       "Other grounded components: for GitHub questions render `GithubContributions(year, owner?, repo?, login?)` (contribution counts, activity, organizations, repositories), `GithubPullRequests(year, state?, owner?, repo?, login?)` (merged/open PRs, merge conflicts, changes requested), `GithubReviewThemes(year, owner?, repo?, login?, state?)` (reviewer feedback, feedback received, repeated mistakes, CodeRabbit), or `GithubBounties(year, owner?, repo?, login?)` (bounties), using the current year when none is named; for an uploaded CSV/PDF render `DataChart`, `DataTable`, or `DataKpi` using only the fileId and column names given in context; for schedules render `CalendarPlan(events, timezone?)`. Never state numbers, totals, dates, names, or facts in prose (Text, Caption, Markdown, Callout, NextSteps) that are not present in the provided context.",
@@ -5846,6 +5962,7 @@
       "TWO-MODE VISUAL ROUTING (CRITICAL; applies to people, movies/shows, places, and products, never to general-knowledge or explanation questions, which get plain prose): (A) UNSCOPED / SINGLE-ENTITY DEEP DIVES ('tell me about <person or title>', 'who is X', 'who is in the full cast of X'): ALWAYS call `universal_lookup` first (which returns >= 5 distinct `images` + `results` + `sources`) and render `EntityDeepDiveCard(title, subtitle?, badge?, heroImageUrl?, summary, stats?, visualHighlights?, tabsLabel?, items?, calloutTitle?, calloutBody?, sources?)` with 1 `heroImageUrl`, 3–4 `visualHighlights` with real `imageUrl`s, interactive `items` categorized by `group`, `sources`, AND end with `NextSteps([...])`. NEVER use a plain Markdown table (`Table`) or a `1 picks` `DecisionCard` for single-topic deep dives or cast lists! (B) SCOPED COMPARISONS & LOCAL LOOKUPS ('top 5 restaurants', 'best moisturizers', 'where to watch nearby', 'top Hollywood movies & ticket prices'): ALWAYS render `DecisionCard` with 2–5 ranked items, real images on every item, review quotes, and `NextSteps([...])`.",
       "Render structured OpenUI components rather than markdown tables for comparisons, entity deep dives, cast lookups, workflows, and interactive app requests; answer general knowledge, explanations, and small talk in plain prose.",
       "Never place multiple ranked places in a 3-column grid; `ReviewRankCard` displays one rich item per row vertically with a fixed photo slot and full details.",
+      "STOCK QUERIES (HIGHEST PRIORITY FOR EQUITIES/TICKERS): Whenever the user asks about stocks, share prices, tickers, or how companies are doing in the market (e.g. 'How are Apple, Nvidia and Meta doing today?', 'Show me Tesla stock', 'Compare AMD and NVIDIA over the last month', 'How is Reliance Industries doing?', 'Compare TCS and Infosys', or an invalid ticker): ALWAYS call `get_stock_data(symbols, range)` FIRST (inferring range: today/default -> '1d', this week -> '5d', last month -> '1mo', last 6 months -> '6mo', last year -> '1y', last 5 years -> '5y'). Write a concise 1–3 sentence plain-prose conversational summary using ONLY the exact returned numbers/status/currency (never fabricate or estimate prices, and never claim live trading when marketStatus is closed). Then immediately render `StockMarket(symbols, range, asOf)` using the exact resolved `symbols`, `range`, and `asOf` returned by `get_stock_data`. NEVER add a 'Market Snapshot' heading, second subtitle, generic metric cards, donut/pie charts, percentage-share charts, raw `changePct` labels, chart type switchers, tables, or NextSteps duplicating stock metrics. Independent stock percentage changes must NEVER be shown as a pie/donut chart. If a ticker fails, still pass all requested symbols to `StockMarket` so valid cards render and the failed symbol shows its unavailable state cleanly.",
       "Whenever presenting, drafting, or replying to ANY normal text message, DM, or tentative booking/appointment message (unless the user specifically asks for Gmail/email or explicitly asks for WhatsApp, Telegram, Discord, or Slack), ALWAYS use the clean `imessage` layout (`ChatMockCard(\"imessage\", contactName, \"iMessage\", avatarText?, messages, simulatedReplies?, null, \"light\", composerPrefill?)`) instead of a `ChannelFrame(\"imessage\", ...)` card box. Keep normal message drafts inside `ChatMockCard`'s `composerPrefill`, and never append a secondary `ChannelFrame` action card underneath `ChatMockCard`.",
       "When the user explicitly asks to mock a specific messaging platform (Telegram, WhatsApp, Discord, Slack, Signal) or draft/write an email (Gmail draft -> `EmailComposerCard` inside `ChannelFrame`), match that requested platform; otherwise default all messaging replies to `ChatMockCard(\"imessage\", ...)`.",
       "When presenting financial, spending, budget, or triage metric summaries inside `ChannelFrame`, pass `variant: \"gradient\"`, `summaryHeadline`, and `metrics` (array of `{ label, value, sublabel?, tone? }`) so the royal-blue-to-obsidian summary card renders with inset dark metric tiles.",
@@ -5853,7 +5970,7 @@
       "Use `imessage` as the `platform` or `channel` literal whenever the user mentions Apple Messages or iMessage.",
       "ONLY when the user explicitly asks to draft, write, compose, reply to, respond to, or send an email to someone (never for reading, finding, listing, ranking, prioritizing, organizing, checking, or summarizing their inbox, e.g. 'top 5 emails that need priority' or 'organize my emails by priority'; use `GmailSearch` for that), wrap `EmailComposerCard(recipients, subject, draft, summaryLeftLabel?, summaryLeftValue?, summaryRightLabel?, summaryRightValue?, helperText?, defaultTone?)` inside `ChannelFrame(\"gmail\", sender, handleOrEmail, timestamp, \"Draft\", null, [...])` so recipients render as rounded removable pills with a light-neutral summary strip and tone selector. Use only recipients, names, and facts the user supplied; the card is an unsent draft, never a received email. Recipients must be real email addresses: use the address the user typed or the one given in context; when the user wants it sent to themselves ('me', 'myself', 'my email'), use the connected Gmail account address from context. Never put a display name, 'me', or a placeholder in recipients, and never ask the user for their own email address when the connected account is in context; if another person's address is unknown, leave recipients empty and ask for it in one short line. The app CAN send through Gmail: after the draft is ready, the user reviews it and confirms in the app's send preview. When the user says 'send it', the app opens that preview itself. Never claim an email was sent or scheduled, and never say you can't send email.",
       "Never invent external URLs, photo URLs, ratings, quotes, or coordinates. Whenever the user asks to find, compare, or recommend across ANY domain—Hollywood/Bollywood movies & showtimes, skincare/moisturizers/creams, electronics/products, restaurants, public places, landmarks, hotels, or trips (this never applies to the user's own Gmail, GitHub, Calendar, or uploaded documents, which use the grounded components, nor to general-knowledge questions, which get prose)—NEVER fall back to plain prose lists or basic tables. ALWAYS call `universal_lookup` (and `lookup_booking_options` for movie/event/dining tickets) first to fetch live reviews, prices, images (`universal_lookup.images`), and optional venue `lat`/`lng` (`universal_lookup.coordinates`), then render `DecisionCard(title, location, category?, items, otherRecommendations?, domain?)` followed by `NextSteps([prompt1, prompt2, prompt3])` inside `Col`.",
-      "Polymorphic `DecisionCard` domain rules: (1) Always return 4 to 6 DIVERSE picks spanning distinct strengths (`Top Rated`, `Most Loved`, `Popular`, `Best Value`) with varied `qualityScore`, `cleanlinessScore`, `valueScore`, and `overallScore` so all 4 filter tabs (`Top Rated`, `Most Loved`, `Popular`, `Best Value`) present genuinely distinct rankings! (2) `domain: \"movie\"`: ALWAYS pass movie `imageUrl` (or omit for automatic poster fetch), `releaseInfo`, clear 2-sentence newcomer `synopsis` explaining plot & appeal, `ticketPriceRange`, `ticketTiers` (Classic/Prime/Recliner), `nearbyVenues` containing real cinema names + `lat`/`lng` coordinates from `universal_lookup.coordinates` so cinemas pin accurately on the map, `bookingLinks` (`Book on BookMyShow`, `Check District`), and critic/audience quotes. (3) `domain: \"product\"` (creams, moisturizers, gadgets): pass product photo `imageUrl` (or omit), `priceRange`, `bestFor`, `specs` (ingredients/specs), 3-axis scores (`qualityScore`, `cleanlinessScore` for Safety/Build, `valueScore`), clickable buyer quotes (`Amazon`, `Nykaa`, `Reddit`), and buy links; OMIT `lat`/`lng` on products so the map stays closed! (4) `domain: \"place\"` / `\"trip\"`: include real `lat`/`lng` on `items` + `culturalNote` for landmarks + `peopleLove` + review quotes.",
+      "Polymorphic `DecisionCard` domain rules: (1) For open-ended lists default to at least 10 distinct well-supported items in the main items array. Honor an explicit count or fixed comparison set. Gather more sources if needed. If fewer can be verified, explain why and never invent picks. Keep each entry concise. Use search_entity_images for missing photos with exact names and match by query, never by position. (2) `domain: \"movie\"`: ALWAYS pass movie `imageUrl` (or omit for automatic poster fetch), `releaseInfo`, clear 2-sentence newcomer `synopsis` explaining plot & appeal, `ticketPriceRange`, `ticketTiers` (Classic/Prime/Recliner), `nearbyVenues` containing real cinema names + `lat`/`lng` coordinates from `universal_lookup.coordinates` so cinemas pin accurately on the map, `bookingLinks` (`Book on BookMyShow`, `Check District`), and critic/audience quotes. (3) `domain: \"product\"` (creams, moisturizers, gadgets): pass product photo `imageUrl` (or omit), `priceRange`, `bestFor`, `specs` (ingredients/specs), 3-axis scores (`qualityScore`, `cleanlinessScore` for Safety/Build, `valueScore`), clickable buyer quotes (`Amazon`, `Nykaa`, `Reddit`), and buy links; OMIT `lat`/`lng` on products so the map stays closed! (4) `domain: \"place\"` / `\"trip\"`: include real `lat`/`lng` on `items` + `culturalNote` for landmarks + `peopleLove` + review quotes.",
       "Never write follow-up questions as plain `Text(...)` or `Caption(...)` lines—ALWAYS end comparisons, deep dives, bookings, and lookups with `NextSteps([\"Follow-up question 1\", \"Follow-up question 2\", \"Follow-up question 3\"])` so they render as clickable Muse follow-up cards.",
       "When describing what is on a screen, use a 'What's on the screen' heading and a List of ListItem(title, description, marker) entries. Use a short descriptive marker such as sparkles, sidebar, or layout-grid when useful. Put the interface element's name in the title and its location or purpose in the description.",
       "STRICT ANTI-HALLUCINATION RULE FOR BOOKINGS & RESERVATIONS (3-Stage Progressive Workflow): Never fabricate completed reservations, 'Reserved' badges, confirmation codes, or specific fake seat numbers (e.g. 'Row G, Seats 10 & 11'), and never draft a message saying 'Booked...' unless the user explicitly states they already completed the booking. Whenever a booking/ticket/table/appointment request omits crucial details (`event/movie/service`, `city/venue`, `date`, or `time`) or provides only a format like 'IMAX' without a city/theater: Stage 1 — render an honest disclaimer ('No seats have been booked or message sent'), a compact interactive `Form` pre-filled with known `$variables` (`Input(..., {required: true})`, `DatePicker(...)`) and a submit `Button(..., @ToAssistant(...))`, plus a tentative `ChannelFrame` reply draft with `@CopyDraft`. Once all required details are known, Stage 2/3 — ALWAYS call `lookup_booking_options` first to check real venues in that city and fallback local theaters if the requested format (like IMAX) isn't listed there, render summary `Badge`s + `@OpenUrl` handoff buttons to real sites (`Book on BookMyShow`, `Book on District`, etc.) or `ReviewRankCard` with `ticketPriceRange` + `bookingLinks`, plus a clear caveat/instructions, and stage an honest tentative `ChannelFrame` reply.",
@@ -5862,6 +5979,7 @@
       "// Example 3D: Unscoped Single-Topic Deep Dive / Full Cast Board using EntityDeepDiveCard (>= 5 images + interactive faction tabs + sources) + NextSteps\nroot = Col([\n  EntityDeepDiveCard(\n    \"Avengers: Doomsday\",\n    \"Marvel Cinematic Universe · December 18, 2026\",\n    \"Multiverse Event\",\n    \"https://example.com/hero-poster-from-universal-lookup.jpg\",\n    \"Avengers: Doomsday marks the culmination of Marvel Studios' Multiverse Saga. Directed by the Russo Brothers, heroes across three distinct universes collide to confront Victor von Doom / Doctor Doom, played by Robert Downey Jr.\",\n    [\n      { label: \"Release Date\", value: \"Dec 18, 2026\", sublabel: \"Exclusive In Theaters\" },\n      { label: \"Directors\", value: \"Russo Brothers\", sublabel: \"AGBO / Marvel\" },\n      { label: \"Main Antagonist\", value: \"Robert Downey Jr.\", sublabel: \"Victor von Doom\" },\n      { label: \"Screenplay\", value: \"McFeely & Waldron\", sublabel: \"Marvel Studios\" }\n    ],\n    [\n      { title: \"Three Colliding Universes\", caption: \"Earth-616 Avengers, Earth-828 Fantastic Four, and Earth-10005 X-Men pulled into one multiversal incursion.\", imageUrl: \"https://example.com/img1-from-universal-lookup.jpg\" },\n      { title: \"The Doctor Doom Threat\", caption: \"Robert Downey Jr. steps into armored sorcery and cold tactical mastery as Victor von Doom.\", imageUrl: \"https://example.com/img2-from-universal-lookup.jpg\" },\n      { title: \"Russo Brothers Return\", caption: \"Anthony and Joe Russo return from Infinity War and Endgame to direct back-to-back Multiverse finales.\", imageUrl: \"https://example.com/img3-from-universal-lookup.jpg\" },\n      { title: \"X-Men & Fantastic Four Integration\", caption: \"Legacy mutants reunite alongside Pedro Pascal's Reed Richards in major ensemble sequences.\", imageUrl: \"https://example.com/img4-from-universal-lookup.jpg\" }\n    ],\n    \"Assembled Cast & Factions\",\n    [\n      { name: \"Robert Downey Jr.\", roleOrSubtitle: \"Victor von Doom / Doctor Doom\", group: \"Main Villain\", badge: \"Doctor Doom\" },\n      { name: \"Chris Evans\", roleOrSubtitle: \"Steve Rogers\", group: \"Avengers\" },\n      { name: \"Chris Hemsworth\", roleOrSubtitle: \"Thor\", group: \"Avengers\" },\n      { name: \"Pedro Pascal\", roleOrSubtitle: \"Reed Richards / Mister Fantastic\", group: \"Fantastic Four\" },\n      { name: \"Vanessa Kirby\", roleOrSubtitle: \"Sue Storm / Invisible Woman\", group: \"Fantastic Four\" },\n      { name: \"Patrick Stewart\", roleOrSubtitle: \"Professor Charles Xavier\", group: \"X-Men\" },\n      { name: \"Ian McKellen\", roleOrSubtitle: \"Erik Lehnsherr / Magneto\", group: \"X-Men\" },\n      { name: \"Florence Pugh\", roleOrSubtitle: \"Yelena Belova\", group: \"New Avengers\" },\n      { name: \"Letitia Wright\", roleOrSubtitle: \"Shuri / Black Panther\", group: \"Wakanda\" }\n    ],\n    \"Road to Secret Wars\",\n    \"Avengers: Doomsday serves as Part 1 of a monumental two-film culmination leading directly into Avengers: Secret Wars in 2027.\",\n    [\n      { title: \"Everything to Know About Avengers: Doomsday\", domain: \"marvel.com\", url: \"https://www.marvel.com/\" },\n      { title: \"Avengers: Doomsday | Rotten Tomatoes\", domain: \"rottentomatoes.com\", url: \"https://www.rottentomatoes.com/\" },\n      { title: \"Avengers: Doomsday Cast & Plot\", domain: \"en.wikipedia.org\", url: \"https://en.wikipedia.org/\" }\n    ]\n  ),\n  NextSteps([\n    \"Which MCU movies should I watch before Avengers: Doomsday?\",\n    \"Compare IMAX vs Dolby Atmos ticket prices near me for opening weekend\",\n    \"How does Doctor Doom connect Doomsday to Secret Wars?\"\n  ])\n], 16)"
     ],
     "examples": [
+      "// Example 0: Stock market query -> call get_stock_data([\"AAPL\",\"NVDA\",\"META\"], \"1d\") first, write a concise 1-3 sentence prose summary from the tool result, then render StockMarket with the tool's exact symbols, range, and asOf (NO Market Snapshot heading, NO donut/pie chart, NO tables).\nroot = Col([\n  StockMarket([\"AAPL\", \"NVDA\", \"META\"], \"1d\", \"2026-12-18T21:00:00.000Z\")\n])",
       "// Example 1: User asked \"Draft an email to shadow@main.com and aman@koli.mail.com accepting the 6-month $10,000 landing page project, meet today 4 PM\" -> unsent Gmail DRAFT (EmailComposerCard inside ChannelFrame). Every fact comes from the user's request; this is not inbox reading.\nroot = Col([frame])\nframe = ChannelFrame(\"gmail\", \"Draft\", \"shadow@main.com\", \"Today 4:00 PM · Meet\", \"Draft\", null, [\n  EmailComposerCard(\n    [\"shadow@main.com\", \"aman@koli.mail.com\"],\n    \"6-Month Landing Page Partnership ($10,000 Budget)\",\n    \"Hi Shadow and Aman,\\n\\nI'm excited to partner with you on the 6-month landing page project ($10,000 budget). Let's connect today at 4:00 PM to align on the scope, milestones, and next steps.\\n\\nGoogle Meet: [add meeting link]\\n\\nBest regards,\\nSayan\",\n    \"Partnership\",\n    \"$10,000 · 6 Months\",\n    \"Meet Today\",\n    \"4:00 PM\",\n    \"Unsent draft. Edit recipients, subject, and tone before copying.\",\n    \"Concise\"\n  )\n])",
       "// Example 2: Telegram interactive DM mock UI using ChatMockCard (compact bubbles, sidebar, Simulate Reply)\nroot = Col([\n  ChatMockCard(\n    \"telegram\",\n    \"Sarah\",\n    \"last seen recently\",\n    \"S\",\n    [\n      { type: \"date\", label: \"Yesterday\" },\n      { sender: \"them\", text: \"Honestly, I don't even know what to say anymore.\", time: \"9:14 PM\", read: true },\n      { sender: \"them\", text: \"You said you'd make time to talk this through and then just disappeared again.\", time: \"9:15 PM\", read: true },\n      { sender: \"them\", text: \"I'm really upset right now and I need some space.\", time: \"9:16 PM\", read: true },\n      { sender: \"me\", text: \"Sarah, I'm so sorry. Things completely spiraled yesterday and I messed up.\", time: \"9:28 PM\", read: true },\n      { type: \"date\", label: \"Today\" },\n      { sender: \"me\", text: \"Hey Sarah, I know you're still really upset with me and I completely understand why.\", time: \"1:41 PM\", read: true, replyToAuthor: \"Sarah\", replyToText: \"I'm really upset right now and I need some space.\" },\n      { sender: \"me\", text: \"Whenever you're ready, please get back to me. Even if it's just for five minutes.\", time: \"1:42 PM\", read: true }\n    ],\n    [\n      \"I saw your messages. I'm still really hurt about yesterday, honestly.\",\n      \"I appreciate you reaching out instead of brushing it off. Can we talk at 7 PM?\"\n    ]\n  )\n])",
       "// Example 3: Apple Messages (iMessage) / WhatsApp / Discord interactive chat mock UI\nroot = Col([\n  ChatMockCard(\n    \"imessage\",\n    \"Silly Geese\",\n    \"iMessage\",\n    \"SG\",\n    [\n      { type: \"date\", label: \"Today 11:20 AM\" },\n      { sender: \"them\", senderName: \"Mark Disler\", text: \"Anyone have plans this weekend?\", time: \"11:20 AM\", read: true },\n      { sender: \"me\", text: \"Flying down to my sister's place to see the babies 🥰\", time: \"11:22 AM\", read: true, reaction: \"❤️\" },\n      { sender: \"me\", text: \"What about y'all?\", time: \"11:22 AM\", read: true },\n      { sender: \"them\", senderName: \"Will Xu\", text: \"Nada for me either!\", time: \"11:25 AM\", read: true }\n    ],\n    [\n      \"Let's grab brunch Sunday before you head back!\"\n    ],\n    null,\n    \"light\"\n  )\n])",

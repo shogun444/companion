@@ -10,7 +10,7 @@
 //
 // Logging: only fixed error codes. Never tokens, secrets, or rejected emails.
 
-import { loadGmailConfig, isConfigError } from "./config.ts";
+import { loadGmailConfig, isConfigError, readRedirectUri } from "./config.ts";
 import type { GmailConfig } from "./config.ts";
 import { deriveKey } from "./cookie-crypto.ts";
 import {
@@ -125,14 +125,7 @@ function redirect(location: string): Response {
 
 /** Origin of GOOGLE_REDIRECT_URI when it parses, else "" (same-origin relative). */
 function fallbackOrigin(env: Env): string {
-  const raw = env.GOOGLE_REDIRECT_URI?.trim();
-  if (!raw) return "";
-  try {
-    const url = new URL(raw);
-    return url.protocol === "http:" || url.protocol === "https:" ? url.origin : "";
-  } catch {
-    return "";
-  }
+  return readRedirectUri(env)?.origin ?? "";
 }
 
 function errorRedirect(origin: string, code: ErrorCode, where: string): Response {
@@ -257,7 +250,7 @@ async function runCallback(
   const identity = checkIdentity(payload, tx.nonce);
   if (!identity) return discard("identity_invalid");
 
-  // allowAny: GMAIL_ALLOW_ANY_ACCOUNT=1 with no allowlist set (Requirement 16.6).
+  // The account policy applies only after Google identity verification.
   if (!cfg.allowAny && !isAllowed(identity.email, cfg.allowlist)) return discard("account_not_allowed");
 
   // Never replace a session with a different Google account; the user must
@@ -292,7 +285,7 @@ async function runCallback(
   // Incremental / send / upgrade modes merge with existing scopes for the same account.
   const scopes = [...new Set((sendMode || allMode) && existing ? [...existing.scopes, ...tokens.scopes] : tokens.scopes)];
   const connectedAt = incremental && existing ? existing.connectedAt : now;
-  writeConnected(jar, key, uid, cfg, identity, tokens.refreshToken, { ...tokens, scopes }, connectedAt, now);
+  writeConnected(jar, key, uid, cfg, { ...identity, picture: identity.picture ?? existing?.picture }, tokens.refreshToken, { ...tokens, scopes }, connectedAt, now);
   return redirect(`${cfg.appOrigin}/connectors?connected=1`);
 }
 
@@ -301,7 +294,7 @@ function writeConnected(
   key: Buffer,
   uid: string,
   cfg: GmailConfig,
-  identity: { sub: string; email: string },
+  identity: { sub: string; email: string; picture?: string },
   refreshToken: string,
   tokens: { accessToken: string; expiresAt: number; scopes: string[] },
   connectedAt: number,
@@ -317,6 +310,7 @@ function writeConnected(
       v: 1,
       sub: identity.sub,
       email: identity.email,
+      picture: identity.picture,
       refreshToken,
       scopes: [...tokens.scopes],
       connectedAt,

@@ -13,7 +13,7 @@ export interface GmailConfig {
   /** Empty when `allowAny` is true. */
   allowlist: string[];
   /**
-   * True only when GMAIL_ALLOWED_ACCOUNTS is unset and GMAIL_ALLOW_ANY_ACCOUNT=1:
+   * Enabled by a standalone * or an empty list with GMAIL_ALLOW_ANY_ACCOUNT=1.
    * any verified Google account the OAuth client permits may connect.
    */
   allowAny?: boolean;
@@ -55,12 +55,19 @@ function readClientSecret(env: Env): string | undefined {
   return nonEmpty(env.GOOGLE_CLIENT_SECRET) ?? nonEmpty(env.Clientsecret);
 }
 
-function readRedirectUri(env: Env): URL | undefined {
+export function readRedirectUri(env: Env): URL | undefined {
   const raw = nonEmpty(env.GOOGLE_REDIRECT_URI);
   if (!raw) return undefined;
   try {
     const url = new URL(raw);
     if (url.protocol !== "http:" && url.protocol !== "https:") return undefined;
+    // A local development callback copied into Vercel must never redirect
+    // visitors to their own machine. Never derive OAuth origins from Host.
+    if (env.VERCEL_ENV === "production" && ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)) {
+      const domain = env.VERCEL_PROJECT_PRODUCTION_URL?.trim();
+      if (!domain || !/^[a-z0-9.-]+$/i.test(domain)) return undefined;
+      return new URL("/api/gmail/callback", "https://" + domain);
+    }
     return url;
   } catch {
     return undefined;
@@ -100,9 +107,10 @@ export function loadGmailConfig(
     return { error: "server_misconfigured" };
   }
 
-  // A configured allowlist always wins over GMAIL_ALLOW_ANY_ACCOUNT.
-  const allowlist = parseAllowlist(env.GMAIL_ALLOWED_ACCOUNTS);
-  const allowAny = allowlist.length === 0 && allowAnyAccount(env);
+  // A mixed list stays restrictive, even if one entry is "*".
+  const wildcard = env.GMAIL_ALLOWED_ACCOUNTS?.trim() === "*";
+  const allowlist = wildcard ? [] : parseAllowlist(env.GMAIL_ALLOWED_ACCOUNTS);
+  const allowAny = wildcard || (allowlist.length === 0 && allowAnyAccount(env));
   if (allowlist.length === 0 && !allowAny) return { error: "allowlist_unconfigured" };
 
   return {

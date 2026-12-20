@@ -16,6 +16,7 @@
  * retry reports "Already existed" instead of creating duplicates.
  */
 
+import { CheckMark } from "@/components/check-mark";
 import {
   useEffect,
   useId,
@@ -26,6 +27,9 @@ import {
   type CSSProperties,
   type ReactNode,
 } from "react";
+import { CalendarFilledGlyph } from "@/components/brand-mark";
+import { DarkDatePicker, DarkSelectPicker, DarkTimePicker } from "@/components/calendar/dark-pickers";
+import { DayTimeline, type TimelineExistingEvent } from "@/components/calendar/day-timeline";
 import { ConfirmationPreview, ErrorState, LoadingSkeleton } from "@/components/kit";
 import { color, mutedText, pillButton, safeHttpUrl } from "@/components/kit/tokens";
 import {
@@ -35,6 +39,7 @@ import {
   MAX_NOTES_LENGTH,
   MAX_TITLE_LENGTH,
   MIN_INTERVAL_DAYS,
+  daysBetween,
   fnv1a64,
   isComplete,
   isInfo,
@@ -42,6 +47,7 @@ import {
   normalizePlan,
   parseTime,
   todayIn,
+  weekdayOf,
   type Conflict,
   type PlanError,
   type PlanEvent,
@@ -360,26 +366,21 @@ function useReducedMotion(): boolean {
 // ---------- styles ----------
 
 const inputStyle: CSSProperties = {
-  border: "none",
-  borderRadius: 10,
-  padding: "9px 10px",
+  border: "1px solid #e4e4e7",
+  borderRadius: 9,
+  padding: "7px 9px",
   font: "inherit",
-  fontSize: 14,
+  fontSize: 13.5,
   fontWeight: 400,
   background: "#fff",
   color: color.text,
   minWidth: 0,
 };
 
-const labelStyle: CSSProperties = { display: "grid", gap: 5, fontSize: 13, color: color.muted, fontWeight: 560, minWidth: 0 };
+const labelStyle: CSSProperties = { display: "grid", gap: 4, fontSize: 12.5, color: color.muted, fontWeight: 550, minWidth: 0 };
 
-function CalendarGlyph() {
-  return (
-    <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" aria-hidden="true">
-      <rect x="3" y="5" width="18" height="16" rx="2" />
-      <path d="M7 3v4m10-4v4M3 10h18" />
-    </svg>
-  );
+function CalendarGlyph({ size = 16 }: { size?: number }) {
+  return <CalendarFilledGlyph size={size} />;
 }
 
 const textButton: CSSProperties = {
@@ -425,6 +426,62 @@ function tag(tone: "warning" | "danger" | "muted" | "success"): CSSProperties {
 
 // ---------- component ----------
 
+const EMPTY_EXISTING: readonly TimelineExistingEvent[] = [];
+
+function eventOccursOnDate(event: PlanEvent, date: string): boolean {
+  if (!date || event.until && date > event.until) return false;
+  if (event.recurrence === "once") return event.date === date;
+  if (event.recurrence === "daily") return !(event.date && date < event.date);
+  if (event.recurrence === "weekly") {
+    return !(event.date && date < event.date) && event.days.includes(weekdayOf(date));
+  }
+  if (event.recurrence === "interval") {
+    if (!event.startDate || !event.intervalDays || date < event.startDate) return false;
+    return daysBetween(date, event.startDate) % event.intervalDays === 0;
+  }
+  return false;
+}
+
+function findFreeSlots(
+  date: string,
+  durationMins: number,
+  existing: readonly TimelineExistingEvent[],
+): string[] {
+  if (!Number.isFinite(durationMins) || durationMins <= 0) return [];
+  const busy = existing
+    .filter((e) => !e.allDay && !e.transparent && e.start.slice(0, 10) <= date && e.end > `${date}T00:00`)
+    .map((e) => {
+      const s = e.start.slice(0, 10) < date ? 0 : Number(e.start.slice(11, 13)) * 60 + Number(e.start.slice(14, 16));
+      const end = e.end.slice(0, 10) > date ? 24 * 60 : Number(e.end.slice(11, 13)) * 60 + Number(e.end.slice(14, 16));
+      return { s, end };
+    });
+  const candidates: string[] = [];
+  for (let mins = 9 * 60; mins + durationMins <= 21 * 60; mins += 30) {
+    const end = mins + durationMins;
+    if (busy.some((b) => mins < b.end && b.s < end)) continue;
+    candidates.push(`${String(Math.floor(mins / 60)).padStart(2, "0")}:${String(mins % 60).padStart(2, "0")}`);
+    if (candidates.length >= 3) break;
+  }
+  return candidates;
+}
+
+function busySlotsOn(date: string, existing: readonly TimelineExistingEvent[]): Array<{ start: string; end: string }> {
+  return existing
+    .filter((e) => !e.allDay && !e.transparent && e.start.slice(0, 10) <= date && e.end > `${date}T00:00`)
+    .map((e) => ({
+      start: e.start.slice(0, 10) < date ? "00:00" : e.start.slice(11, 16),
+      end: e.end.slice(0, 10) > date ? "24:00" : e.end.slice(11, 16),
+    }));
+}
+
+function addMinutesHhmm(hhmm: string, mins: number): string {
+  if (!/^\d{2}:\d{2}$/.test(hhmm)) return "";
+  const total = Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3, 5)) + mins;
+  if (total === 1440) return "00:00";
+  const wrapped = ((total % 1440) + 1440) % 1440;
+  return `${String(Math.floor(wrapped / 60)).padStart(2, "0")}:${String(wrapped % 60).padStart(2, "0")}`;
+}
+
 export function CalendarPlan({ events, timezone }: CalendarPlanProps) {
   const propsKey = useMemo(() => JSON.stringify({ events: events ?? [], timezone: timezone ?? null }), [events, timezone]);
 
@@ -434,8 +491,17 @@ export function CalendarPlan({ events, timezone }: CalendarPlanProps) {
   const [tzOpen, setTzOpen] = useState(false);
   const [plan, setPlan] = useState(() => ({ sourceKey: propsKey, drafts: toDrafts(events), edited: false }));
   const [openId, setOpenId] = useState<string | null>(null);
+  const [selectedProposedId, setSelectedProposedId] = useState<string | null>(null);
+  const [timelineToggle, setTimelineToggle] = useState<boolean | null>(null);
+  const [keptConflicts, setKeptConflicts] = useState<Record<string, boolean>>({});
   const [confirming, setConfirming] = useState(false);
-  const [conflicts, setConflicts] = useState<{ key: string; value: Conflict[] | null; recovery?: string; grant?: boolean } | null>(null);
+  const [conflicts, setConflicts] = useState<{
+    key: string;
+    value: Conflict[] | null;
+    existingEvents: TimelineExistingEvent[];
+    recovery?: string;
+    grant?: boolean;
+  } | null>(null);
   const [busy, setBusy] = useState(false);
   const [requestError, setRequestError] = useState<string | null>(null);
   const [sent, setSent] = useState<PlanEvent[] | null>(null);
@@ -502,19 +568,31 @@ export function CalendarPlan({ events, timezone }: CalendarPlanProps) {
       })
         .then(async (res) => {
           const body = (await res.json().catch(() => null)) as
-            | { conflicts?: unknown; conflictsChecked?: unknown; upstreamStatus?: number; upstreamReason?: string; error?: { code?: string; message?: string } }
+            | {
+                conflicts?: unknown;
+                existingEvents?: unknown;
+                conflictsChecked?: unknown;
+                upstreamStatus?: number;
+                upstreamReason?: string;
+                error?: { code?: string; message?: string };
+              }
             | null;
           if (controller.signal.aborted) return;
           const checked = res.ok && body?.conflictsChecked !== false && Array.isArray(body?.conflicts);
+          const existingEvents =
+            checked && Array.isArray(body?.existingEvents) ? (body!.existingEvents as TimelineExistingEvent[]) : [];
           setConflicts({
             key: conflictKey,
             value: checked ? (body!.conflicts as Conflict[]) : null,
+            existingEvents,
             recovery: checked ? undefined : googleRecovery(body?.upstreamReason, body?.upstreamStatus ?? (res.ok ? undefined : res.status)),
             grant: body?.upstreamReason === "insufficientPermissions" || body?.error?.code === "calendar_not_granted",
           });
         })
         .catch((err) => {
-          if (!isAbort(err) && !controller.signal.aborted) setConflicts({ key: conflictKey, value: null });
+          if (!isAbort(err) && !controller.signal.aborted) {
+            setConflicts({ key: conflictKey, value: null, existingEvents: [] });
+          }
         });
     }, DEBOUNCE_MS);
     return () => {
@@ -529,6 +607,7 @@ export function CalendarPlan({ events, timezone }: CalendarPlanProps) {
   const locked = sent !== null;
   const editable = !readOnly && !locked && !busy && !confirming;
   const conflictsFresh = conflicts && conflicts.key === conflictKey ? conflicts.value : undefined;
+  const existingEvents = conflicts && conflicts.key === conflictKey ? conflicts.existingEvents : EMPTY_EXISTING;
   const eventResults = Object.values(results);
   const needsCalendarGrant = st.kind === "ok" && ((conflictsFresh === null && conflicts?.grant) ||
     eventResults.some((result) => result.upstreamReason === "insufficientPermissions"));
@@ -552,6 +631,28 @@ export function CalendarPlan({ events, timezone }: CalendarPlanProps) {
       warnings.set(other, [...(warnings.get(other) ?? []), mirror]);
     }
   }
+
+  const timelineDate =
+    plan.drafts.find((d) => d.date && d.start)?.date ??
+    plan.drafts.find((d) => d.date)?.date ??
+    today;
+  const timelineProposed = rows
+    .filter((r) => {
+      if (!r.event || isInfo(r.event) || !r.event.start || !r.event.end) return false;
+      return eventOccursOnDate(r.event, timelineDate);
+    })
+    .map((r) => ({
+      id: r.draft.id,
+      title: r.draft.title.trim() || "Untitled event",
+      start: r.event!.start!,
+      end: r.event!.end!,
+      hasConflict: (warnings.get(r.event!.key)?.length ?? 0) > 0,
+    }));
+  const timelineHasContext =
+    timelineProposed.length > 0 &&
+    (existingEvents.some((e) => !e.allDay && e.start.slice(0, 10) <= timelineDate && e.end.slice(0, 10) >= timelineDate) ||
+      (conflictsFresh?.length ?? 0) > 0);
+  const showTimeline = timelineToggle ?? timelineHasContext;
 
   const hasErrors = rows.some((r) => r.errors.length > 0);
   const needTime = rows.filter((r) => r.event && !isInfo(r.event) && r.event.missing.includes("start")).length;
@@ -682,7 +783,33 @@ export function CalendarPlan({ events, timezone }: CalendarPlanProps) {
           </div>
           {editable && <p>All suggested times are editable.</p>}
           </div>
+          {timelineProposed.length > 0 && (
+            <button
+              type="button"
+              className="oui-calendar-timeline-toggle"
+              onClick={() => setTimelineToggle(!showTimeline)}
+              aria-expanded={showTimeline}
+            >
+              {showTimeline ? "Hide timeline" : "Timeline"}
+            </button>
+          )}
         </header>
+
+        {showTimeline && timelineDate && (
+          <DayTimeline
+            date={timelineDate}
+            today={today}
+            timezone={tz}
+            existingEvents={existingEvents}
+            proposedEvents={timelineProposed}
+            selectedProposedId={selectedProposedId ?? timelineProposed[0]?.id ?? null}
+            editable={editable}
+            onSelectProposed={(id) => setSelectedProposedId(id)}
+            onMoveProposed={(id, nextStart, nextEnd) => {
+              update(id, { start: nextStart, end: nextEnd, suggestedStart: false });
+            }}
+          />
+        )}
 
         {st.kind === "connect" && (
           <InlineCta
@@ -726,12 +853,23 @@ export function CalendarPlan({ events, timezone }: CalendarPlanProps) {
               <PlanLine
                 key={row.draft.id}
                 row={row}
+                today={today}
                 editable={editable}
                 open={openId === row.draft.id}
                 reducedMotion={reducedMotion}
+                existingEvents={existingEvents}
                 warnings={row.event ? (warnings.get(row.event.key) ?? []) : []}
+                kept={Boolean(row.event && keptConflicts[row.event.key])}
+                onKeepBoth={() => {
+                  if (row.event) {
+                    setKeptConflicts((prev) => ({ ...prev, [row.event!.key]: true }));
+                  }
+                }}
                 result={row.event ? results[row.event.key] : undefined}
-                onToggle={() => setOpenId((cur) => (cur === row.draft.id ? null : row.draft.id))}
+                onToggle={() => {
+                  setSelectedProposedId(row.draft.id);
+                  setOpenId((cur) => (cur === row.draft.id ? null : row.draft.id));
+                }}
                 onChange={(patch) => update(row.draft.id, patch)}
                 onRemove={() => remove(row.draft.id)}
               />
@@ -773,7 +911,7 @@ export function CalendarPlan({ events, timezone }: CalendarPlanProps) {
           <div style={{ display: "grid", gap: 6 }}>
             {created > 0 && (
               <div role="status" style={{ fontWeight: 600, fontSize: 13.5 }}>
-                ✅ Added {created} {created === 1 ? "event" : "events"} to Google Calendar.
+                <CheckMark size={16} /> Added {created} {created === 1 ? "event" : "events"} to Google Calendar.
               </div>
             )}
             <div style={mutedText}>
@@ -889,20 +1027,28 @@ function InlineCta({ text, label, href }: { text: string; label: string; href: s
 
 function PlanLine({
   row,
+  today,
   editable,
   open,
   reducedMotion,
+  existingEvents,
   warnings,
+  kept,
+  onKeepBoth,
   result,
   onToggle,
   onChange,
   onRemove,
 }: {
   row: Row;
+  today: string;
   editable: boolean;
   open: boolean;
   reducedMotion: boolean;
+  existingEvents: readonly TimelineExistingEvent[];
   warnings: Conflict[];
+  kept: boolean;
+  onKeepBoth: () => void;
   result?: EventResult;
   onToggle: () => void;
   onChange: (patch: Partial<Draft>) => void;
@@ -963,20 +1109,26 @@ function PlanLine({
         >
           {info ? "—" : event?.start ? formatPlanTime(event.start) : ""}
         </span>
-        {needsTime && (
-          <span className="oui-calendar-time-needed">
-            <span style={tag("warning")}>Time needed</span>
-            {editable && (
-              <input
-                type="time"
-                aria-label={`Time for ${title}`}
-                value={d.start}
-                onChange={(e) => onChange({ start: e.target.value, suggestedStart: false })}
-                style={{ ...inputStyle, padding: "2px 6px", fontSize: 12.5 }}
-              />
-            )}
-          </span>
-        )}
+        {needsTime && (() => {
+          const hintsAllDay = /\ball[- ]day\b/i.test(`${event?.assumption ?? ""} ${event?.notes ?? ""}`);
+          return (
+            <span className="oui-calendar-time-needed">
+              <span style={tag(hintsAllDay ? "muted" : "warning")}>
+                {hintsAllDay ? "Pick start time" : "Time needed"}
+              </span>
+              {editable && (
+                <DarkTimePicker
+                  value={d.start}
+                  date={d.date || today}
+                  busySlots={d.date ? busySlotsOn(d.date, existingEvents) : []}
+                  label={`Time for ${title}`}
+                  onChange={(hhmm) => onChange({ start: hhmm, suggestedStart: false })}
+                  onStepDate={(nextDate) => onChange({ date: nextDate })}
+                />
+              )}
+            </span>
+          );
+        })()}
         <span
           style={{
             fontSize: 15,
@@ -1008,32 +1160,68 @@ function PlanLine({
         </div>
       )}
 
-      {warnings.length > 0 && (
-        <div className="oui-calendar-event-note">
-          {warnings.slice(0, MAX_WARNINGS_PER_ROW).map((w, i) => {
-            const href = safeHttpUrl(w.conflictsWith.htmlLink);
-            const name = w.conflictsWith.summary || "a busy time";
-            return (
-              <div key={i} style={{ fontSize: 12, color: color.warning }}>
-                ⚠ Overlaps with{" "}
-                {href ? (
-                  <a href={href} target="_blank" rel="noopener noreferrer" style={{ color: color.link }}>
-                    {name}
-                  </a>
-                ) : (
-                  name
-                )}
-                {w.conflictsWith.source === "plan" ? " (in this plan)" : ""} on {formatPlanDate(w.occurrenceStart.slice(0, 10))}
-              </div>
-            );
-          })}
-          {warnings.length > MAX_WARNINGS_PER_ROW && (
-            <div style={{ fontSize: 12, color: color.muted }}>
-              and {warnings.length - MAX_WARNINGS_PER_ROW} more overlaps
+      {warnings.length > 0 && (() => {
+        const conflictDate = warnings[0].occurrenceStart.slice(0, 10);
+        const dur = minutes ?? 60;
+        const freeSlots = editable && !kept ? findFreeSlots(conflictDate, dur, existingEvents) : [];
+        return (
+          <div className="oui-calendar-conflict-box" data-kept={kept ? "true" : undefined}>
+            <div className="oui-calendar-conflict-title">
+              <span>{kept ? "Overlap acknowledged" : "Conflict detected"}</span>
+              {!kept && editable && (
+                <button type="button" className="oui-calendar-keep-btn" onClick={onKeepBoth}>
+                  Keep both
+                </button>
+              )}
             </div>
-          )}
-        </div>
-      )}
+            {warnings.slice(0, MAX_WARNINGS_PER_ROW).map((w, i) => {
+              const href = safeHttpUrl(w.conflictsWith.htmlLink);
+              const name = w.conflictsWith.summary || "a busy time";
+              return (
+                <div key={i} className="oui-calendar-conflict-row">
+                  <span>
+                    Overlaps with{" "}
+                    {href ? (
+                      <a href={href} target="_blank" rel="noopener noreferrer" style={{ color: color.link, fontWeight: 550 }}>
+                        {name}
+                      </a>
+                    ) : (
+                      <strong>{name}</strong>
+                    )}
+                    {w.conflictsWith.source === "plan" ? " (in this plan)" : ""} · {formatPlanDate(w.occurrenceStart.slice(0, 10))}
+                  </span>
+                </div>
+              );
+            })}
+            {warnings.length > MAX_WARNINGS_PER_ROW && (
+              <div style={{ fontSize: 11.5, color: color.muted }}>
+                and {warnings.length - MAX_WARNINGS_PER_ROW} more overlaps
+              </div>
+            )}
+            {freeSlots.length > 0 && (
+              <div className="oui-calendar-free-slots">
+                <span style={{ fontSize: 11.5, color: color.muted }}>Free slots:</span>
+                {freeSlots.map((slot) => (
+                  <button
+                    key={slot}
+                    type="button"
+                    className="oui-calendar-slot-btn"
+                    onClick={() =>
+                      onChange({
+                        start: slot,
+                        end: addMinutesHhmm(slot, dur),
+                        suggestedStart: false,
+                      })
+                    }
+                  >
+                    Move to {formatPlanTime(slot)}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        );
+      })()}
 
       {editable && (
         <div
@@ -1047,8 +1235,8 @@ function PlanLine({
             transition: reducedMotion ? "none" : "grid-template-rows 200ms ease, opacity 200ms ease",
           }}
         >
-          <div style={{ overflow: "hidden", minHeight: 0 }}>
-            {open && <EditPanel draft={d} event={event} onChange={onChange} onRemove={onRemove} />}
+          <div style={{ overflow: open ? "visible" : "hidden", minHeight: 0 }}>
+            {open && <EditPanel draft={d} event={event} today={today} existingEvents={existingEvents} onChange={onChange} onRemove={onRemove} />}
           </div>
         </div>
       )}
@@ -1061,17 +1249,25 @@ function PlanLine({
 function EditPanel({
   draft: d,
   event,
+  today,
+  existingEvents,
   onChange,
   onRemove,
 }: {
   draft: Draft;
   event: PlanEvent | null;
+  today: string;
+  existingEvents: readonly TimelineExistingEvent[];
   onChange: (patch: Partial<Draft>) => void;
   onRemove: () => void;
 }) {
   const kind = d.kind || event?.kind || "block";
   const startShown = d.start || event?.start || "";
   const endShown = d.end || event?.end || "";
+  const busyForDate = useMemo(
+    () => (d.date ? busySlotsOn(d.date, existingEvents) : []),
+    [d.date, existingEvents],
+  );
   const reminderOptions = Array.from(
     new Set([...REMINDERS, ...(d.reminderMinutes !== null ? [d.reminderMinutes] : [])]),
   ).sort((a, b) => a - b);
@@ -1091,70 +1287,76 @@ function EditPanel({
       </label>
 
       <div className="oui-calendar-fields">
-        <label style={labelStyle}>
-          Start
-          <input
-            type="time"
+        <div style={labelStyle}>
+          <span>Start</span>
+          <DarkTimePicker
             value={startShown}
+            date={d.date || today}
+            busySlots={busyForDate}
             disabled={kind === "info"}
-            onChange={(e) => onChange({ start: e.target.value, suggestedStart: false })}
-            style={inputStyle}
+            label="Start time"
+            onChange={(hhmm) => onChange({ start: hhmm, suggestedStart: false })}
+            onStepDate={(nextDate) => onChange({ date: nextDate })}
           />
-        </label>
-        <label style={labelStyle}>
-          End
-          <input
-            type="time"
+        </div>
+        <div style={labelStyle}>
+          <span>End</span>
+          <DarkTimePicker
             value={endShown}
+            date={d.date || today}
+            busySlots={busyForDate}
             disabled={kind === "info" || !startShown}
-            onChange={(e) => onChange({ end: e.target.value, start: d.start || startShown })}
-            style={inputStyle}
+            label="End time"
+            placeholder="Default"
+            onChange={(hhmm) => onChange({ end: hhmm, start: d.start || startShown })}
           />
-        </label>
-        <label style={labelStyle}>
-          Type
-          <select
+        </div>
+        <div style={labelStyle}>
+          <span>Type</span>
+          <DarkSelectPicker
             value={kind}
-            onChange={(e) => onChange({ kind: e.target.value as PlanKind, end: "" })}
-            style={inputStyle}
-          >
-            <option value="block">Time block</option>
-            <option value="reminder">Reminder (15 min)</option>
-            <option value="info">Note only (not created)</option>
-          </select>
-        </label>
-        <label style={labelStyle}>
-          Reminder
-          <select
+            label="Event type"
+            options={[
+              { value: "block", label: "Time block" },
+              { value: "reminder", label: "Reminder (15 min)" },
+              { value: "info", label: "Note only (not created)" },
+            ]}
+            onChange={(val) => onChange({ kind: val as PlanKind, end: "" })}
+          />
+        </div>
+        <div style={labelStyle}>
+          <span>Reminder</span>
+          <DarkSelectPicker
             value={d.reminderMinutes === null ? "" : String(d.reminderMinutes)}
             disabled={kind === "info"}
-            onChange={(e) => onChange({ reminderMinutes: e.target.value === "" ? null : Number(e.target.value) })}
-            style={inputStyle}
-          >
-            <option value="">{kind === "reminder" ? "Default (10 min)" : "None"}</option>
-            {reminderOptions.map((m) => (
-              <option key={m} value={String(m)}>
-                {m === 0 ? "At start" : `${m} min before`}
-              </option>
-            ))}
-          </select>
-        </label>
+            label="Reminder"
+            options={[
+              { value: "", label: kind === "reminder" ? "Default (10 min)" : "None" },
+              ...reminderOptions.map((m) => ({
+                value: String(m),
+                label: m === 0 ? "At start" : `${m} min before`,
+              })),
+            ]}
+            onChange={(val) => onChange({ reminderMinutes: val === "" ? null : Number(val) })}
+          />
+        </div>
       </div>
 
       <div className="oui-calendar-fields">
-        <label style={labelStyle}>
-          Repeat
-          <select
+        <div style={labelStyle}>
+          <span>Repeat</span>
+          <DarkSelectPicker
             value={d.recurrence}
-            onChange={(e) => onChange({ recurrence: e.target.value as Recurrence })}
-            style={inputStyle}
-          >
-            <option value="weekly">Weekly</option>
-            <option value="daily">Every day</option>
-            <option value="interval">Every N days</option>
-            <option value="once">Once</option>
-          </select>
-        </label>
+            label="Repeat"
+            options={[
+              { value: "weekly", label: "Weekly" },
+              { value: "daily", label: "Every day" },
+              { value: "interval", label: "Every N days" },
+              { value: "once", label: "Once" },
+            ]}
+            onChange={(val) => onChange({ recurrence: val as Recurrence })}
+          />
+        </div>
         {d.recurrence === "interval" && (
           <label style={labelStyle}>
             Every
@@ -1168,15 +1370,27 @@ function EditPanel({
             />
           </label>
         )}
-        <label style={labelStyle}>
-          {d.recurrence === "once" ? "Date" : d.recurrence === "interval" ? "Starting" : "Starts (optional)"}
-          <input type="date" value={d.date} onChange={(e) => onChange({ date: e.target.value })} style={inputStyle} />
-        </label>
+        <div style={labelStyle}>
+          <span>{d.recurrence === "once" ? "Date" : d.recurrence === "interval" ? "Starting" : "Starts (optional)"}</span>
+          <DarkDatePicker
+            value={d.date}
+            today={today}
+            minDate={d.recurrence === "once" ? today : undefined}
+            label={d.recurrence === "once" ? "Date" : "Start date"}
+            onChange={(iso) => onChange({ date: iso })}
+          />
+        </div>
         {d.recurrence !== "once" && (
-          <label style={labelStyle}>
-            Until (optional)
-            <input type="date" value={d.until} onChange={(e) => onChange({ until: e.target.value })} style={inputStyle} />
-          </label>
+          <div style={labelStyle}>
+            <span>Until (optional)</span>
+            <DarkDatePicker
+              value={d.until}
+              today={today}
+              minDate={d.date || today}
+              label="End date"
+              onChange={(iso) => onChange({ until: iso })}
+            />
+          </div>
         )}
       </div>
 

@@ -1,0 +1,151 @@
+.oui-artifact {
+  --ios-blue: #0074ec;
+  --ios-tint: #e8f3ff;
+  width: 100%;
+  min-width: 0;
+  position: relative;
+  font-family: -apple-system, BlinkMacSystemFont, Inter, system-ui, sans-serif;
+  color: #151b26;
+}
+.oui-artifact > dialog {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  max-width: none;
+  max-height: none;
+  position: relative;
+  border: 1px solid #10192812;
+  border-radius: 24px;
+  background: white;
+  color: inherit;
+  overflow: hidden;
+  box-shadow: 0 9px 36px #172e510a;
+  box-sizing: border-box;
+}
+.oui-artifact > dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+.oui-artifact > dialog:modal {
+  position: fixed;
+  inset: 10px;
+  width: calc(100vw - 20px);
+  height: calc(100dvh - 20px);
+  box-shadow: 0 14px 80px #19325722;
+}
+.oui-artifact > dialog::backdrop {
+  background: #d3dbe96e;
+  backdrop-filter: blur(16px);
+}
+.oui-artifact-head {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 10px 14px;
+  background: #fbfcfee8;
+  border-bottom: 1px solid #132a4c0d;
+  min-height: 50px;
+}
+.oui-artifact-head strong {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  flex: 1;
+  font-size: 15px;
+  font-weight: 620;
+  letter-spacing: -0.03em;
+}
+.oui-artifact-head button,
+.oui-clear-chat,
+.g-studio .g-action {
+  font:
+    560 13px/1.2 -apple-system,
+    BlinkMacSystemFont,
+    Inter,
+    system-ui,
+    sans-serif;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border: 0;
+  border-radius: 30px;
+  min-height: 34px;
+  padding: 0 13px;
+  color: #0669d6;
+  background: #e8f3ff;
+  transition:
+    scale 0.18s,
+    background 0.18s,
+    box-shadow 0.18s;
+}
+.oui-artifact-head button:hover,
+.oui-clear-chat:hover,
+.g-studio .g-action:hover {
+  background: #dcecff;
+}
+.oui-artifact-head button:active,
+.oui-clear-chat:active,
+.g-studio button:active {
+  scale: 0.96;
+}
+.oui-artifact-head .icon-only,
+.g-studio .icon-only {
+  width: 34px;
+  padding: 0;
+  border-radius: 50%;
+  background: white;
+  box-shadow: 0 1px 7px #14253e14;
+  color: #1e2839;
+}
+.oui-artifact-head .primary,
+.g-studio .g-action.primary {
+  background: #0074ec;
+  color: white;
+}
+.oui-artifact-head .primary:hover,
+.g-studio .g-action.primary:hover {
+  background: #0363cc;
+}
+.oui-clear-chat {
+  color: #53637a;
+  background: #eff3f8;
+  font-size: 12px;
+  min-height: 31px;
+}
+.oui-artifact-head button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.oui-artifact-content {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+@media (max-width: 620px) {
+  .oui-artifact-head {
+    gap: 5px;
+    padding: 9px;
+  }
+  .oui-artifact-head button span {
+    display: none;
+  }
+  .oui-artifact-head button {
+    padding: 0;
+    width: 34px;
+  }
+  .oui-artifact > dialog:modal {
+    inset: 0;
+    width: 100vw;
+    height: 100dvh;
+    border-radius: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .oui-artifact * {
+    transition: none !important;
+  }
+}

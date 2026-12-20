@@ -29,6 +29,7 @@ export type AuthMode = "read" | "calendar" | "send" | "all";
 export interface PublicStatus {
   state: Exclude<ConnectionState, "connecting">;
   email?: string;
+  picture?: string;
   connectedAt?: number;
   scopes?: string[];
   /** True when the granted scopes include `calendar.events`. */
@@ -44,6 +45,7 @@ export interface GmailSession {
   sub: string;
   /** Verified, lowercase. */
   email: string;
+  picture?: string;
   refreshToken: string;
   scopes: string[];
   connectedAt: number;

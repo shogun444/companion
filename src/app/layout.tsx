@@ -2,6 +2,8 @@ import type { Metadata } from "next";
 import { Inter } from "next/font/google";
 import "maplibre-gl/dist/maplibre-gl.css";
 import "./globals.css";
+import "@/lib/components/artifact.css";
+import "@/components/guitar/studio.css";
 
 // Variable Inter (no fixed weights), so the theme's in-between Medium (560)
 // renders as set.

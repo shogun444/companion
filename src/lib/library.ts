@@ -16,15 +16,18 @@ import { ChatMockCard } from "@/lib/components/chat-mock-card";
 import { DynamicIslandCard } from "@/lib/components/dynamic-island-card";
 import { EmailComposerCard } from "@/lib/components/email-composer-card";
 import { EntityDeepDiveCard } from "@/lib/components/entity-deep-dive-card";
+import { GuitarStudio } from "@/components/guitar/studio";
 import { FullscreenHtmlView } from "@/lib/components/fullscreen-html-view";
 import { CalendarPlan } from "@/components/calendar/calendar-plan";
 import { DataChart, DataKpi, DocDataTable } from "@/components/documents";
+import { ChartRenderer } from "@/components/kit";
 import { GmailSearchResults } from "@/components/gmail-search-results";
 import { GithubBounties } from "@/components/github/github-bounties";
 import { GithubContributions } from "@/components/github/github-contributions";
 import { GithubPullRequests } from "@/components/github/github-pull-requests";
 import { GithubReviewThemes } from "@/components/github/github-review-themes";
 import { NextSteps } from "@/lib/components/next-steps";
+import { StockMarket } from "@/lib/components/stock-market";
 import {
   DecisionCard,
   ReviewRankCard,
@@ -433,10 +436,10 @@ const DocFilterSchema = z.object({
 
 const DataChartComponent = defineComponent({
   name: "DataChart",
-  description: `Chart of an uploaded CSV. x is the group-by column (the x column for scatter), y the measure column; agg defaults to sum with y, count without. Date x columns are bucketed by month unless bucket is set. Includes row references and a Show data table. ${DOC_GROUNDING}`,
+  description: `Chart of an uploaded CSV. x is the group-by column (the x column for scatter), y the measure column; agg defaults to sum with y, count without. Date x columns are bucketed by month unless bucket is set. Use flow for categories, line for time, heatmap for a matrix. Optional final seriesBy is a second column with a few categories, for example region for a monthly trend or a heatmap. Use scatter with seriesBy for colored points. ${DOC_GROUNDING}`,
   props: z.object({
     fileId: z.string(),
-    chart: z.enum(["bar", "line", "pie", "donut", "scatter"]),
+    chart: z.enum(["flow", "heatmap", "bar", "line", "pie", "donut", "scatter"]),
     x: z.string(),
     y: z.string().optional(),
     agg: DocAggEnum.optional(),
@@ -445,11 +448,13 @@ const DataChartComponent = defineComponent({
     sort: z.enum(["value_desc", "value_asc", "label_asc"]).optional(),
     limit: z.number().int().optional(),
     title: z.string().optional(),
+    seriesBy: z.string().optional(),
   }),
   component: ({ props }) =>
     React.createElement(DataChart, {
       fileId: props.fileId,
       chart: props.chart,
+      seriesBy: props.seriesBy,
       x: props.x,
       y: props.y,
       agg: props.agg,
@@ -489,7 +494,7 @@ const DataTableComponent = defineComponent({
 
 const DataKpiComponent = defineComponent({
   name: "DataKpi",
-  description: `KPI tiles for an uploaded CSV, one per metric (column + aggregation), with a row-count footnote. ${DOC_GROUNDING}`,
+  description: `KPI tiles for an uploaded CSV. Each metric requires column and agg. Pass the same filter as the charts and table as the third argument. ${DOC_GROUNDING}`,
   props: z.object({
     fileId: z.string(),
     metrics: z.array(
@@ -499,8 +504,16 @@ const DataKpiComponent = defineComponent({
         label: z.string().optional(),
       }),
     ),
+    filter: z.array(DocFilterSchema).optional(),
   }),
-  component: ({ props }) => React.createElement(DataKpi, { fileId: props.fileId, metrics: props.metrics }),
+  component: ({ props }) => React.createElement(DataKpi, props),
+});
+
+const GuitarStudioComponent = defineComponent({
+  name: "GuitarStudio",
+  description: "Local editable guitar score. Only render an existing session ID supplied by Companion. Never invent an ID.",
+  props: z.object({ sessionId: z.string() }),
+  component: ({ props }) => React.createElement(GuitarStudio, { sessionId: props.sessionId }),
 });
 
 // Calendar plan: the component validates, previews, and creates events only
@@ -535,6 +548,55 @@ const CalendarPlanComponent = defineComponent({
 });
 
 const BaseHtmlView = baseLibrary.components.HtmlView;
+
+const BaseChart = baseLibrary.components.Chart;
+const AnalyticsChartComponent = defineComponent({
+  name: "Chart",
+  description: "Use flow for category comparisons, line for trends with one or more numeric series, heatmap for a matrix, and donut for shares. x names the label column, series lists numeric columns.",
+  props: z.object({
+    type: z.enum(["flow", "heatmap", "bar", "line", "area", "pie", "donut", "scatter"]),
+    data: z.array(z.record(z.string(), z.union([z.string(), z.number()]))),
+    x: z.string().optional(),
+    series: z.array(z.string()).optional(),
+    format: z.enum(["number", "percent"]).optional(),
+    stacked: z.boolean().optional(),
+    height: z.number().optional(),
+  }),
+  component: (renderProps) => {
+    const { type, data, x, series, height } = renderProps.props;
+    const first = data[0] ?? {};
+    const category = x ?? Object.keys(first).find(key => typeof first[key] === "string") ?? Object.keys(first)[0];
+    const keys = series?.length ? series : Object.keys(first).filter(key => key !== category && typeof first[key] === "number");
+    if (type === "line" || type === "flow" || type === "bar" || type === "heatmap") {
+      if (!keys.length) return null;
+      return React.createElement(ChartRenderer, {
+        type: type === "bar" ? "flow" : type,
+        axes: { x: category, y: keys.length === 1 ? keys[0] : "Value" },
+        straight: type === "line" && keys.length > 1,
+        title: keys.length === 1 ? keys[0] : keys.join(" · "),
+        data: data.map(row => ({ label: String(row[category] ?? ""), value: Number(row[keys[0]]) })),
+        series: keys.length === 1 ? undefined : keys.map(key => ({
+          name: key, values: data.map(row => typeof row[key] === "number" ? row[key] : null),
+        })),
+        height,
+      });
+    }
+    if (type === "area" || keys.length !== 1) {
+      return React.createElement("div", { className: "oui-analytics-card oui-chart-panel" }, React.createElement(BaseChart.component, renderProps));
+    }
+    const key = keys[0];
+    const rows = data.filter(row => typeof row[key] === "number");
+    return React.createElement(ChartRenderer, {
+      type,
+      title: key,
+      axes: { x: category, y: key },
+      height,
+      data: type === "scatter"
+        ? rows.filter(row => Number.isFinite(Number(row[category]))).map(row => ({ x: Number(row[category]), y: Number(row[key]) }))
+        : rows.map(row => ({ label: String(row[category] ?? ""), value: Number(row[key]) })),
+    });
+  },
+});
 
 const FullscreenHtmlViewComponent = defineComponent({
   name: "HtmlView",
@@ -715,10 +777,28 @@ const DynamicIslandCardComponent = defineComponent({
     }),
 });
 
+const StockMarketComponent = defineComponent({
+  name: "StockMarket",
+  description:
+    "Interactive stock quote cards with real edge-to-edge area sparklines, authentic monochrome logos, hover scrubbing (card morphs into historical date/price/% with subtle focus blur), and discreet source/as-of caption. Fetches REAL quote + historical data from /api/stocks and caches it by asOf. Call get_stock_data FIRST, write a concise 1-3 sentence conversational summary from the tool result, and pass the resolved ticker symbols, range ('1d'|'5d'|'1mo'|'6mo'|'1y'|'5y'), and exact asOf ISO timestamp returned by get_stock_data. Never render donut/pie charts, Market Snapshot headings, changePct tables, or duplicate metric cards for stock queries.",
+  props: z.object({
+    symbols: z.array(z.string()).min(1).max(12),
+    range: z.enum(["1d", "5d", "1mo", "6mo", "1y", "5y"]).nullish(),
+    asOf: z.string().nullish(),
+  }),
+  component: ({ props }) =>
+    React.createElement(StockMarket, {
+      symbols: props.symbols,
+      range: props.range ?? undefined,
+      asOf: props.asOf ?? undefined,
+    }),
+});
+
 export const library = baseLibrary.extend!({
   components: {
     add: [
       CalendarPlanComponent,
+      GuitarStudioComponent,
       ChannelFrameComponent,
       ChatMockCardComponent,
       DataChartComponent,
@@ -735,8 +815,9 @@ export const library = baseLibrary.extend!({
       GithubReviewThemesComponent,
       NextStepsComponent,
       ReviewRankCardComponent,
+      StockMarketComponent,
     ],
-    override: [FullscreenHtmlViewComponent],
+    override: [FullscreenHtmlViewComponent, AnalyticsChartComponent],
   },
   actions: {
     add: [

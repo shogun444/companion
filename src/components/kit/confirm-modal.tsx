@@ -12,6 +12,7 @@ export interface ConfirmActionModalProps {
   busy?: boolean;
   onConfirm: () => void;
   onCancel: () => void;
+  onDismiss?: () => void;
 }
 
 const FOCUSABLE =
@@ -52,18 +53,19 @@ export function ConfirmActionModal({
   busy = false,
   onConfirm,
   onCancel,
+  onDismiss = onCancel,
 }: ConfirmActionModalProps) {
   const titleId = useId();
   const descId = useId();
   const dialogRef = useRef<HTMLDivElement>(null);
   const cancelRef = useRef<HTMLButtonElement>(null);
-  const onCancelRef = useRef(onCancel);
+  const onCancelRef = useRef(onDismiss);
   const busyRef = useRef(busy);
 
   useEffect(() => {
-    onCancelRef.current = onCancel;
+    onCancelRef.current = onDismiss;
     busyRef.current = busy;
-  }, [onCancel, busy]);
+  }, [onDismiss, busy]);
 
   useEffect(() => {
     if (!open) return;
@@ -112,7 +114,7 @@ export function ConfirmActionModal({
       className="oui-fade-in"
       style={backdropStyle}
       onMouseDown={(event) => {
-        if (event.target === event.currentTarget && !busy) onCancel();
+        if (event.target === event.currentTarget && !busy) onDismiss();
       }}
     >
       <div

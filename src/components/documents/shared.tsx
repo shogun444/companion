@@ -55,6 +55,8 @@ function useSettled(): boolean {
 }
 
 /** The stored document for fileId: loading while hydrating or streaming, then ready or missing. */
+export function useDocumentChatId() { return useContext(DocScopeContext).chatId; }
+
 export function useDoc(fileId: unknown): DocResolution {
   const { chatId } = useContext(DocScopeContext);
   const version = useSyncExternalStore(subscribe, getVersion, serverVersion);
@@ -159,14 +161,14 @@ export function ToggleLink({
       style={{
         justifySelf: "start",
         border: "none",
-        background: "transparent",
-        padding: 0,
+        background: "#f3f3f5",
+        borderRadius: 9,
+        padding: "7px 11px",
         fontSize: 12.5,
         fontWeight: 600,
         color: color.text,
         cursor: "pointer",
-        textDecoration: "underline",
-        textUnderlineOffset: 2,
+
       }}
     >
       {children}

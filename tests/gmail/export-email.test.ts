@@ -87,6 +87,7 @@ test("rich exports include optional recommendations without altering place-only 
   const items = extractEmailItems(program, spec.schema);
   assert.equal(items.length, 3);
   assert.equal(items[2].name, "Dessert stop");
+  assert.equal(items[2].optional, true);
   assert.equal(items[2].imageUrl, undefined);
 });
 
@@ -130,13 +131,14 @@ test("five structured cards survive edits and MIME when one source image fails",
   assert.match(approved.html, /A shorter introduction/);
   const mime = buildMessage(approved);
   assert.match(mime, /To: guest@example.com/);
-  assert.equal((approved.html.match(/<img /g) ?? []).length, 4);
+  assert.equal((approved.html.match(/<img src="https:/g) ?? []).length, 4);
   assert.doesNotMatch(approved.html, /images\.example\.com\/2\.jpg/);
   const encoded = mime.match(/Content-Type: text\/html[^\r]*\r\nContent-Transfer-Encoding: base64\r\n\r\n([\s\S]+?)\r\n--/)?.[1];
   assert.ok(encoded);
   const outgoingHtml = Buffer.from(encoded, "base64").toString();
   for (const name of names) {
-    assert.ok(approved.html.includes(name) && approved.body.includes(name) && outgoingHtml.includes(name));
+    const displayName = name === "The CHILI Restaurant" ? "The Chili Restaurant" : name;
+    assert.ok(approved.html.includes(displayName) && approved.body.includes(name) && outgoingHtml.includes(displayName));
   }
   assert.match(approved.html, /Local snacks/);
   assert.match(approved.html, /href="https:\/\/example\.com\/menu\/4"/);

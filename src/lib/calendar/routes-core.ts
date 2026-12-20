@@ -259,11 +259,22 @@ export async function handleConflicts(
   if (resolved instanceof Response) return resolved;
   const { events, timezone, today, planKey } = resolved;
   // Info rows hold no time, so they never produce occurrences or conflicts.
-  const occurrences = expandOccurrences(events, { today });
+  // Expand the bounded fetch window to cover any one-time event up to 60 days out,
+  // with +1 day margin on timeMax so negative UTC offsets never clip evening events.
+  let maxDays = 15;
+  for (const ev of events) {
+    if (ev.recurrence === "once" && ev.date && isValidDate(ev.date)) {
+      const diff = Math.round(
+        (Date.parse(`${ev.date}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`)) / 86_400_000,
+      );
+      if (diff >= 0) maxDays = Math.max(maxDays, Math.min(60, diff + 1));
+    }
+  }
+  const occurrences = expandOccurrences(events, { today, days: Math.max(14, maxDays) });
   const listed = await listEvents(auth.token, {
     // A day of margin on each side; occurrences are compared in local time.
     timeMin: `${addDays(today, -1)}T00:00:00Z`,
-    timeMax: `${addDays(today, 15)}T00:00:00Z`,
+    timeMax: `${addDays(today, maxDays + 1)}T00:00:00Z`,
     timeZone: timezone,
     fetchImpl: deps.fetchImpl,
   });
@@ -274,7 +285,7 @@ export async function handleConflicts(
     }
     // The plan is still usable; the client shows that conflicts were not checked.
     return json(
-      { timezone, today, occurrences, conflicts: [], conflictsChecked: false, reason: listed.code, upstreamStatus: listed.upstreamStatus, upstreamReason: listed.upstreamReason },
+      { timezone, today, occurrences, existingEvents: [], conflicts: [], conflictsChecked: false, reason: listed.code, upstreamStatus: listed.upstreamStatus, upstreamReason: listed.upstreamReason },
       200,
     );
   }
@@ -282,10 +293,11 @@ export async function handleConflicts(
   const ignoreIds = new Set(
     planKey ? events.map((e) => eventId(planKey, e.key, auth.session.sub)) : [],
   );
-  // All-day entries (holidays, birthdays) do not block time.
-  const timed = listed.events.filter((e) => !e.allDay);
-  const conflicts = findConflicts(occurrences, timed, { ignoreIds });
-  return json({ timezone, today, occurrences, conflicts, conflictsChecked: true }, 200);
+  // All-day and transparent ("free") entries do not block time.
+  const blocking = listed.events.filter((e) => !e.allDay && !e.transparent);
+  const existingEvents = listed.events.filter((e) => !ignoreIds.has(e.id));
+  const conflicts = findConflicts(occurrences, blocking, { ignoreIds });
+  return json({ timezone, today, occurrences, existingEvents, conflicts, conflictsChecked: true }, 200);
 }
 
 // ---------- POST /api/calendar/events ----------

@@ -143,7 +143,7 @@ function utc(y: number, m: number, d: number, h = 0, mi = 0, s = 0): Date | null
   return date;
 }
 
-const SLASH = /^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})$/;
+const SLASH = /^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})(?: ([01]?\d|2[0-3]):([0-5]\d)(?::([0-5]\d))?)?$/;
 
 /** Parses a date in UTC. `hint` picks the order for ambiguous slash dates (default mdy). */
 export function toDate(v: unknown, hint: DateOrder = "mdy"): Date | null {
@@ -168,7 +168,7 @@ export function toDate(v: unknown, hint: DateOrder = "mdy"): Date | null {
     const a = +m[1];
     const b = +m[2];
     const [month, day] = hint === "dmy" ? [b, a] : [a, b];
-    return utc(+m[3], month, day);
+    return utc(+m[3], month, day, Number(m[4] ?? 0), Number(m[5] ?? 0), Number(m[6] ?? 0));
   }
   // "Jan 2026", "January 2026", "Jan 5, 2026", "5 Jan 2026"
   m = /^([A-Za-z]{3,9}\.?)\s+(\d{4})$/.exec(s);

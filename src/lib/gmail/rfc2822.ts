@@ -33,6 +33,12 @@ export class AddressError extends Error {
   }
 }
 
+export interface IcsAttachmentInput {
+  filename: string;
+  content: string;
+  method?: "PUBLISH" | "REQUEST";
+}
+
 export interface RawMessageInput {
   /** Bare address of the sender (the connected account). */
   from: string;
@@ -44,6 +50,10 @@ export interface RawMessageInput {
   /** Optional HTML alternative; produces multipart/alternative. */
   html?: string;
   inlinePhotos?: readonly { id: string; bytes: Buffer }[];
+  /** Optional RFC 5545 `.ics` calendar attachment; wraps message in multipart/mixed. */
+  icsAttachment?: IcsAttachmentInput;
+  scorePdf?: {filename:string;data:string};
+  reportCsv?: {filename:string;data:string};
   /** A single `<msg-id>`. */
   inReplyTo?: string;
   /** Space-separated `<msg-id>` values. */
@@ -150,52 +160,109 @@ export function buildMessage(input: RawMessageInput): string {
   headers.push("MIME-Version: 1.0");
 
   const textPart = base64Lines(toCrlf(input.body));
+  const sanitizeFilename = (raw: string): string => {
+    const cleaned = raw.replace(/[\r\n\0"\\;]/g, "").replace(/[^A-Za-z0-9._-]/g, "-").slice(0, 64);
+    return cleaned.toLowerCase().endsWith(".ics") ? cleaned : `${cleaned || "invitation"}.ics`;
+  };
+
+  let innerContentType: string;
+  let innerBody: string;
+
   if (input.html === undefined) {
-    headers.push("Content-Type: text/plain; charset=UTF-8", "Content-Transfer-Encoding: base64");
-    return `${headers.join(CRLF)}${CRLF}${CRLF}${textPart}${CRLF}`;
+    innerContentType = "text/plain; charset=UTF-8";
+    innerBody = `Content-Transfer-Encoding: base64${CRLF}${CRLF}${textPart}${CRLF}`;
+  } else {
+    const boundary = randomBoundary();
+    innerContentType = `multipart/alternative; boundary="${boundary}"`;
+    const part = (type: string, content: string) =>
+      [
+        `--${boundary}`,
+        `Content-Type: ${type}; charset=UTF-8`,
+        "Content-Transfer-Encoding: base64",
+        "",
+        content,
+      ].join(CRLF);
+    const htmlPart = part("text/html", base64Lines(toCrlf(input.html)));
+    const photos = input.inlinePhotos ?? [];
+    let richPart = htmlPart;
+    if (photos.length) {
+      const related = randomBoundary();
+      const attachments = photos.map(({ id, bytes }) => {
+        if (!/^[a-z0-9-]+@openui\.local$/.test(id)) throw new HeaderInjectionError("Content-ID");
+        return [
+          `--${related}`,
+          id.startsWith("plot-") || id.startsWith("companion-") ? "Content-Type: image/png" : "Content-Type: image/jpeg",
+          "Content-Disposition: inline",
+          "Content-Transfer-Encoding: base64",
+          `Content-ID: <${id}>`,
+          "",
+          base64Lines(bytes),
+        ].join(CRLF);
+      });
+      richPart = [
+        `--${boundary}`,
+        `Content-Type: multipart/related; type="text/html"; boundary="${related}"`,
+        "",
+        htmlPart.replace(`--${boundary}${CRLF}`, `--${related}${CRLF}`),
+        ...attachments,
+        `--${related}--`,
+      ].join(CRLF);
+    }
+    innerBody = [
+      part("text/plain", textPart),
+      richPart,
+      `--${boundary}--`,
+      "",
+    ].join(CRLF);
   }
 
-  const boundary = randomBoundary();
-  headers.push(`Content-Type: multipart/alternative; boundary="${boundary}"`);
-  const part = (type: string, content: string) =>
-    [
-      `--${boundary}`,
-      `Content-Type: ${type}; charset=UTF-8`,
-      "Content-Transfer-Encoding: base64",
-      "",
-      content,
-    ].join(CRLF);
-  const htmlPart = part("text/html", base64Lines(toCrlf(input.html)));
-  const photos = input.inlinePhotos ?? [];
-  let richPart = htmlPart;
-  if (photos.length) {
-    const related = randomBoundary();
-    const attachments = photos.map(({ id, bytes }) => {
-      if (!/^[a-z0-9-]+@openui\.local$/.test(id)) throw new HeaderInjectionError("Content-ID");
-      return [
-        `--${related}`,
-        "Content-Type: image/jpeg",
-        "Content-Disposition: inline",
-        "Content-Transfer-Encoding: base64",
-        `Content-ID: <${id}>`,
-        "",
-        base64Lines(bytes),
-      ].join(CRLF);
-    });
-    richPart = [
-      `--${boundary}`,
-      `Content-Type: multipart/related; type="text/html"; boundary="${related}"`,
-      "",
-      htmlPart.replace(`--${boundary}${CRLF}`, `--${related}${CRLF}`),
-      ...attachments,
-      `--${related}--`,
-    ].join(CRLF);
+  const attachment = input.scorePdf ?? input.reportCsv;
+  if (attachment) {
+    const mixed = randomBoundary();
+    const type = input.scorePdf ? "application/pdf" : "text/csv; charset=UTF-8";
+    const bytes = Buffer.from(attachment.data, input.scorePdf ? "base64" : "utf8");
+    const filename = (attachment.filename.slice(0,-4).replace(/[^A-Za-z0-9._ -]/g,"-").slice(0,100).trim() || "Report") + (input.scorePdf ? ".pdf" : ".csv");
+    headers.push(`Content-Type: multipart/mixed; boundary="${mixed}"`);
+    return [...headers, "", `--${mixed}`, `Content-Type: ${innerContentType}`,
+      ...(input.html===undefined?[]:[""]), innerBody, `--${mixed}`,
+      `Content-Type: ${type}; name="${filename}"`,
+      `Content-Disposition: attachment; filename="${filename}"`,
+      "Content-Transfer-Encoding: base64","",base64Lines(bytes),
+      `--${mixed}--`, ""].join(CRLF);
   }
-  const bodyText = [
-    part("text/plain", textPart),
-    richPart,
-    `--${boundary}--`,
+  if (!input.icsAttachment) {
+    if (input.html === undefined) {
+      headers.push(`Content-Type: ${innerContentType}`, "Content-Transfer-Encoding: base64");
+      return `${headers.join(CRLF)}${CRLF}${CRLF}${textPart}${CRLF}`;
+    }
+    headers.push(`Content-Type: ${innerContentType}`);
+    return `${headers.join(CRLF)}${CRLF}${CRLF}${innerBody}`;
+  }
+
+  const mixed = `si_mix_${randomBytes(18).toString("hex")}`;
+  const icsMethod = input.icsAttachment.method === "REQUEST" ? "REQUEST" : "PUBLISH";
+  const icsName = sanitizeFilename(input.icsAttachment.filename);
+  const icsB64 = base64Lines(toCrlf(input.icsAttachment.content));
+  headers.push(`Content-Type: multipart/mixed; boundary="${mixed}"`);
+  const innerMimePart = input.html === undefined
+    ? [
+        `--${mixed}`,
+        `Content-Type: ${innerContentType}`,
+        innerBody,
+      ].join(CRLF)
+    : [
+        `--${mixed}`,
+        `Content-Type: ${innerContentType}`,
+        "",
+        innerBody,
+      ].join(CRLF);
+  const icsPart = [
+    `--${mixed}`,
+    `Content-Type: text/calendar; charset="UTF-8"; method=${icsMethod}; name="${icsName}"`,
+    `Content-Disposition: attachment; filename="${icsName}"`,
+    "Content-Transfer-Encoding: base64",
     "",
+    icsB64,
   ].join(CRLF);
-  return `${headers.join(CRLF)}${CRLF}${CRLF}${bodyText}`;
+  return `${headers.join(CRLF)}${CRLF}${CRLF}${[innerMimePart, icsPart, `--${mixed}--`, ""].join(CRLF)}`;
 }

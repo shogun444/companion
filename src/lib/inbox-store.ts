@@ -1,5 +1,6 @@
 "use client";
 
+import type { Results } from "./turn-results";
 import type { ChannelType } from "@/lib/components/channel-frame";
 import { itemSource, persistableItems } from "@/lib/gmail/persistence";
 import type { DigestKind, GmailSource } from "@/lib/gmail/summary-context";
@@ -17,7 +18,7 @@ export interface ThreadAttachment {
   previewUrl?: string | null;
 }
 
-export interface ThreadTurn {
+export interface ThreadTurn extends Results {
   id: string;
   role: "user" | "assistant";
   content: string;
@@ -74,6 +75,7 @@ export interface InboxItem {
 const STORAGE_KEY = "smart-inbox:threads:v12";
 
 /** Reserved conversation opened by the sidebar Personal Assistant entry. */
+export const GUITAR_ITEM_ID = "guitar-studio";
 export const ASSISTANT_ITEM_ID = "assistant-home";
 
 const SKETCH_HTML = `<!doctype html>

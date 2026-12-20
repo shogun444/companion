@@ -75,18 +75,46 @@ export async function POST(req: Request) {
     return badRequest("model is not available in this agent");
   }
 
+  // The headless adapter replays tool outputs as JSON strings. Keep UI-only
+  // snapshots out of all subsequent model turns.
+  for (const message of messages) for (const part of message.parts) {
+    if (part.type !== "dynamic-tool" || part.state !== "output-available") continue;
+    if (!["get_stock_data","present_places"].includes(part.toolName)) continue;
+    try {
+      const value = typeof part.output === "string" ? JSON.parse(part.output) : part.output;
+      if (value && typeof value === "object") {
+        delete value.snapshot;
+        part.output = value;
+      }
+    } catch { /* Legacy plain text result. */ }
+  }
+  const snapshots = new Map<string,unknown>();
   const modelMessages = await convertToModelMessages(messages);
   const question = modelMessages.at(-1);
   if (question?.role !== "user") {
     return badRequest("messages must end with a user message");
   }
 
+  const text = typeof question.content==="string" ? question.content : question.content.map(p=>p.type==="text"?p.text:"").join(" ");
+  const request=text.split("Follow-up request: ").at(-1)!.split("\n\n")[0];
+  const lookup=!/\b(?:email|draft|send|explain|define|code|fictional|what is a)\b/i.test(request);
+  const market=lookup && /\b(?:stock prices?|stocks?|share prices?|tickers?|market performance|(?:gold|silver) prices?|(?:gold|silver|apple|tesla|meta|nvidia|google|microsoft|alphabet|amazon|reliance|infosys|tcs) .*?(?:doing|performing|today|this week|price))\b|\$[A-Z]{1,6}\b/i.test(request);
+  const venues=lookup && /\b(?:restaurants?|caf[eé]s?|hotels?|steakhouses?|coffee shops?|places to eat)\b/i.test(request) && /\b(?:in|near|around|best|top|recommend|find)\b/i.test(request);
+
   const result = streamText({
     model: openai.chat(model),
     // The date lets the model default GitHub components to the current year.
     system: `${generateSystemPrompt({ cloud: true, library, promptOptions })}\n\nCurrent date (UTC): ${new Date().toISOString().slice(0, 10)}`,
     messages: modelMessages,
-    tools: createAppTools(openui),
+    tools: createAppTools(openui,(id,data)=>snapshots.set(id,data)),
+    prepareStep:({stepNumber,steps})=>{
+      if(stepNumber===0 && market) return {toolChoice:{type:"tool",toolName:"get_stock_data"}};
+      if(stepNumber===0 && venues) return {toolChoice:{type:"tool",toolName:"universal_lookup"}};
+      if(stepNumber===1 && venues && steps[0]?.toolResults.some(t=>t.toolName==="universal_lookup")){
+        return {toolChoice:{type:"tool",toolName:"present_places"}};
+      }
+      return {};
+    },
     stopWhen: stepCountIs(5),
     reasoning: "low",
     abortSignal: req.signal,
@@ -102,7 +130,14 @@ export async function POST(req: Request) {
   });
 
   return createUIMessageStreamResponse({
-    stream: toUIMessageStream({ stream: result.stream }),
+    stream: toUIMessageStream({ stream: result.stream }).pipeThrough(new TransformStream({
+      transform(chunk, controller) {
+        if (chunk.type === "tool-output-available" && snapshots.has(chunk.toolCallId)) {
+          controller.enqueue({...chunk,output:{...chunk.output as object,snapshot:snapshots.get(chunk.toolCallId)}});
+          snapshots.delete(chunk.toolCallId);
+        } else controller.enqueue(chunk);
+      }
+    })),
   });
 }
 

@@ -81,3 +81,11 @@ test("diagnostics never contain values", () => {
   const names = configMissingNames({ GMAIL_SESSION_SECRET: "short-secret-value" });
   assert.ok(!names.join(",").includes("short-secret-value"));
 });
+
+test("Vercel production redirects OAuth to the production origin instead of loopback", () => {
+  const env = { ...base, GOOGLE_REDIRECT_URI: "http://localhost:3000/api/gmail/callback",
+    VERCEL_ENV: "production", VERCEL_PROJECT_PRODUCTION_URL: "app.example.org" };
+  assert.equal(ok(env).redirectUri.href,"https://app.example.org/api/gmail/callback");
+  assert.equal(ok({...env,VERCEL_ENV:"development"}).appOrigin,"http://localhost:3000");
+  assert.equal(ok({...env,GOOGLE_REDIRECT_URI:"https://other.example.org/api/gmail/callback"}).appOrigin,"https://other.example.org");
+});

@@ -4,7 +4,7 @@ export { MetricCard, MetricRow } from "./metrics";
 export type { MetricCardProps, MetricRowProps } from "./metrics";
 export { DataTable } from "./data-table";
 export type { DataTableColumn, DataTableProps } from "./data-table";
-export { ChartRenderer, MAX_BARS } from "./chart-renderer";
+export { ChartRenderer } from "./chart-renderer";
 export type { ChartDatum, ChartRendererProps, ChartType, ScatterDatum } from "./chart-renderer";
 export { ActivityHeatmap, DEFAULT_HEATMAP_LEVELS } from "./activity-heatmap";
 export type { ActivityHeatmapProps, HeatmapDay } from "./activity-heatmap";

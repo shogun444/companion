@@ -1,0 +1,140 @@
+.agent-work {
+  --activity-muted: #777b85;
+  --activity-line: #e1e4e9;
+  color: #4c515b;
+  font-size: 13px;
+  line-height: 1.55;
+  padding: 2px 0 12px;
+  overflow-wrap: anywhere;
+}
+.agent-work button {
+  border: 0;
+  background: none;
+  font: inherit;
+  color: inherit;
+  padding: 0;
+  cursor: pointer;
+}
+.agent-work button:disabled { cursor: default; }
+.agent-work small {
+  color: var(--activity-muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.agent-work .agent-summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 30px;
+  padding: 3px 7px;
+  margin-left: -7px;
+  font-weight: 500;
+  border-radius: 9px;
+  transition: background .16s, color .16s;
+}
+.agent-summary:not(:disabled):hover { background: #11182708; color: #121826; }
+.agent-summary svg:first-child { color: #656d7b; }
+.agent-summary small {
+  border-left: 1px solid var(--activity-line);
+  padding-left: 9px;
+  margin-left: 2px;
+  line-height: 1.05;
+  font-weight: 400;
+}
+.agent-summary svg:last-child {
+  width: 14px;
+  color: var(--activity-muted);
+  transition: transform .2s ease;
+}
+.agent-summary[aria-expanded=true] svg:last-child { transform: rotate(180deg); }
+.agent-steps:not([hidden]) {
+  padding: 4px 0 2px;
+  animation: agent-open .18s ease-out;
+}
+.agent-branch {
+  position: relative;
+  padding: 4px 0 9px 27px;
+  max-width: 620px;
+}
+.agent-branch::before {
+  content: "";
+  position: absolute;
+  left: 8px;
+  top: -8px;
+  bottom: -8px;
+  width: 1px;
+  background: var(--activity-line);
+}
+.agent-branch:last-child::before { bottom: auto; height: 18px; }
+.agent-node {
+  position: absolute;
+  left: 0;
+  top: 6px;
+  width: 16px;
+  height: 16px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: #e8f1ff;
+  color: #1468d5;
+}
+.agent-node svg { width: 12px; height: 12px; stroke-width: 2.4; }
+.agent-node[data-failed=true] { background: #fff0e7; color: #bd500c; }
+.agent-node i { width: 6px; height: 6px; background: currentColor; border-radius: 50%; }
+.agent-step-title, .agent-publisher, .agent-working {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 9px;
+}
+.agent-step-title span { color: var(--activity-muted); }
+.agent-sources { display: grid; gap: 7px; margin-top: 7px; justify-items: start; }
+.agent-publisher { min-width: 0; max-width: 100%; gap: 5px; }
+.agent-domain, .agent-publisher a {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+.agent-domain { color: #616671; margin-right: 5px; }
+.agent-yahoo {
+  background: #6001d2;
+  color: white;
+  border-radius: 5px;
+  width: 17px;
+  height: 17px;
+  text-align: center;
+  font: italic 800 13px/16px Arial, sans-serif;
+  letter-spacing: -.9px;
+}
+.agent-publisher a {
+  padding: 3px 7px 3px 9px;
+  border-radius: 8px;
+  background: white;
+  box-shadow: inset 0 0 0 1px #151e3012, 0 1px 2px #151e3006;
+  color: #363e4d;
+  text-decoration: none;
+  font-weight: 500;
+  transition: color .16s, background .16s;
+}
+.agent-publisher a span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  max-width: 28ch;
+}
+.agent-publisher a svg { width: 12px; height: 12px; color: #858c99; flex: none; }
+.agent-publisher a:hover { background: #edf5ff; color: #0066d6; }
+.agent-work :is(a,button):focus-visible { outline: 2px solid #007aff; outline-offset: 3px; }
+.agent-working { padding: 5px 0; min-height: 32px; color: #646c79; }
+.agent-working>span:first-child { display: grid; grid-template-columns: repeat(3,4px); gap: 2px; }
+.agent-working i { width: 4px; height: 4px; background: currentColor; border-radius: 1px; animation: agent-travel 960ms linear infinite; }
+.agent-working i:nth-child(5) { animation: none; opacity: .22; }
+@keyframes agent-open { from { opacity: 0; transform: translateY(-3px); } }
+@keyframes agent-travel { 0%,100% { opacity: 1; } 75%,94% { opacity: .15; } }
+@media(prefers-reduced-motion:reduce) {
+  .agent-working i, .agent-steps:not([hidden]) { animation: none; }
+  .agent-summary svg:last-child { transition: none; }
+}

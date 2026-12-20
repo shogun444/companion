@@ -14,6 +14,7 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
   type PointerEvent as ReactPointerEvent,
 } from "react";
+import { MailFilledGlyph } from "@/components/brand-mark";
 import type { GmailSource } from "@/lib/gmail/summary-context";
 
 export interface GmailSourcesPopoverProps {
@@ -28,23 +29,7 @@ const OPEN_DELAY_MS = 150;
 const CLOSE_DELAY_MS = 250;
 
 function EnvelopeIcon({ size = 14 }: { size?: number }) {
-  return (
-    <svg
-      width={size}
-      height={size}
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.9"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-      style={{ flexShrink: 0 }}
-    >
-      <rect x="3" y="5" width="18" height="14" rx="2.5" />
-      <path d="m4 7 8 6 8-6" />
-    </svg>
-  );
+  return <MailFilledGlyph size={size} />;
 }
 
 /** Splits "Name <email>" into its parts; a bare address yields an empty name. */

@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="480" height="480" viewBox="0 0 180 180"><title>OpenUI dog playing guitar</title><g fill="white" stroke="black" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round">
+<g transform="translate(12.00 103.00)"><g transform="scale(0.000)"><g fill="black" transform="rotate(-14)"><ellipse rx="3.6" ry="2.6" stroke="none"/><path d="M2.4 0V-12l9 -2V-2" stroke-width="2.5" fill="none"/><ellipse cx="9" cy="-2" rx="3.6" ry="2.6" stroke="none"/></g></g></g><g transform="translate(146.24 74.50)"><g transform="scale(0.707)"><g fill="black" transform="rotate(12)"><ellipse rx="3.6" ry="2.6" stroke="none"/><path d="M2.4 0V-12l9 -2V-2" stroke-width="2.5" fill="none"/><ellipse cx="9" cy="-2" rx="3.6" ry="2.6" stroke="none"/></g></g></g><g transform="translate(21.06 66.00)"><g transform="scale(1.000)"><g fill="black" transform="rotate(-14)"><ellipse rx="3.6" ry="2.6" stroke="none"/><path d="M2.4 0V-12q0 4 5 5" stroke-width="2.5" fill="none"/></g></g></g><g transform="translate(146.84 37.50)"><g transform="scale(0.707)"><g fill="black" transform="rotate(12)"><ellipse rx="3.6" ry="2.6" stroke="none"/><path d="M2.4 0V-12q0 4 5 5" stroke-width="2.5" fill="none"/></g></g></g>
+<g transform="rotate(0.0 56 138)"><path d="M57 144Q34 151 29 133Q16 130 24 122Q24 114 32 119Q41 116 39 128Q43 136 56 132Z"/></g>
+<path d="M55 127Q48 132 53 139Q49 143 53 148C40 153 43 165 56 165H71Q78 164 75 156L73 143Q82 148 92 143L90 155Q86 165 97 165H111Q126 163 119 153L113 148Q118 142 114 138Q118 129 110 124Z"/>
+<path stroke-width="2.4" d="M54 164L55 160M61 164L62 160M104 164L103 160M111 164L110 160"/>
+<g transform="translate(0 2.00)"><path d="M65 82Q43 91 49 117L57 134Q79 144 112 131L129 107Q119 89 101 83Z"/>
+<g transform="rotate(-22.00 82 117)"><path d="M99 111L143 111V123H99Z" fill="black"/>
+<path d="M139 110L157 108Q161 108 161 112V122Q161 126 157 126L139 124Z"/>
+<path d="M144 109V106M151 108V105M157 108V105M144 125V128M151 126V129M157 126V129"/>
+<path d="M37 117C37 96 56 88 71 96C84 104 87 94 97 98C115 104 115 131 97 136C87 140 81 131 70 138C53 147 37 136 37 117Z"/>
+<circle cx="85" cy="117" r="11" stroke-width="1.5"/><circle cx="85" cy="117" r="8" fill="black" stroke="none"/>
+<path d="M60 111V123" stroke-width="5"/>
+<path d="M61 115H139M61 119H139" stroke-width=".8"/><path d="M79 115H138M79 119H138M111 112V122M117 112V122M123 112V122M134 112V122" stroke="white" stroke-width=".8"/>
+<path d="M121 123C121 133 137 132 137 123V116Q136 110 132 113Q129 109 126 113Q121 112 121 118Z" stroke-width="3"/><path d="M126 114V117M132 114V117" stroke-width="1.7"/>
+</g>
+<g transform="rotate(0.00 54 106)"><path d="M54 96Q42 101 50 113L67 124C77 131 86 120 78 113L64 102"/><path d="M80 118L76 117M77 124L74 122" stroke-width="2"/></g>
+<g transform="rotate(0.00 82 88)"><g transform="translate(82 56) scale(1.24) translate(-79 -90)" stroke-width="3.1">
+<path stroke="none" d="M40 98Q40 83 54 78Q62 60 77 60Q96 61 105 80Q126 94 112 105Q104 119 79 120Q47 119 40 98"/>
+<path fill="none" d="M51 82C42 87 37 101 44 101 M46 99Q42 109 49 109Q50 115 55 111 M57 103Q54 110 58 113 M54 77Q58 71 64 73 M62 67Q68 62 73 68 M74 61Q82 57 85 71 M89 71Q93 66 97 70 M99 73Q104 74 104 80 M108 83C116 89 121 100 114 102 M112 100Q114 108 108 110Q106 115 102 111 M101 103Q104 109 100 113 M60 114Q62 119 68 117Q71 121 75 120 M83 120Q88 121 91 117Q97 119 99 114 M54 101Q55 97 58 95 M101 95Q104 98 104 102"/>
+<g fill="black" stroke="none"><ellipse cx="68.5" cy="90" rx="3.3" ry="3.6"/><ellipse cx="90" cy="90" rx="3.3" ry="3.6"/><path d="M75 97C75 94 83 94 83 97Q83 100 79 101Q75 100 75 97"/></g>
+<g stroke="none"><circle cx="68.5" cy="88.5" r=".94"/><circle cx="90" cy="88.5" r=".94"/></g>
+<path stroke-width="2.45" d="M74.5 104C75 113 83 113 83.5 104 M70 102Q74 108 79 101Q84 108 88 102"/><path stroke-width="1.35" d="M79 101V106"/>
+</g></g></g>
+</g></svg>
