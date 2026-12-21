@@ -6,6 +6,7 @@
 Drop in a tab. Hear the riff. See every note on the fretboard.</p>
 <p align="center">
   <a href="https://openui-inbox.shogun444.tech/">Open Companion</a> ·
+  <a href="#live-demo">Live demo</a> ·
   <a href="#architecture">Architecture</a> ·
   <a href="GUITAR-STUDIO.md">Practice controls</a> ·
   <a href="#quickstart">Quickstart</a>
@@ -15,7 +16,13 @@ https://github.com/user-attachments/assets/6a6c7e8d-b88b-4c8c-8241-2eea74417e71
 
 <p align="center"><a href="https://openui-inbox.shogun444.tech/demo/companion.mp4">Watch in 1080p</a> · 1 min 45 sec · <a href="public/demo/companion.srt">English captions</a></p>
 
-**One line of OpenUI Lang opens an entire guitar studio.** The same component can load a six-bar screenshot or an eleven-page arrangement. The size of the OpenUI program stays the same because it carries a session ID. The music lives in the score.
+## Live demo
+
+https://github.com/user-attachments/assets/b635c5df-46d0-406b-9d33-e5f772d97e77
+
+**Playing along at 138 BPM.** Watch the cursor on the left and my fretting hand on the right. I synced the two recordings at the mouse click and muted the screen recording. Everything you hear comes from the guitar camera.
+
+**One line of OpenUI Lang opens the studio.** The same component can load a six-bar screenshot or an eleven-page arrangement. The program carries a session ID, so its size stays independent of the number of notes.
 
 | One local run · *Another Love* | Pages read | Measures | Musical events | Python reader time |
 | --- | ---: | ---: | ---: | ---: |
@@ -33,9 +40,24 @@ The hosted guitar example and supported practice commands work without a model k
 
 Companion extends OpenUI’s Intelligent UI Library with components for music, dashboards, email and scheduling. **Two paths produce OpenUI Lang. Both use the same parser, React renderer and library of 71 components.**
 
-![Local tab imports and model-backed chat converge in OpenUI. Guitar Studio restores a saved session or reads the tab, then shares one score across notation, playback and export.](docs/guitar-architecture.svg)
-
 ### 1. Who writes the OpenUI program?
+
+```mermaid
+flowchart TD
+    chat([Companion composer])
+    chat -->|Tab import| session[Bind file to session ID]
+    chat -->|Model request| gateway[OpenUI Gateway]
+    session --> local[Write OpenUI Lang locally]
+    gateway --> stream[Stream OpenUI Lang]
+    local --> parser[OpenUI Lang parser]
+    stream --> parser
+    parser --> renderer[OpenUI React renderer]
+    renderer --> studio["GuitarStudio(sessionId)"]
+    renderer --> cards[Email, calendar and data components]
+
+    classDef runtime fill:#15355b,stroke:#599bea,color:#ffffff
+    class parser,renderer runtime
+```
 
 | | Guitar import | Model-backed UI request |
 | --- | --- | --- |
@@ -83,6 +105,26 @@ The empty array means the parser reported zero errors. To inspect the integratio
 </details>
 
 ### 2. The parser reads space as musical time
+
+```mermaid
+flowchart TD
+    studio([Guitar Studio]) --> saved{Saved session?}
+    saved -->|Yes| db[(IndexedDB)]
+    saved -->|No| reader[Python reader finds strings and bars]
+    reader --> textLayer{Positioned fret text?}
+    textLayer -->|Yes| glyphs[Align glyphs to strings]
+    textLayer -->|No| pixels[Recognize digits from pixels]
+    glyphs --> timing[Group notes and reconstruct rhythm]
+    pixels --> timing
+    timing --> score[TypeScript score and timeline]
+    db --> score
+    score --> view[Notation and fretboard]
+    score --> audio[Web Audio playback]
+    score --> share[PDF and Gmail]
+
+    classDef engine fill:#12483f,stroke:#49af99,color:#ffffff
+    class timing,score engine
+```
 
 OpenUI parses the interface program. Companion’s separate [Python parser](scripts/guitar/reader.py) finds groups of six evenly spaced lines on each page. The vertical position of a digit identifies its string. Bar lines divide the horizontal axis into measures.
 
