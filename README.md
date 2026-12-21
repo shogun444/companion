@@ -15,27 +15,76 @@ https://github.com/user-attachments/assets/6a6c7e8d-b88b-4c8c-8241-2eea74417e71
 
 <p align="center"><a href="https://openui-inbox.shogun444.tech/demo/companion.mp4">Watch in 1080p</a> · 1 min 45 sec · <a href="public/demo/companion.srt">English captions</a></p>
 
-Writing a full arrangement in notation software can take days. When the tab already exists, Guitar Studio can turn the whole PDF into an editable score in seconds. In one local run, the reader processed **11 pages of *Another Love* in 0.25 seconds**, reconstructing 104 bars and 1,292 events.
+**One line of OpenUI Lang opens an entire guitar studio.** The same component can load a six-bar screenshot or an eleven-page arrangement. The size of the OpenUI program stays the same because it carries a session ID. The music lives in the score.
+
+| One local run · *Another Love* | Pages read | Measures | Musical events | Python reader time |
+| --- | ---: | ---: | ---: | ---: |
+| Full tab PDF | 11 | 104 | 1,292 | **0.25 s** |
+
+## Try it in a minute
+
+1. Open [Companion](https://openui-inbox.shogun444.tech/) → **Examples → Guitar Studio · Fingerstyle practice**. The first time you open it, the reader processes [the original screenshot](public/examples/guitar-tab.png). The example prompt sets 138 BPM.
+2. Press **Play**. Watch the first two notes on the fretboard. The open D string and the fifth fret on the A string produce the same pitch. Switch between **Frets** and **Notes** to see it.
+3. In the same chat, ask **“Loop measures 2–4 at 50% speed and show me the notes.”** Click a fret, type a correction and listen on the next pass. Export the edited score with **PDF**.
+
+The hosted guitar example and supported practice commands work without a model key. The [developer-key chat route](src/lib/local-demo.ts) and OpenUI Cloud storage are limited to local development. Use the [quickstart](#quickstart) to exercise model-backed chat.
 
 ## Architecture
 
-**OpenUI Lang describes the workspace. The guitar parser describes the music.** The two meet at a session ID. That lets a single line of OpenUI Lang open a thousand-event score without asking a model to generate or repeat a single fret.
+Companion extends OpenUI’s Intelligent UI Library with components for music, dashboards, email and scheduling. **Two paths produce OpenUI Lang. Both use the same parser, React renderer and library of 71 components.**
 
-![From a PDF or screenshot through the OpenUI renderer, text or optical recognition, rhythm reconstruction and the shared score to playback, editing and export](docs/guitar-architecture.svg)
+![Local tab imports and model-backed chat converge in OpenUI. Guitar Studio restores a saved session or reads the tab, then shares one score across notation, playback and export.](docs/guitar-architecture.svg)
 
-### 1. One line opens the studio
+### 1. Who writes the OpenUI program?
 
-For ordinary chat, the model streams OpenUI Lang and the browser renders it against Companion’s [component library](src/lib/library.ts). For a recognized tab request, the [composer](src/components/cloud-chat.tsx) takes a shorter path. It [binds the attachment and prompt to a session](src/lib/guitar/session.ts) and writes the program directly. The bundled example uses this exact call.
+| | Guitar import | Model-backed UI request |
+| --- | --- | --- |
+| Input | Screenshot or PDF plus a practice request | A chat request and relevant context |
+| Program author | [Companion’s session router](src/lib/guitar/session.ts#L33) | A model through [OpenUI Gateway](src/app/api/chat/route.ts#L104) |
+| How it works | Bind the attachment to an ID and emit a component call | Generate a system prompt from the [library spec](src/generated/spec.json) and stream the response |
+| Execution | The [composer returns early](src/components/cloud-chat.tsx#L1731) before model inference | The [chat provider](src/components/cloud-chat.tsx#L4111) streams the response to the browser |
+
+Here is the entire OpenUI Lang program for the [fingerstyle example](src/lib/examples.ts#L26).
 
 ```text
 root = GuitarStudio("99e92f854c65")
 ```
 
-The standard OpenUI renderer passes that ID to the [React studio](src/components/guitar/studio.tsx). The studio checks IndexedDB first. On a new import, [Next.js locally](src/app/api/guitar/route.ts) or [a Python function on Vercel](api/score.py) runs the same reader. Transcription needs no model call.
+Companion [registers the component](src/lib/library.ts#L512) with `defineComponent` from `@openuidev/react-lang`. Its contract is a single typed property. The [library extension](src/lib/library.ts#L797) makes that contract available to the renderer.
+
+```tsx
+const GuitarStudioComponent = defineComponent({
+  name: "GuitarStudio",
+  description: "Local editable guitar score. Only render an existing session ID supplied by Companion. Never invent an ID.",
+  props: z.object({ sessionId: z.string() }),
+  component: ({ props }) => React.createElement(GuitarStudio, { sessionId: props.sessionId }),
+})
+```
+
+The [OpenUI React renderer](src/components/cloud-chat.tsx#L801) resolves the component and passes the ID to the [studio](src/components/guitar/studio.tsx#L7). The [session loader](src/lib/guitar/session.ts#L115) looks up the chat and session in IndexedDB. A saved score opens with its edits and practice settings. A new score goes to the Python reader through [Next.js locally](src/app/api/guitar/route.ts) or [a Vercel function](api/score.py).
+
+<details>
+<summary><strong>Verify the OpenUI integration with the installed parser</strong></summary>
+
+After `npm ci`, run this from the repository root. It parses the example against the same generated schema used by Companion.
+
+```sh
+node -e "const s=require('./src/generated/spec.json'); const p=require('@openuidev/lang-core').createParser(s.schema,'root'); const r=p.parse('root = GuitarStudio('+JSON.stringify('99e92f854c65')+')'); console.log(Object.keys(s.components).length,r.root.typeName,r.root.props,r.meta.errors)"
+```
+
+Expected output for this revision
+
+```text
+71 GuitarStudio { sessionId: '99e92f854c65' } []
+```
+
+The empty array means the parser reported zero errors. To inspect the integration in a browser, open the example on a fresh device and watch the Network panel. The first import calls `/api/score` on Vercel or `/api/guitar` locally. Changing loop speed on the loaded score needs neither another import nor a chat completion.
+
+</details>
 
 ### 2. The parser reads space as musical time
 
-The [Python parser](scripts/guitar/reader.py) finds groups of six evenly spaced lines on each page. The vertical position of a digit identifies its string. Bar lines divide the horizontal axis into measures.
+OpenUI parses the interface program. Companion’s separate [Python parser](scripts/guitar/reader.py) finds groups of six evenly spaced lines on each page. The vertical position of a digit identifies its string. Bar lines divide the horizontal axis into measures.
 
 - **Text PDFs** provide fret characters and their coordinates. The reader aligns those characters with the strings.
 - **Screenshots and scans** need optical recognition. The reader removes staff lines, matches glyphs and joins adjacent digits into frets such as `12`.
@@ -43,20 +92,18 @@ The [Python parser](scripts/guitar/reader.py) finds groups of six evenly spaced 
 
 ### 3. One score drives every view
 
-Open **Examples → Guitar Studio · Fingerstyle practice**. It reads [this six-bar screenshot](public/examples/guitar-tab.png) at 138 BPM. The first beat shows why a tab needs both a physical position and a musical pitch.
+The screenshot yields **6 measures and 48 events**. Its first two events share an onset. Keeping both matters when a guitarist wants to practice the bass and melody independently.
 
 | Bar | Tick | String | Fret | Sounding pitch in standard tuning |
 | --- | --- | --- | --- | --- |
 | 1 | 0 | 4 · D | 0 | D3 · MIDI 50 |
 | 1 | 0 | 5 · A | 5 | D3 · MIDI 45 + 5 = 50 |
 
-Both strings sound **D3**. The [music engine](src/lib/guitar/music.ts) keeps their fingerings separate, adds the capo offset and builds a timeline shared by the notation, fretboard and [sampled guitar player](src/lib/guitar/audio.ts). Try a follow-up in the same chat.
+Both strings sound **D3**. The [music engine](src/lib/guitar/music.ts) computes sounding pitch from the open string, fret and capo. It keeps each string and voice on the event so the player can isolate either part. VexFlow draws the score, the fretboard shows the fingerings and [Web Audio](src/lib/guitar/audio.ts) schedules guitar samples from the same timeline.
 
-> Loop measures 2–4 at 50% speed and show me the notes.
+**What happens at half speed?** At 138 BPM, a sixteenth note lasts about 109 ms. At 50% playback speed it lasts 217 ms. The [command parser](src/lib/guitar/music.ts#L257) extracts the range, speed and display mode. The [active workspace](src/components/guitar/workspace.tsx#L312) applies those settings to the existing score. The original tempo and pitches stay intact.
 
-The command updates the active session without rereading the file. Click a fret and type a correction. Hear it on the next loop, then export the edited score as a PDF or attach it to a Gmail draft.
-
-## Where to check the transcription
+## Reader benchmarks
 
 | Local reader run | Pages | Bars | Events | Bars flagged for review | Reader time |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -69,7 +116,13 @@ These timings start with the file in memory and exclude upload, startup and rend
 
 ## Beyond Guitar Studio
 
-The same OpenUI library renders an editable Gmail draft, a Calendar event for practice and a map for planning a trip. The demo follows the score into Gmail, then shows how a day out becomes an invitation with RSVP buttons. You review the details before sending or scheduling.
+Companion uses the same component library for tasks that need different controls. The [demo](https://openui-inbox.shogun444.tech/demo/companion.mp4) follows a score into a Gmail draft, puts practice time on a calendar and turns a day out into an RSVP invitation.
+
+| Workflow | How the interface is built |
+| --- | --- |
+| Gmail and Calendar | Registered `EmailComposerCard` and `CalendarPlan` components let users review drafts and events before acting. |
+| Document analysis | `DataKpi`, `DataChart` and `DataTable` display computed results from uploaded data. |
+| Travel and markets | The [chat host](src/components/cloud-chat.tsx#L3648) can render structured place and stock results directly in React alongside OpenUI responses. |
 
 ## Quickstart
 
@@ -81,4 +134,4 @@ python -m pip install -r requirements.txt
 npm run dev
 ```
 
-Open [localhost:3000](http://localhost:3000) and choose **Examples → Guitar Studio · Fingerstyle practice**. Keep `OPENUI_LOCAL_DEMO=1` limited to local development.
+Open [localhost:3000](http://localhost:3000) and choose **Examples → Guitar Studio · Fingerstyle practice**. For model-backed chat, set `OPENUI_LOCAL_DEMO=1` and configure `THESYS_API_KEY` in your local server’s `.env.local`, then restart the dev server. Keep developer-key access local.
