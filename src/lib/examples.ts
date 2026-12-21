@@ -45,6 +45,8 @@ export const examples = [
     `root = Col([Text("December 18 · Saved example, not live quotes"), Table(["Company", "Close (USD)", "Change"], [["Apple", "337.76", "+2.75%"], ["NVIDIA", "141.22", "+2.50%"], ["Meta", "712.46", "+1.23%"]])])`,
     "And Google and gold?", "In the same saved snapshot, Alphabet rose 0.92% to $282.49 and gold futures fell 1.52% to $3,677.90."),
   example("outing-example", "My Assistant · A day in Siliguri",
+    "What arrived in my inbox?",
+    `root = Col([Text("Example inbox", "lg"), Table(["From", "Subject"], [["Guitar Studio", "Your practice score"], ["My Assistant", "Goa trip ideas"], ["Calendar", "Practice reminder"]])])`,
     "My sister is upset with me. What should I do?",
     "Give her room to tell you what hurt. Apologize for your part and ask what would help. If she feels like meeting, suggest something easy to leave open-ended.",
     "Where could we spend December 24 together in Siliguri?",
@@ -57,6 +59,6 @@ export const examples = [
         stop("Savin Kingdom", "Dagapur, Siliguri", "Amusement park", "Try a few rides.", 26.75, 88.411),
         stop("Bengal Safari", "Salugara, Siliguri", "Wildlife", "Plan a forest safari.", 26.797, 88.456),
       ] },
-    "Draft an invitation with the places and an RSVP.",
+    "Draft an invitation with these places, photos and an RSVP.",
     `root = Col([EmailComposerCard(["sister@example.com"], "A day together in Siliguri · December 24 (RSVP)", "Hey, I’m sorry I hurt you. I’d love to listen if you feel like talking. Would you like to meet for coffee at City Centre on December 24? We could visit Salugara Monastery or browse Hong Kong Market. If you feel like an adventure, there’s also Coronation Bridge, Savin Kingdom or Bengal Safari. No pressure. Let me know what feels right.", "When", "December 24", "Location", "Siliguri", "Review the date and recipient before sending.", "Warm")])`),
 ];

@@ -43,7 +43,15 @@ export function earlierDraftResults(turns: readonly FlowTurn[], draftIndex: numb
   if (/\b(?:charts?|graphs?|tables?)\b/i.test(request))
     return preceding.findLast(t=>t.role==="assistant" && !t.gmailDraft && /\b(?:Data)?(?:Chart|Table|Kpi)\s*\(/.test(t.content));
   if (!refersBack) return undefined;
-  return preceding.findLast((turn) => turn.role === "assistant" && !turn.gmailDraft && (turn.stocks?.length || turn.places?.length || EMAIL_RESULTS_RE.test(turn.content)));
+  const last = preceding.findLast(turn => turn.role === "assistant" && !turn.gmailDraft &&
+    (turn.stocks?.length || turn.places?.length || EMAIL_RESULTS_RE.test(turn.content)));
+  // A map click narrows the view, but a ranked request needs the original list.
+  const selected = last?.places;
+  if (last?.localOnly && selected?.length && /\b(?:top|first)\s+/i.test(request)) {
+    return preceding.findLast(t => !t.localOnly && t.role === "assistant" && !t.gmailDraft &&
+      selected.every(p => t.places?.some(place => place.id === p.id && place.name === p.name))) ?? last;
+  }
+  return last;
 }
 
 export function hasComposer(content: string): boolean {

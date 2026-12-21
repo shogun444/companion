@@ -57,7 +57,8 @@ test("map selection and subsequent top three email use the original ranked resul
   const context=draftContextForTurn(turns,3,schema,x=>x);
   assert.equal(context?.emailItems.length,3);
   const email=buildDraftEmail("My picks",context?.emailItems);
-  assert.equal(email.html.match(/<img /g)?.length,3);
+  // Count the ranked photos separately from decorative CID artwork.
+  assert.deepEqual([...email.html.matchAll(/<img src="https:\/\/images\.example\.com\/([A-Za-z]+)\.jpg"/g)].map(m=>m[1]), ["Alpha","Bravo","Charlie"]);
   assert.doesNotMatch(email.html,/Delta/);
   turns[2].content="Draft an email about my dentist appointment";
   assert.equal(draftContextForTurn(turns,3,schema,x=>x)?.emailItems.length,0);
