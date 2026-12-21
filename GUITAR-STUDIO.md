@@ -8,7 +8,7 @@ python -m pip install --target .data/guitar-deps -r scripts/guitar/requirements.
 npm run dev
 ```
 
-The existing development launcher sets OPENUI_LOCAL_DEMO. The import and lesson routes use the app's loopback guard. A production build can compile these routes but cannot serve new imports or lesson searches under this policy. Set GUITAR_PYTHON to an interpreter path if Python is unavailable as `python`. The optional MONID_API_KEY belongs on the server in .env.local. Existing chat configuration handles broader practice questions.
+The existing development launcher sets OPENUI_LOCAL_DEMO. Tab imports use the Python reader through a same-origin upload route. On Vercel, use files under 4.4 MB. Lesson searches require the local development workspace. Set GUITAR_PYTHON to an interpreter path if Python is unavailable as `python`. The optional MONID_API_KEY belongs on the server in .env.local. Existing chat configuration handles broader practice questions.
 
 ## Practice
 

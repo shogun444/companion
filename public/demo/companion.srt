@@ -1,0 +1,79 @@
+1
+00:00:00,090 --> 00:00:02,512
+I taught OpenUI how to play guitar!
+
+2
+00:00:03,000 --> 00:00:09,110
+We went from paper to software. But typing in a whole song, fret by fret? That can take days.
+
+3
+00:00:09,240 --> 00:00:14,970
+Memorizing frets without knowing the notes? It's like speaking a language you don't understand.
+
+4
+00:00:15,050 --> 00:00:17,980
+Meet Guitar Studio. Built on OpenUI.
+
+5
+00:00:18,080 --> 00:00:24,930
+I gave it an eleven page PDF. In under a second, it read all one hundred and four bars.
+
+6
+00:00:25,200 --> 00:00:29,260
+Or I can paste a screenshot, like this one, and set the tempo.
+
+7
+00:00:31,150 --> 00:00:34,818
+OpenUI turns those frets into a score I can play and edit.
+
+8
+00:00:36,650 --> 00:00:40,963
+I can switch from frets to notes, then watch where they land on the neck.
+
+9
+00:00:41,900 --> 00:00:45,381
+Let's slow it down to half speed and loop that first bar.
+
+10
+00:00:51,900 --> 00:00:56,359
+The PDF puts chords, notes, and tabs on one page.
+
+11
+00:00:57,150 --> 00:01:01,108
+Or I can email the score to a friend, right here in the studio.
+
+12
+00:01:02,100 --> 00:01:05,143
+And there it is in Gmail, attachment and all.
+
+13
+00:01:05,950 --> 00:01:10,784
+But when am I actually going to practice? I'll block out two hours.
+
+14
+00:01:11,800 --> 00:01:15,784
+I get a beat-by-beat guide, and a calendar event I can approve.
+
+15
+00:01:16,350 --> 00:01:18,156
+And there's my practice session!
+
+16
+00:01:19,900 --> 00:01:22,520
+What if I ask Companion for a winter getaway?
+
+17
+00:01:24,550 --> 00:01:28,845
+I can explore the map, pick Goa, and see a day-by-day plan.
+
+18
+00:01:29,500 --> 00:01:34,012
+For Christmas, I planned a day out in Siliguri and invited my friends.
+
+19
+00:01:34,900 --> 00:01:37,654
+They can review the plan and RSVP.
+
+20
+00:01:38,650 --> 00:01:43,698
+I built this to learn one riff. Now it's how I'll practice every day.

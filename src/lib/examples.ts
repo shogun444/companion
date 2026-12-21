@@ -1,7 +1,7 @@
 import type { InboxItem, ThreadTurn } from "./inbox-store";
 import type { Place } from "./turn-results";
 
-type Message = string | Pick<ThreadTurn, "content" | "places" | "localOnly" | "stocks">;
+type Message = string | Pick<ThreadTurn, "content" | "places" | "localOnly">;
 function example(id: string, subject: string, ...messages: Message[]): InboxItem {
   const timestamp = "Example";
   return {
@@ -40,10 +40,6 @@ export const examples = [
     "Who is Sam Altman and what did he do before OpenAI?",
     `root = Col([EntityDeepDiveCard("Sam Altman", "From location sharing to AI", "Founder profile", null, "Sam Altman co-founded Loopt, a mobile app that let friends share their locations. He went on to lead the startup accelerator Y Combinator before co-founding OpenAI.", [{label:"Early startup", value:"Loopt"}, {label:"Accelerator", value:"Y Combinator"}, {label:"AI research", value:"OpenAI"}])])`,
     "Where can I read his own writing?", "Start with his essay How to Be Successful at https://blog.samaltman.com/how-to-be-successful"),
-  example("markets-example", "Apple, NVIDIA & Meta",
-    "How are Apple, NVIDIA and Meta doing today?",
-    `root = Col([Text("December 18 · Saved example, not live quotes"), Table(["Company", "Close (USD)", "Change"], [["Apple", "337.76", "+2.75%"], ["NVIDIA", "141.22", "+2.50%"], ["Meta", "712.46", "+1.23%"]])])`,
-    "And Google and gold?", "In the same saved snapshot, Alphabet rose 0.92% to $282.49 and gold futures fell 1.52% to $3,677.90."),
   example("outing-example", "My Assistant · A day in Siliguri",
     "What arrived in my inbox?",
     `root = Col([Text("Example inbox", "lg"), Table(["From", "Subject"], [["Guitar Studio", "Your practice score"], ["My Assistant", "Goa trip ideas"], ["Calendar", "Practice reminder"]])])`,

@@ -22,7 +22,6 @@ export const SAMPLE_VISIBILITY: Record<string, { hidden: boolean }> = {
   "practice-example": { hidden: false },
   "winter-example": { hidden: false },
   "person-example": { hidden: false },
-  "markets-example": { hidden: false },
   "outing-example": { hidden: false },
   "reviews-siliguri": { hidden: true },
   // Second places sample; overlaps with the Siliguri reviews sample.
