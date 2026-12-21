@@ -304,7 +304,7 @@ const Measure = memo(function Measure(props: MeasureProps) {
             {n.tie ? "(" : ""}
             {mode === "Notes" ? note : fret}
             {n.tie ? ")" : ""}
-            {mode === "Both" && <sup>{note}</sup>}
+            {(mode === "Both" || (mode === "Frets" && n.palmMute)) && <sup>{note}</sup>}
           </button>
         );
       })}

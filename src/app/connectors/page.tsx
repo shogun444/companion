@@ -256,7 +256,6 @@ export default function ConnectorsPage() {
 
   const [inboxItems, setInboxItems] = useState<InboxItem[]>([]);
   const [sidebarFilter, setSidebarFilter] = useState<SidebarFilter>("all");
-  const [showArchived, setShowArchived] = useState(false);
   const [chatSearchOpen, setChatSearchOpen] = useState(false);
   const mainScrollRef = useRef<HTMLDivElement>(null);
 
@@ -665,8 +664,6 @@ export default function ConnectorsPage() {
         searchOpen={chatSearchOpen}
         sidebarFilter={sidebarFilter}
         onSidebarFilterChange={setSidebarFilter}
-        showArchived={showArchived}
-        onToggleShowArchived={() => setShowArchived((v) => !v)}
         assistantLabel={assistantLabel}
         account={sidebarAccount}
         onLogout={() => setDisconnectModal("all")}

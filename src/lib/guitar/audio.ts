@@ -80,7 +80,11 @@ export class Player {
         const tick = event.start - first + cycle * length;
         const when = origin + Math.max(offset, tick) * step;
         if (when > ctx.currentTime + 0.18) return;
-        const end = origin + (event.end - first + cycle * length) * step;
+        const palm = event.note.palmMute && event.note.fret === "x";
+        const end = Math.min(
+          origin + (event.end - first + cycle * length) * step,
+          palm ? when + 0.1 : Infinity,
+        );
         if (end > Math.max(when, ctx.currentTime)) {
           const source = ctx.createBufferSource(),
             gain = ctx.createGain();
@@ -88,11 +92,21 @@ export class Player {
           source.buffer = cache.get(key)!;
           if (event.value !== null)
             source.playbackRate.value = 2 ** ((event.value - key) / 12);
-          source.connect(gain).connect(bus);
-          gain.gain.setValueAtTime(
-            event.value === null ? 0.45 : 1,
-            Math.max(when, end - 0.035),
-          );
+          if (palm) {
+            const filter = ctx.createBiquadFilter();
+            filter.type = "lowpass";
+            filter.frequency.value = 1400;
+            source.connect(filter).connect(gain);
+            gain.gain.setValueAtTime(0.9, when);
+            gain.gain.exponentialRampToValueAtTime(0.01, when + (end - when) * 0.9);
+          } else {
+            source.connect(gain);
+            gain.gain.setValueAtTime(
+              event.value === null ? 0.45 : 1,
+              Math.max(when, end - 0.035),
+            );
+          }
+          gain.connect(bus);
           gain.gain.linearRampToValueAtTime(0, end);
           source.start(when);
           source.stop(end);

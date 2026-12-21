@@ -1,5 +1,5 @@
 import { type NextRequest, NextResponse } from "next/server";
-import { localDemoOnly } from "@/lib/local-demo";
+import { checkUpload } from "@/lib/upload";
 import {
   PDF_MAX_BYTES,
   PDF_UPLOAD_MESSAGES,
@@ -22,7 +22,7 @@ export async function POST(req: NextRequest) {
   if (req.headers.get("sec-fetch-site") === "cross-site") {
     return fail(403, "Cross-site requests are not allowed.");
   }
-  const denied = localDemoOnly(req);
+  const denied = checkUpload(req);
   if (denied) return denied;
 
   const declared = Number(req.headers.get("content-length") ?? "0");

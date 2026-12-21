@@ -13,6 +13,7 @@ export type Note = {
   tick: number;
   string: number;
   fret: number | "x";
+  palmMute?: boolean;
   tie?: boolean;
   duration?: number;
   harmonic?: boolean;
@@ -60,6 +61,20 @@ export const defaults: Practice = {
   board: false,
   highlight: "",
 };
+// In fingerstyle tabs a bass slap can be followed by a muted upstroke.
+// Only infer the short, single-string pair. Preserve explicit edits.
+export function markMutedPairs(notes: Note[]) {
+  return notes.map((n, i) => {
+    if (n.fret !== "x" || n.palmMute !== undefined) return n;
+    const prev = notes[i - 1];
+    const palmMute = prev?.bar === n.bar && prev.fret === "x" &&
+      prev.string === 6 && !prev.palmMute && n.string < 6 &&
+      n.tick - prev.tick === 2 &&
+      !(notes[i - 2]?.bar === n.bar && notes[i - 2].tick === prev.tick) &&
+      !(notes[i + 1]?.bar === n.bar && notes[i + 1].tick === n.tick);
+    return { ...n, palmMute };
+  });
+}
 export function prepare(raw: Draft, title: string): Score {
   const custom = raw.tuningHint?.match(/[A-G]#?/g);
   const tuning =
@@ -78,6 +93,7 @@ export function prepare(raw: Draft, title: string): Score {
   }
   return {
     ...raw,
+    notes: markMutedPairs(raw.notes),
     title,
     tuning,
     bpm: raw.bpm ?? 100,
@@ -108,7 +124,7 @@ export const name = (value: number) =>
   fromMidiSharps(value).replace(/-?\d+$/, "");
 export const label = (s: Score, n: Note, actual: boolean) => {
   const value = pitch(s, n, actual);
-  return value === null ? "×" : name(value);
+  return value === null ? (n.palmMute ? "PM" : "×") : name(value);
 };
 export const voice = (n: Note) =>
   n.voice ?? (n.string >= 4 ? "Bass" : "Melody");
@@ -210,17 +226,34 @@ export function timeline(s: Score, p: Practice) {
       end,
       at + (note.duration ?? (value === null ? 1 : size - note.tick)),
     );
-    if (prev && note.tie && prev.value === value && value !== null) {
+    if (prev && prev.note.fret !== "x" && note.tie && prev.value === value && value !== null) {
       prev.end = until;
       continue;
     }
     if (prev) prev.end = Math.min(prev.end, at);
-    const event = { note, start: at, end: until, value };
+    // An X has no written pitch. Use the preceding fretted sound on this
+    // string as the attack sample, falling back to the tuned open string.
+    const sound = note.palmMute && value === null
+      ? (prev?.note.bar === note.bar ? prev.value : null) ?? s.tuning[note.string - 1] + s.capo
+      : value;
+    const event = { note, start: at, end: until, value: sound };
     last.set(note.string, event);
     events.push(event);
   }
   return events;
 }
+export function setScoreSettings(s: Score, bpm?: number, capo?: number): Score {
+  if (bpm === undefined && capo === undefined) return s;
+  return {
+    ...s,
+    bpm: bpm ?? s.bpm,
+    capo: capo ?? s.capo,
+    assumed: s.assumed.filter(
+      (field) => !(field === "tempo" && bpm !== undefined) && !(field === "capo" && capo !== undefined),
+    ),
+  };
+}
+
 export function command(text: string, s: Score, p: Practice) {
   const patch: Partial<Practice> = {};
   const range =
@@ -230,6 +263,10 @@ export function command(text: string, s: Score, p: Practice) {
   const speed = /\b(?:speed|play|practice|slow|tempo|at|loop)\b/i.test(text)
     ? /(\d+)\s*%/.exec(text)
     : null;
+  const tempo =
+    /\b(\d+)\s*bpm\b/i.exec(text) ??
+    /\b(?:tempo|bpm)\s*(?:(?:to|at|of|is|=|:)\s*)?(\d+)\b(?!\s*%)/i.exec(text);
+  const bpm = tempo ? Number(tempo[1]) : undefined;
   const capo = /\bcapo\D{0,14}(\d+)/i.exec(text);
   const highlight = /highlight (?:every |all )?([a-g]#?)/i.exec(text);
   const play = /^(?:please |can you |could you )?play\b/i.test(text);
@@ -263,7 +300,9 @@ export function command(text: string, s: Score, p: Practice) {
   if (/both (voices|parts)|all strings/i.test(text)) patch.part = "All";
   if (highlight) patch.highlight = highlight[1].toUpperCase();
   if (/fretboard|how to play/i.test(text)) patch.board = true;
-  if (!Object.keys(patch).length && !play && !pause && !capo && !chord) return;
+  if (!Object.keys(patch).length && !play && !pause && !capo && !chord && !tempo) return;
+  if (bpm !== undefined && (bpm < 25 || bpm > 260))
+    return { error: "Choose a tempo between 25 and 260 BPM." };
   const practice = { ...p, ...patch };
   if (
     practice.bar < 1 ||
@@ -280,7 +319,7 @@ export function command(text: string, s: Score, p: Practice) {
     practice,
     play,
     pause,
-    capo: capo ? +capo[1] : undefined,
+    score: setScoreSettings(s, bpm, capo ? +capo[1] : undefined),
     chord,
     range: !!range,
   };

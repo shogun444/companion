@@ -120,7 +120,6 @@ import { PlaceCards } from "@/lib/components/inline-map";
 import { StockMarket } from "@/lib/components/stock-market";
 import { ChatMessage } from "@/components/chat-message";
 import { messageBodyMaxWidth, messageLayout } from "@/lib/message-layout";
-import { DemoShowcaseGallery } from "@/components/demo-showcase-gallery";
 import { InlineComposer } from "@/components/inline-composer";
 import { LiquidBackground } from "@/components/liquid-background";
 import { OpenUISantaLogo } from "@/components/openui-santa-logo";
@@ -844,7 +843,6 @@ function OpenUIWorkspace({
   const [selectedId, setSelectedId] = useState<string | null>(initialChat ?? null);
   const [resolvingInitialChat, setResolvingInitialChat] = useState<boolean>(Boolean(initialChat));
   const [sidebarFilter, setSidebarFilter] = useState<SidebarFilter>("all");
-  const [showArchived, setShowArchived] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useSidebarOpen();
   const [searchOpen, setSearchOpen] = useState(false);
   const [commandInput, setCommandInput] = useState("");
@@ -1304,24 +1302,18 @@ function OpenUIWorkspace({
 
   // The assistant conversation stays in `items` (persisted, selectable) but is
   // opened from its own sidebar entry, so it is not listed with normal chats.
-  const sidebarItems = useMemo(
-    () => items.filter((item) => item.id !== ASSISTANT_ITEM_ID && item.id !== GUITAR_ITEM_ID),
+  const visibleSidebarItems = useMemo(
+    () => items.filter((item) => item.id !== ASSISTANT_ITEM_ID && item.id !== GUITAR_ITEM_ID && item.status !== "archived"),
     [items],
   );
 
-  // Archived chats are hidden by default (reversible; nothing is deleted).
-  const visibleSidebarItems = useMemo(
-    () => sidebarItems.filter((item) => item.status !== "archived"),
-    [sidebarItems],
-  );
-
   const filteredItems = useMemo(() => {
-    const base = showArchived ? sidebarItems : visibleSidebarItems;
+    const base = visibleSidebarItems;
     if (sidebarFilter === "starred") {
       return base.filter((item) => item.messages.some((m) => m.starred));
     }
     return base;
-  }, [sidebarItems, visibleSidebarItems, showArchived, sidebarFilter]);
+  }, [visibleSidebarItems, sidebarFilter]);
 
   const activeItem = useMemo(() => {
     if (!selectedId) return null;
@@ -3124,7 +3116,7 @@ function OpenUIWorkspace({
 
   return (
     <div className="oui-app-shell">
-      <Toaster position="bottom-center" duration={2600} closeButton />
+      <Toaster position="top-right" duration={2600} closeButton />
       <WorkspaceSidebar
         sidebarOpen={sidebarOpen}
         onSetSidebarOpen={setSidebarOpen}
@@ -3134,8 +3126,6 @@ function OpenUIWorkspace({
         searchOpen={searchOpen}
         sidebarFilter={sidebarFilter}
         onSidebarFilterChange={setSidebarFilter}
-        showArchived={showArchived}
-        onToggleShowArchived={() => setShowArchived((v) => !v)}
         assistantLabel={assistantLabel}
         account={sidebarAccount}
         onLogout={handleSidebarLogout}
@@ -3385,8 +3375,6 @@ function OpenUIWorkspace({
                       </div>
                     </div>
 
-                    {/* Demos Section Directly Below Prompt Bar */}
-                    <DemoShowcaseGallery />
                   </div>
                 </div>
               ) : (

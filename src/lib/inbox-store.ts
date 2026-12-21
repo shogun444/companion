@@ -1,5 +1,6 @@
 "use client";
 
+import { examples } from "./examples";
 import type { Results } from "./turn-results";
 import type { ChannelType } from "@/lib/components/channel-frame";
 import { itemSource, persistableItems } from "@/lib/gmail/persistence";
@@ -78,90 +79,14 @@ const STORAGE_KEY = "smart-inbox:threads:v12";
 export const GUITAR_ITEM_ID = "guitar-studio";
 export const ASSISTANT_ITEM_ID = "assistant-home";
 
-const SKETCH_HTML = `<!doctype html>
-<html>
-<head>
-<meta charset="utf-8" />
-<style>
-  * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, Inter, sans-serif; }
-  body { margin: 0; height: 100vh; display: flex; flex-direction: column; background: #fbfbfd; color: #111; }
-  .bar { display: flex; gap: 6px; padding: 10px 14px; border-bottom: 1px solid #ececee; background: #fff; align-items: center; flex-wrap: wrap; }
-  .btn { border: 1px solid #e4e4e7; background: #f4f4f6; color: #111; border-radius: 9999px; padding: 5px 11px; font-size: 12px; font-weight: 600; cursor: pointer; }
-  .btn.active { background: #111; color: #fff; border-color: #111; }
-  canvas { flex: 1; width: 100%; height: 100%; background: radial-gradient(#e5e7eb 1px, transparent 1px); background-size: 18px 18px; cursor: crosshair; display: block; }
-</style>
-</head>
-<body>
-  <div class="bar">
-    <button class="btn active" data-tool="pen">Pen</button>
-    <button class="btn" data-tool="rect">Rect</button>
-    <button class="btn" data-tool="circle">Circle</button>
-    <button class="btn" data-tool="eraser">Eraser</button>
-    <button class="btn" id="undo">Undo</button>
-    <button class="btn" id="clear">Clear</button>
-  </div>
-  <canvas id="c"></canvas>
-  <script>
-    const c = document.getElementById('c');
-    const ctx = c.getContext('2d');
-    let tool = 'pen', drawing = false, sx = 0, sy = 0, snap = null;
-    const history = [];
-    function resize() {
-      const data = c.width && c.height ? ctx.getImageData(0, 0, c.width, c.height) : null;
-      c.width = c.clientWidth; c.height = c.clientHeight;
-      if (data) ctx.putImageData(data, 0, 0);
-    }
-    window.addEventListener('resize', resize);
-    resize();
-    document.querySelectorAll('[data-tool]').forEach(b => {
-      b.onclick = () => {
-        document.querySelectorAll('[data-tool]').forEach(x => x.classList.remove('active'));
-        b.classList.add('active'); tool = b.dataset.tool;
-      };
-    });
-    document.getElementById('undo').onclick = () => {
-      if (history.length) ctx.putImageData(history.pop(), 0, 0);
-    };
-    document.getElementById('clear').onclick = () => {
-      history.push(ctx.getImageData(0, 0, c.width, c.height));
-      ctx.clearRect(0, 0, c.width, c.height);
-    };
-    c.onpointerdown = e => {
-      drawing = true; sx = e.offsetX; sy = e.offsetY;
-      history.push(ctx.getImageData(0, 0, c.width, c.height));
-      snap = ctx.getImageData(0, 0, c.width, c.height);
-      if (tool === 'pen' || tool === 'eraser') { ctx.beginPath(); ctx.moveTo(sx, sy); }
-    };
-    c.onpointermove = e => {
-      if (!drawing) return;
-      const x = e.offsetX, y = e.offsetY;
-      ctx.lineCap = 'round';
-      if (tool === 'eraser') {
-        ctx.strokeStyle = '#fbfbfd'; ctx.lineWidth = 18; ctx.lineTo(x, y); ctx.stroke();
-      } else if (tool === 'pen') {
-        ctx.strokeStyle = '#111111'; ctx.lineWidth = 2.5; ctx.lineTo(x, y); ctx.stroke();
-      } else {
-        ctx.putImageData(snap, 0, 0);
-        ctx.strokeStyle = '#5865f2'; ctx.lineWidth = 2.2;
-        if (tool === 'rect') ctx.strokeRect(sx, sy, x - sx, y - sy);
-        if (tool === 'circle') {
-          const r = Math.hypot(x - sx, y - sy);
-          ctx.beginPath(); ctx.arc(sx, sy, r, 0, Math.PI * 2); ctx.stroke();
-        }
-      }
-    };
-    window.onpointerup = () => { drawing = false; };
-  </script>
-</body>
-</html>`;
-
 export const SEEDED_INBOX_ITEMS: InboxItem[] = [
+  ...examples,
   {
     id: "gmail-partnership",
     slug: "gmail-partnership",
     channel: "gmail",
-    sender: "Shadow",
-    handleOrEmail: "shadow@main.com",
+    sender: "Shoxgun",
+    handleOrEmail: "shoxgun123@gmail.com",
     subject: "Freelance Partnership: Landing Page Project (6 Months | $10,000)",
     timestamp: "11:20 AM",
     status: "needs_reply",
@@ -171,71 +96,24 @@ export const SEEDED_INBOX_ITEMS: InboxItem[] = [
         role: "user",
         timestamp: "11:20 AM",
         content:
-          "Draft an email to shadow@main.com and aman@koli.mail.com for the 6-month landing page partnership ($10,000 budget) with a Google Meet link today at 4:00 PM.",
+          "Draft an email to shoxgun123@gmail.com and johndoe@mail.com for the 6-month landing page partnership ($10,000 budget) with a Google Meet link today at 4:00 PM.",
       },
       {
         id: "gmail-a1",
         role: "assistant",
         timestamp: "11:20 AM",
         content: `root = Col([frame])
-frame = ChannelFrame("gmail", "Shadow", "shadow@main.com", "Today 4:00 PM · Meet", null, "needs_reply", [
+frame = ChannelFrame("gmail", "Shoxgun", "shoxgun123@gmail.com", "Today 4:00 PM · Meet", null, "needs_reply", [
   EmailComposerCard(
-    ["shadow@main.com", "aman@koli.mail.com"],
+    ["shoxgun123@gmail.com", "johndoe@mail.com"],
     "6-Month Landing Page Partnership ($10,000 Budget)",
-    "Hi Shadow and Aman,\\n\\nI'm excited to partner with you on the 6-month landing page project ($10,000 budget). Let's connect today at 4:00 PM to align on the scope, milestones, and next steps.\\n\\nGoogle Meet: https://meet.google.com/abc-defg-hijk\\n\\nBest regards,\\nSayan",
+    "Hi Shoxgun and John,\\n\\nI'm excited to partner with you on the 6-month landing page project ($10,000 budget). Let's connect today at 4:00 PM to align on the scope, milestones, and next steps.\\n\\nGoogle Meet: [add meeting link]\\n\\nBest regards,\\nSayan",
     "Partnership",
     "$10,000 · 6 Months",
     "Meet Today",
     "4:00 PM",
     "Editable recipients, subject, tone selector, and Google Meet link.",
     "Concise"
-  )
-])`,
-      },
-    ],
-  },
-  {
-    id: "sarah-telegram",
-    slug: "telegram-sarah",
-    channel: "telegram",
-    sender: "Sarah",
-    handleOrEmail: "@sarah · last seen recently",
-    subject: "Sarah DM — Telegram Mock UI",
-    timestamp: "1:42 PM",
-    status: "needs_reply",
-    messages: [
-      {
-        id: "tg-sarah-u1",
-        role: "user",
-        timestamp: "1:42 PM",
-        content:
-          "Open a Telegram DM with Sarah where she's upset and I'm asking her to get back to me.",
-      },
-      {
-        id: "tg-sarah-a1",
-        role: "assistant",
-        timestamp: "1:42 PM",
-        content: `root = Col([
-  ChatMockCard(
-    "telegram",
-    "Sarah",
-    "last seen recently",
-    "S",
-    [
-      { type: "date", label: "Yesterday" },
-      { sender: "them", text: "Honestly, I don't even know what to say anymore.", time: "9:14 PM", read: true },
-      { sender: "them", text: "You said you'd make time to talk this through and then just disappeared again.", time: "9:15 PM", read: true },
-      { sender: "them", text: "I'm really upset right now and I need some space.", time: "9:16 PM", read: true },
-      { sender: "me", text: "Sarah, I'm so sorry. Things completely spiraled yesterday and I messed up.", time: "9:28 PM", read: true },
-      { sender: "me", text: "Please don't shut me out. You mean a lot to me and I want to fix this.", time: "9:29 PM", read: true },
-      { type: "date", label: "Today" },
-      { sender: "me", text: "Hey Sarah, I know you're still really upset with me and I completely understand why.", time: "1:41 PM", read: true, replyToAuthor: "Sarah", replyToText: "I'm really upset right now and I need some space." },
-      { sender: "me", text: "Whenever you're ready, please get back to me. Even if it's just for five minutes so I can apologize properly.", time: "1:42 PM", read: true }
-    ],
-    [
-      "I saw your messages. I'm still really hurt about yesterday, honestly.",
-      "I appreciate you reaching out instead of brushing it off, though. Can we talk at 7 PM?"
-    ]
   )
 ])`,
       },
@@ -768,33 +646,6 @@ frame = ChannelFrame("gmail", "Shadow", "shadow@main.com", "Today 4:00 PM · Mee
     ],
   },
   {
-    id: "discord-sketch",
-    slug: "sketchboard-canvas",
-    channel: "discord",
-    sender: "Design Systems",
-    handleOrEmail: "#canvas-prototypes",
-    subject: "Interactive SketchBoard Canvas",
-    timestamp: "Yesterday",
-    status: "needs_reply",
-    messages: [
-      {
-        id: "dc-u1",
-        role: "user",
-        timestamp: "Yesterday",
-        content: "Open an Excalidraw-style canvas where I can draw shapes, erase, and expand Fullscreen.",
-      },
-      {
-        id: "dc-a1",
-        role: "assistant",
-        timestamp: "Yesterday",
-        leadIn: "Opened your interactive SketchBoard canvas—draw freehand or shapes inline, or click Fullscreen to expand edge-to-edge.",
-        content: `root = Col([
-  HtmlView(${JSON.stringify(SKETCH_HTML)}, 560, "SketchBoard Live Canvas")
-])`,
-      },
-    ],
-  },
-  {
     id: "slack-budget",
     slug: "slack-ops",
     channel: "slack",
@@ -837,32 +688,6 @@ slk = ChannelFrame("slack", "Ops Approvals", "#ops-approvals", "Yesterday", null
       },
     ],
   },
-  {
-    id: "ios-dynamic-island",
-    slug: "ios-dynamic-island",
-    channel: "imessage",
-    sender: "iOS Live Widgets",
-    handleOrEmail: "Dynamic Island",
-    subject: "iOS Dynamic Island Showcase",
-    timestamp: "Yesterday",
-    status: "needs_reply",
-    messages: [
-      {
-        id: "di-u1",
-        role: "user",
-        timestamp: "Yesterday",
-        content: "Show an interactive iOS Dynamic Island component with Live Activity mode pills.",
-      },
-      {
-        id: "di-a1",
-        role: "assistant",
-        timestamp: "Yesterday",
-        content: `root = Col([
-  DynamicIslandCard("music", "iOS Dynamic Island")
-])`,
-      },
-    ],
-  },
 ];
 
 export function loadInboxItems(): InboxItem[] {
@@ -876,7 +701,23 @@ export function loadInboxItems(): InboxItem[] {
     }
     // Defense in depth: never restore live Gmail data from storage.
     const stored = persistableItems(parsed as InboxItem[]);
-    return stored.length === 0 ? SEEDED_INBOX_ITEMS : stored;
+    const partnership = SEEDED_INBOX_ITEMS.find((item) => item.id === "gmail-partnership")!;
+    if (!stored.length) return SEEDED_INBOX_ITEMS;
+    const missing = examples.filter(seed => !stored.some(item => item.id === seed.id));
+    return [...missing, ...stored].map((item) => {
+      // Keep existing conversations and reactions when retiring older demo content.
+      if (["sarah-telegram", "discord-sketch", "ios-dynamic-island"].includes(item.id)) {
+        return { ...item, status: "archived" as const };
+      }
+      if (item.id !== partnership.id || item.handleOrEmail !== "shadow@main.com") return item;
+      return {
+        ...item, sender: partnership.sender, handleOrEmail: partnership.handleOrEmail,
+        messages: item.messages.map((turn) => {
+          const seed = partnership.messages.find((sample) => sample.id === turn.id);
+          return seed && turn.content.includes("shadow@main.com") ? { ...turn, content: seed.content } : turn;
+        }),
+      };
+    });
   } catch {
     return SEEDED_INBOX_ITEMS;
   }

@@ -1,10 +1,10 @@
 import { spawn } from "node:child_process";
 import { join } from "node:path";
-import { localDemoOnly } from "@/lib/local-demo";
+import { checkUpload } from "@/lib/upload";
 import { PDF_MAX_BYTES, validatePdfUpload } from "@/lib/documents/pdf";
 
 export async function POST(req: Request) {
-  const denied = localDemoOnly(req);
+  const denied = checkUpload(req);
   if (denied) return denied;
   const fail = (error: string, status = 400) =>
     Response.json({ error }, { status });

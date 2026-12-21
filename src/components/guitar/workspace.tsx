@@ -39,6 +39,7 @@ import {
   explain,
   label,
   replaceNote,
+  setScoreSettings,
   tunings,
   type Note,
   type Practice,
@@ -204,7 +205,7 @@ export default function Workspace({
       const changed =
         editing.fret !== fret || !s.notes.includes(editing) || !!editing.unsure;
       const note = changed
-        ? changeNote({ ...editing, fret, unsure: false }, merge)
+        ? changeNote({ ...editing, fret, unsure: false, palmMute: undefined }, merge)
         : editing;
       prefix.current =
         input.prefix && note
@@ -214,7 +215,8 @@ export default function Workspace({
     }
     prefix.current = undefined;
     if (key === "delete" || key === "backspace") changeNote();
-    else if (key === "x") changeNote({ ...editing, fret: "x", tie: false });
+    else if (key === "x" || key === "m")
+      changeNote({ ...editing, fret: "x", palmMute: key === "m", tie: false, harmonic: false });
     else if (key === "enter") showTools(!tools);
     else if (key === "escape") edit(undefined);
     else if (key.startsWith("arrow")) {
@@ -314,8 +316,7 @@ export default function Workspace({
       const next = result.practice;
       if (result.chord && !result.range)
         return explain(s, current, editing?.tick);
-      const revised =
-        result.capo === undefined ? s : { ...s, capo: result.capo };
+      const revised = result.score;
       if (revised !== s) update(revised);
       adjust(next);
       root.current
@@ -331,6 +332,8 @@ export default function Workspace({
         " · " +
         next.speed +
         "% · " +
+        revised.bpm +
+        " BPM · " +
         next.mode +
         " · " +
         next.part +
@@ -540,7 +543,7 @@ export default function Workspace({
             Note
           </button>
           <span style={mutedText}>
-            ♩ {s.bpm} · Capo {s.capo} · {s.beats}/4
+            ♩ {s.bpm} BPM · Capo {s.capo} · {s.beats}/4
           </span>
           <div className="g-tools">
             <button
@@ -615,7 +618,7 @@ export default function Workspace({
                       e.target.validity.valid &&
                       +e.target.value !== s[key]
                     )
-                      update({ ...s, [key]: +e.target.value });
+                      update(setScoreSettings(s, key === "bpm" ? +e.target.value : undefined, key === "capo" ? +e.target.value : undefined));
                     else e.target.value = String(s[key]);
                   }}
                 />

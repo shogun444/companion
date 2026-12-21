@@ -1,6 +1,6 @@
 import { type NextRequest, NextResponse } from "next/server";
 import zlib from "node:zlib";
-import { localDemoOnly } from "@/lib/local-demo";
+import { checkUpload } from "@/lib/upload";
 
 export const runtime = "nodejs";
 
@@ -21,8 +21,9 @@ function decodeXmlEntities(input: string): string {
 function readZipEntries(buf: Buffer): Map<string, Buffer> {
   const entries = new Map<string, Buffer>();
   let offset = 0;
+  let remaining = 24 * 1024 * 1024;
 
-  while (offset + 30 <= buf.length) {
+  while (offset + 30 <= buf.length && remaining > 0 && entries.size < 512) {
     // Local file header signature: 0x04034b50
     if (buf.readUInt32LE(offset) !== 0x04034b50) break;
 
@@ -57,7 +58,9 @@ function readZipEntries(buf: Buffer): Map<string, Buffer> {
       if (compression === 0) {
         entries.set(fileName, rawSlice);
       } else if (compression === 8) {
-        entries.set(fileName, zlib.inflateRawSync(rawSlice));
+        const inflated = zlib.inflateRawSync(rawSlice, { maxOutputLength: remaining });
+        remaining -= inflated.length;
+        entries.set(fileName, inflated);
       }
     } catch {
       // Skip corrupted/unsupported zip entry gracefully
@@ -204,7 +207,7 @@ function parsePdfBuffer(buf: Buffer): { summary: string; extractedText: string }
     const rawBytes = Buffer.from(sm[1], "latin1");
     if (/FlateDecode/i.test(dictSlice)) {
       try {
-        const inflated = zlib.inflateSync(rawBytes).toString("latin1");
+        const inflated = zlib.inflateSync(rawBytes, { maxOutputLength: 4 * 1024 * 1024 }).toString("latin1");
         extractPdfOperators(inflated);
       } catch {
         // Ignore compressed non-text/image streams cleanly
@@ -255,7 +258,7 @@ function getImageDimensions(buf: Buffer, mime: string): { width?: number; height
 }
 
 export async function POST(req: NextRequest) {
-  const denied = localDemoOnly(req);
+  const denied = checkUpload(req);
   if (denied) return denied;
   try {
     const formData = await req.formData();

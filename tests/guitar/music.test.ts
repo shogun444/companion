@@ -5,6 +5,7 @@ import {
   defaults,
   explain,
   interval,
+  markMutedPairs,
   pitch,
   prepare,
   replaceNote,
@@ -67,6 +68,38 @@ test("note changes are immutable, replace collisions and clear orphan ties", () 
   assert.equal(score.notes[3].tie, true);
   assert.equal(replaceNote(score, notes[0]).notes.length, 4);
 });
+test("bass slap followed by a palm-muted X uses a damped string sample", () => {
+  const pair: Note[] = [
+    { bar: 1, tick: 4, string: 4, fret: 4 },
+    { bar: 1, tick: 8, string: 6, fret: "x" },
+    { bar: 1, tick: 10, string: 4, fret: "x" },
+  ];
+  const marked = markMutedPairs(pair);
+  assert.equal(marked[1].palmMute, false);
+  assert.equal(marked[2].palmMute, true);
+  const events = timeline({ ...score, notes: marked }, defaults);
+  assert.equal(events[1].value, null);
+  assert.equal(events[2].value, pitch(score, pair[0]));
+  assert.equal(events[2].end, 11);
+  assert.equal(markMutedPairs([...pair.slice(0, 2), { ...pair[2], palmMute: false }])[2].palmMute, false);
+  assert.equal(markMutedPairs([pair[2]])[0].palmMute, false);
+});
+test("explicit BPM overrides detected or fallback tempo independently of speed", () => {
+  const prompt = "open this in guitar studio set the tempo to 138 BPM";
+  const fallback = { ...score, bpm: 100, assumed: ["tempo", "capo"] };
+  const result = command(prompt, fallback, defaults);
+  assert.equal(result?.score?.bpm, 138);
+  assert.deepEqual(result?.score?.assumed, ["capo"]);
+  assert.equal(result?.practice?.speed, 100);
+  assert.equal(command(prompt, score, defaults)?.score?.bpm, 138);
+  const slow = command("Play at 138bpm at 50% speed", score, defaults);
+  assert.equal(slow?.practice?.speed, 50);
+  assert.equal(slow?.score?.bpm, 138);
+  assert.equal(command("tempo to 50%", score, defaults)?.score, score);
+  assert.equal(command("Set tempo to 124", score, defaults)?.score?.bpm, 124);
+  assert.ok(command("set 300 BPM", score, defaults)?.error);
+});
+
 test("chat transport handles ranges, labels, bass, loops and rejection", () => {
   const result = command("Play measures 4–8 at 50% speed.", score, defaults);
   assert.equal(result?.play, true);

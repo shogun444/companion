@@ -45,6 +45,16 @@ yarn-error.log*
 
 # local thread index (created at runtime)
 /.data/
+/data/
+/.agents/
+/.kiro/
+/.codex/
+AGENTS.md
+/skills-lock.json
+/tasks.md
+/tasks.meta.json
+__pycache__/
+*.pyc
 
 # typescript
 *.tsbuildinfo

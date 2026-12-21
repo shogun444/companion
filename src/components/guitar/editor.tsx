@@ -100,10 +100,18 @@ export function Editor({
       <label>
         <input
           type="checkbox"
-          checked={draft.fret === "x"}
-          onChange={(e) => set({ ...draft, fret: e.target.checked ? "x" : 0 })}
+          checked={draft.fret === "x" && !draft.palmMute}
+          onChange={(e) => set({ ...draft, fret: e.target.checked ? "x" : 0, palmMute: false, harmonic: false, tie: false })}
         />{" "}
         Slap
+      </label>
+      <label>
+        <input
+          type="checkbox"
+          checked={draft.fret === "x" && !!draft.palmMute}
+          onChange={(e) => set({ ...draft, fret: "x", palmMute: e.target.checked, harmonic: false, tie: false })}
+        />{" "}
+        Palm mute
       </label>
       <label>
         <input
@@ -117,6 +125,7 @@ export function Editor({
       <label>
         <input
           type="checkbox"
+          disabled={draft.fret === "x"}
           checked={!!draft.harmonic}
           onChange={(e) => set({ ...draft, harmonic: e.target.checked })}
         />{" "}

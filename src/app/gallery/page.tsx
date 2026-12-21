@@ -212,15 +212,15 @@ export default function GalleryPage() {
 
           <ChannelFrame
             channel="gmail"
-            sender="Shadow"
-            handleOrEmail="shadow@main.com"
+            sender="Shoxgun"
+            handleOrEmail="shoxgun123@gmail.com"
             timestamp="Today 4:00 PM · Meet"
             status="needs_reply"
           >
             <EmailComposerCard
-              recipients={["shadow@main.com", "aman@koli.mail.com"]}
+              recipients={["shoxgun123@gmail.com", "johndoe@mail.com"]}
               subject="6-Month Landing Page Partnership ($10,000 Budget)"
-              draft={`Hi Shadow and Aman,\n\nI'm excited to partner with you on the 6-month landing page project ($10,000 budget). Let's connect today at 4:00 PM to align on the scope, milestones, and next steps.\n\nGoogle Meet: https://meet.google.com/abc-defg-hijk\n\nBest regards,\nSayan`}
+              draft={`Hi Shoxgun and John,\n\nI'm excited to partner with you on the 6-month landing page project ($10,000 budget). Let's connect today at 4:00 PM to align on the scope, milestones, and next steps.\n\nGoogle Meet: [add meeting link]\n\nBest regards,\nSayan`}
               summaryLeftLabel="Partnership"
               summaryLeftValue="$10,000 · 6 Months"
               summaryRightLabel="Meet Today"

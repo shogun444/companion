@@ -92,13 +92,13 @@ root = Col([
   StockMarket(["AAPL", "NVDA", "META"], "1d", "2026-12-18T21:00:00.000Z")
 ])`,
 
-  `// Example 1: User asked "Draft an email to shadow@main.com and aman@koli.mail.com accepting the 6-month $10,000 landing page project, meet today 4 PM" -> unsent Gmail DRAFT (EmailComposerCard inside ChannelFrame). Every fact comes from the user's request; this is not inbox reading.
+  `// Example 1: User asked "Draft an email to shoxgun123@gmail.com and johndoe@mail.com for the 6-month landing page partnership ($10,000 budget) with a Google Meet link today at 4:00 PM." -> unsent Gmail DRAFT (EmailComposerCard inside ChannelFrame). Every fact comes from the user's request; this is not inbox reading.
 root = Col([frame])
-frame = ChannelFrame("gmail", "Draft", "shadow@main.com", "Today 4:00 PM · Meet", "Draft", null, [
+frame = ChannelFrame("gmail", "Draft", "shoxgun123@gmail.com", "Today 4:00 PM · Meet", "Draft", null, [
   EmailComposerCard(
-    ["shadow@main.com", "aman@koli.mail.com"],
+    ["shoxgun123@gmail.com", "johndoe@mail.com"],
     "6-Month Landing Page Partnership ($10,000 Budget)",
-    "Hi Shadow and Aman,\\n\\nI'm excited to partner with you on the 6-month landing page project ($10,000 budget). Let's connect today at 4:00 PM to align on the scope, milestones, and next steps.\\n\\nGoogle Meet: [add meeting link]\\n\\nBest regards,\\nSayan",
+    "Hi Shoxgun and John,\\n\\nI'm excited to partner with you on the 6-month landing page project ($10,000 budget). Let's connect today at 4:00 PM to align on the scope, milestones, and next steps.\\n\\nGoogle Meet: [add meeting link]\\n\\nBest regards,\\nSayan",
     "Partnership",
     "$10,000 · 6 Months",
     "Meet Today",

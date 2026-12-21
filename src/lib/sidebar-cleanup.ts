@@ -2,7 +2,7 @@
  * Reversible sidebar cleanup (Requirement 18.5).
  *
  * Nothing here deletes a chat. Cleanup only sets `status: "archived"`, which the
- * sidebar hides by default and "Show archived" reveals again. Pure logic with no
+ * sidebar hides by default and search can still find. Pure logic with no
  * runtime imports so it runs under `node --test`.
  */
 import type { InboxItem } from "./inbox-store";
@@ -19,10 +19,12 @@ export const SIDEBAR_CLEANUP_FLAG_KEY = "smart-inbox:sidebar-cleanup:v1";
  */
 export const SAMPLE_VISIBILITY: Record<string, { hidden: boolean }> = {
   "gmail-partnership": { hidden: false },
-  "sarah-telegram": { hidden: false },
-  "reviews-siliguri": { hidden: false },
-  "discord-sketch": { hidden: false },
-  "ios-dynamic-island": { hidden: false },
+  "practice-example": { hidden: false },
+  "winter-example": { hidden: false },
+  "person-example": { hidden: false },
+  "markets-example": { hidden: false },
+  "outing-example": { hidden: false },
+  "reviews-siliguri": { hidden: true },
   // Second places sample; overlaps with the Siliguri reviews sample.
   "mumbai-landmarks": { hidden: true },
   // Stale one-off demos.

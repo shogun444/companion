@@ -1,3 +1,4 @@
+import { uploadError } from "../upload";
 import type { ThreadAttachment } from "../inbox-store";
 import type { PendingDoc } from "../documents/chat-context";
 import type { Practice, Score } from "./music";
@@ -12,11 +13,17 @@ export const controllers = new Map<
   string,
   (prompt: string) => string | undefined
 >();
-async function looksLikeTab(file: File) {
+function requestScore(file: File, query = "") {
+  if (process.env.NEXT_PUBLIC_HOSTED_READER === "1")
+    return fetch("/api/score" + query, { method: "POST", body: file });
   const body = new FormData();
   body.append("file", file);
+  return fetch("/api/guitar" + query, { method: "POST", body });
+}
+
+async function looksLikeTab(file: File) {
   try {
-    const res = await fetch("/api/guitar?probe", { method: "POST", body });
+    const res = await requestScore(file, "?probe");
     return res.ok && (await res.json()).tab === true;
   } catch {
     return false;
@@ -33,7 +40,7 @@ export async function openScores(
   const request =
     studio ||
     (!automatic &&
-      /\b(?:guitar|tab(?:lature)?s?|song|music|score|frets?|transcribe|practice|learn this|play this)\b/i.test(
+      /\b(?:open (?:it |this )?(?:in|on) (?:the )?studio|guitar|tab(?:lature)?s?|song|music|score|frets?|transcribe|practice|learn this|play this)\b/i.test(
         prompt,
       ));
   const programs: string[] = [];
@@ -108,18 +115,34 @@ export function load(chat: string, id: string) {
   const key = chat + "/" + id;
   async function start() {
     const saved = await storage(key).catch(() => undefined);
-    if (saved) return saved;
+    if (saved) {
+      const { markMutedPairs } = await import("./music");
+      saved.score.notes = markMutedPairs(saved.score.notes);
+      return saved;
+    }
+    if (id === "dea00001" && chat === "practice-example") {
+      const { prepare, defaults, tunings } = await import("./music");
+      // Generate a unison exercise from adjacent strings in standard tuning.
+      const notes = Array.from({ length: 4 }, (_, beat) => {
+        const string = 4 + beat % 2;
+        return { bar: 1, tick: beat * 4, string,
+          fret: tunings.Standard[3] - tunings.Standard[string - 1] };
+      });
+      const score = prepare({
+        title: "", notes, tuning: "Standard", bpm: 120, beats: 4, capo: 0,
+        bars: 1, review: [], skipped: [], pages: [{ page: 1, start: 1, end: 1 }],
+      }, "Two ways to play D");
+      return { score, practice: { ...defaults, loop: true, board: true, speed: 50, mode: "Both" as const } };
+    }
     const source = pending.get(id);
     if (!source)
       throw Error(
         "This session is unavailable on this device. Attach the score again.",
       );
-    const body = new FormData();
-    body.append("file", source.file);
-    const res = await fetch("/api/guitar", { method: "POST", body });
-    const raw = await res.json();
-    if (!res.ok)
-      throw Error(raw.error?.message || raw.error || "Score import failed.");
+    const res = await requestScore(source.file);
+    const raw = await res.json().catch(() => null);
+    if (!res.ok || !raw)
+      throw Error(uploadError(res.status, raw?.error, "Score import failed."));
     const { prepare, command, defaults } = await import("./music");
     const filename = source.file.name
       .replace(/\.[^.]+$/, "")
@@ -131,7 +154,7 @@ export function load(chat: string, id: string) {
         : filename;
     const score = prepare(raw, title);
     const options = command(source.prompt, score, defaults);
-    const session = { score, practice: options?.practice ?? defaults };
+    const session = { score: options?.score ?? score, practice: options?.practice ?? defaults };
     await save(key, session).catch(() => undefined);
     pending.delete(id);
     return session;

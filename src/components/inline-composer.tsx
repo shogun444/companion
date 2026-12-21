@@ -9,6 +9,8 @@ import type { PendingDoc } from "@/lib/documents/chat-context";
 import { CSV_UPLOAD_MESSAGES, decodeCsvBytes, parseCsvText, validateCsvFile } from "@/lib/documents/csv";
 import { newFileId, type PdfPage } from "@/lib/documents/doc-store";
 
+import { uploadError } from "@/lib/upload";
+
 const PDF_UPLOAD_MAX_BYTES = 15 * 1024 * 1024;
 const DOC_CONSENT_NOTE = "Sent to the AI model when you ask about it.";
 const REMOVE_EXIT_MS = 240;
@@ -66,7 +68,7 @@ async function loadDocument(file: File): Promise<{ doc: PendingDoc; summary: str
     truncated?: boolean;
     error?: string;
   };
-  if (!res.ok || !Array.isArray(data.pages)) throw new Error(data.error || "This PDF could not be read.");
+  if (!res.ok || !Array.isArray(data.pages)) throw new Error(uploadError(res.status, data.error, "This PDF could not be read."));
   const pageCount = typeof data.pageCount === "number" ? data.pageCount : data.pages.length;
   const scannedLikely = data.scannedLikely === true;
   const doc: PendingDoc = {
@@ -1019,10 +1021,20 @@ export function InlineComposer({
           continue;
         }
 
+        if (guessedKind === "image") {
+          // Keep the original File for the score reader. Only persist a thumbnail.
+          const previewUrl = await imageThumbnail(file);
+          if (!previewUrl) throw new Error("Cannot read this image. Try PNG or JPEG.");
+          setAttachments(prev => prev.map(item => item.id === id
+            ? { ...item, previewUrl, summary: "Image ready", scanning: false,
+                extractedText: `[Attached Image: ${file.name}]` }
+            : item));
+          continue;
+        }
         const body = new FormData();
         body.append("file", file);
         const res = await fetch("/api/scan-file", { method: "POST", body });
-        const data = (await res.json()) as {
+        const data = (await res.json().catch(() => ({}))) as {
           summary?: string;
           extractedText?: string;
           previewUrl?: string | null;
@@ -1031,10 +1043,10 @@ export function InlineComposer({
         };
 
         if (!res.ok) {
-          throw new Error(data.error || "Scan failed");
+          throw new Error(uploadError(res.status, data.error, "Scan failed"));
         }
 
-        const previewUrl = data.previewUrl ?? (guessedKind === "image" ? await imageThumbnail(file) : null);
+        const previewUrl = data.previewUrl ?? null;
         setAttachments((prev) =>
           prev.map((item) =>
             item.id === id

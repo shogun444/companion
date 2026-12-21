@@ -234,8 +234,6 @@ export interface WorkspaceSidebarProps {
   searchOpen?: boolean;
   sidebarFilter?: SidebarFilter;
   onSidebarFilterChange?: (next: SidebarFilter) => void;
-  showArchived: boolean;
-  onToggleShowArchived: () => void;
   assistantLabel: string;
   account?: SidebarAccountInfo;
   onLogout?: () => void | Promise<void>;
@@ -257,8 +255,6 @@ export function WorkspaceSidebar({
   selectedId,
   searchOpen = false,
   sidebarFilter = "all",
-  showArchived,
-  onToggleShowArchived,
   assistantLabel,
   account,
   onLogout,
@@ -286,15 +282,14 @@ export function WorkspaceSidebar({
     () => sidebarItems.filter((item) => item.status !== "archived"),
     [sidebarItems],
   );
-  const archivedCount = sidebarItems.length - visibleSidebarItems.length;
 
   const filteredItems = useMemo(() => {
-    const base = showArchived ? sidebarItems : visibleSidebarItems;
+    const base = visibleSidebarItems;
     if (sidebarFilter === "starred") {
       return base.filter((item) => item.messages.some((m) => m.starred));
     }
     return base;
-  }, [sidebarItems, visibleSidebarItems, showArchived, sidebarFilter]);
+  }, [visibleSidebarItems, sidebarFilter]);
 
   const personalItems = useMemo(
     () => filteredItems.filter((item) => !SEEDED_ID_SET.has(item.id)),
@@ -851,19 +846,6 @@ export function WorkspaceSidebar({
                 {personalItems.length === 0 && sampleItems.length === 0 && (
                   <div style={{ padding: "8px 10px", fontSize: 12.5, color: "#71717a" }}>
                     No conversations yet.
-                  </div>
-                )}
-
-                {(archivedCount > 0 || showArchived) && (
-                  <div style={{ padding: "10px 8px 0" }}>
-                    <button
-                      type="button"
-                      className="oui-sidebar-archived-toggle"
-                      onClick={onToggleShowArchived}
-                      aria-pressed={showArchived}
-                    >
-                      {showArchived ? "Hide archived" : "Archived"}
-                    </button>
                   </div>
                 )}
               </div>
