@@ -706,7 +706,7 @@ export function loadInboxItems(): InboxItem[] {
     const missing = examples.filter(seed => !stored.some(item => item.id === seed.id));
     return [...missing, ...stored].map((item) => {
       // Keep existing conversations and reactions when retiring older demo content.
-      if (["sarah-telegram", "discord-sketch", "ios-dynamic-island", "markets-example"].includes(item.id)) {
+      if (["sarah-telegram", "discord-sketch", "ios-dynamic-island", "markets-example", "practice-example"].includes(item.id)) {
         return { ...item, status: "archived" as const };
       }
       if (item.id !== partnership.id || item.handleOrEmail !== "shadow@main.com") return item;

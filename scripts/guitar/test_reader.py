@@ -1,12 +1,21 @@
-"""Synthetic exercises for layout and rhythm, independent of the user's files."""
+"""Layout and rhythm tests, including the screenshot shipped with Companion."""
 
 import unittest
+from pathlib import Path
 
 import fitz
 import reader
 
 
 class ReaderTest(unittest.TestCase):
+    def test_fingerstyle_example(self):
+        path = Path(__file__).resolve().parents[2] / "public/examples/guitar-tab.png"
+        score = reader.read(path.read_bytes())
+        self.assertEqual(score["bars"], 6)
+        self.assertEqual(score["optical"], [1])
+        self.assertEqual(len(score["notes"]), 48)
+        self.assertEqual({n["bar"] for n in score["notes"]}, set(range(1, 7)))
+
     def test_vector_pages(self):
         doc = fitz.open()
         for i in range(2):

@@ -1,7 +1,8 @@
 import type { InboxItem, ThreadTurn } from "./inbox-store";
 import type { Place } from "./turn-results";
+import { tabExample } from "./guitar/example";
 
-type Message = string | Pick<ThreadTurn, "content" | "places" | "localOnly">;
+type Message = string | Pick<ThreadTurn, "content" | "places" | "localOnly" | "attachments">;
 function example(id: string, subject: string, ...messages: Message[]): InboxItem {
   const timestamp = "Example";
   return {
@@ -22,11 +23,15 @@ function stop(name: string, address: string, category: string, description: stri
 }
 
 export const examples = [
-  example("practice-example", "Guitar Studio · Two ways to play D",
-    "Show me the same note on different strings. Can I loop it at half speed?",
-    { content: 'root = GuitarStudio("dea00001")', localOnly: true },
-    "Why do they sound alike?",
-    "In standard tuning, the open D string and the A string at fret five both play D3. Try switching between them. Listen for the difference in tone."),
+  example(tabExample.chat, "Guitar Studio · Fingerstyle practice",
+    {
+      content: tabExample.prompt,
+      attachments: [{
+        name: tabExample.name, kind: "image", previewUrl: tabExample.url,
+        summary: "Guitar tablature · Measures 157–162",
+      }],
+    },
+    { content: `root = GuitarStudio("${tabExample.session}")`, localOnly: true }),
   example("winter-example", "Winter trip · Goa or Kerala?",
     "Compare Goa and Kerala for a warm December family trip.",
     { content: "Pick Goa for beach days with short outings. For a slower trip on the water, try the Kerala backwaters.",

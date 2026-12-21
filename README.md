@@ -12,7 +12,7 @@ Writing out a whole arrangement in notation software can take days. If I already
 
 On my machine, Guitar Studio read all **11 pages** of the *Another Love* tab in **0.25 seconds**. It found **104 bars and 1,292 tab events**. That's the Python reader's time with the file in memory. Upload, startup and rendering take additional time.
 
-Try **Guitar Studio · Two ways to play D** under Examples, or drop a six-string tab PDF or screenshot into the composer.
+Open **Examples → Guitar Studio · Fingerstyle practice** to play [the six-bar screenshot](public/examples/guitar-tab.png) from the demo. The reader processes the image on first open and saves the editable score on your device. You can also drop your own six-string tab PDF or screenshot into the composer.
 
 > Open this in Guitar Studio at 138 BPM. Loop measures 4–8 at 50% speed and show me the notes.
 

@@ -19,7 +19,7 @@ export const SIDEBAR_CLEANUP_FLAG_KEY = "smart-inbox:sidebar-cleanup:v1";
  */
 export const SAMPLE_VISIBILITY: Record<string, { hidden: boolean }> = {
   "gmail-partnership": { hidden: false },
-  "practice-example": { hidden: false },
+  "tab-example": { hidden: false },
   "winter-example": { hidden: false },
   "person-example": { hidden: false },
   "outing-example": { hidden: false },

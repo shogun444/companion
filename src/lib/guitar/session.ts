@@ -1,3 +1,4 @@
+import { exampleSource, tabExample } from "./example";
 import { uploadError } from "../upload";
 import type { ThreadAttachment } from "../inbox-store";
 import type { PendingDoc } from "../documents/chat-context";
@@ -120,21 +121,9 @@ export function load(chat: string, id: string) {
       saved.score.notes = markMutedPairs(saved.score.notes);
       return saved;
     }
-    if (id === "dea00001" && chat === "practice-example") {
-      const { prepare, defaults, tunings } = await import("./music");
-      // Generate a unison exercise from adjacent strings in standard tuning.
-      const notes = Array.from({ length: 4 }, (_, beat) => {
-        const string = 4 + beat % 2;
-        return { bar: 1, tick: beat * 4, string,
-          fret: tunings.Standard[3] - tunings.Standard[string - 1] };
-      });
-      const score = prepare({
-        title: "", notes, tuning: "Standard", bpm: 120, beats: 4, capo: 0,
-        bars: 1, review: [], skipped: [], pages: [{ page: 1, start: 1, end: 1 }],
-      }, "Two ways to play D");
-      return { score, practice: { ...defaults, loop: true, board: true, speed: 50, mode: "Both" as const } };
-    }
-    const source = pending.get(id);
+    const source = chat === tabExample.chat && id === tabExample.session
+      ? await exampleSource()
+      : pending.get(id);
     if (!source)
       throw Error(
         "This session is unavailable on this device. Attach the score again.",
